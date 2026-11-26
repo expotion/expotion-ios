@@ -19,6 +19,7 @@ struct WaterTracker: View {
     @AppStorage private var goal: Int
     @State private var showWater = false
     @State private var editor: WaterEditor?
+    @State private var diaryEditor: WaterEditor?
     @State private var lastQuickEntry: WaterEntry?
     @State private var quickSaveFailed = false
     @Environment(\.dynamicTypeSize) private var textSize
@@ -38,69 +39,79 @@ struct WaterTracker: View {
     private var total: Int { entries.reduce(0) { $0 + $1.milliliters } }
 
     var body: some View {
-        Button { showWater = true } label: {
-            HStack(spacing: 14) {
-                progressCard(title: "Вода", icon: "drop.fill")
-                Image(systemName: "chevron.right")
-                    .expFont(.footnote, weight: .semibold)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+        VStack(spacing: 12) {
+            Button { showWater = true } label: {
+                HStack(spacing: 14) {
+                    progressCard(title: "Вода", icon: "drop.fill")
+                    Image(systemName: "chevron.right")
+                        .expFont(.footnote, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
             }
-            .expCard(padding: ExpCalcStyle.diaryCardContentInset)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Вода")
+            .accessibilityValue("\(total.formatted()) мл из \(goal.formatted()) мл")
+            .accessibilityIdentifier("water.summary")
+
+            vesselControls { diaryEditor = .entry }
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Вода")
-        .accessibilityValue("\(total.formatted()) мл из \(goal.formatted()) мл")
-        .accessibilityIdentifier("water.summary")
-        .sheet(isPresented: $showWater, onDismiss: { lastQuickEntry = nil; quickSaveFailed = false }) {
+        .expCard(padding: ExpCalcStyle.diaryCardContentInset)
+        .sheet(isPresented: $showWater) {
             detail
                 .presentationBackground(ExpCalcStyle.canvas)
                 .presentationDragIndicator(.hidden)
         }
+        .sheet(item: $diaryEditor, content: editorSheet)
     }
 
     private var detail: some View {
-        ScrollView {
-            VStack(spacing: 18) {
+        List {
+            VStack(spacing: 12) {
                 progressCard(title: "Выпито воды", icon: "drop.fill")
-                    .expCard(padding: ExpCalcStyle.diaryCardContentInset)
+                vesselControls { editor = .entry }
+            }
+            .listRowSeparator(.hidden)
 
-                if entries.isEmpty {
-                    VStack(spacing: 14) {
-                        Image(systemName: "drop")
-                            .font(.system(size: 38, weight: .light))
-                            .foregroundStyle(.blue)
-                            .accessibilityHidden(true)
-                        Text(Calendar.current.isDateInToday(day) ? "Сегодня ещё нет записей о воде." : "За этот день нет записей о воде.")
-                            .expFont(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 32)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(entries.sorted { $0.minutesSinceMidnight > $1.minutesSinceMidnight }) { entry in
-                            HStack {
-                                Label("\(entry.milliliters.formatted()) мл", systemImage: "drop")
-                                Spacer(minLength: 12)
-                                Text(entry.timeLabel).foregroundStyle(.secondary)
-                            }
-                            .expFont(.body)
-                            .monospacedDigit()
-                            .padding(.vertical, 10)
-                            .accessibilityElement(children: .combine)
+            if entries.isEmpty {
+                VStack(spacing: 14) {
+                    Image(systemName: "drop")
+                        .font(.system(size: 38, weight: .light))
+                        .foregroundStyle(.blue)
+                        .accessibilityHidden(true)
+                    Text(Calendar.current.isDateInToday(day) ? "Сегодня ещё нет записей о воде." : "За этот день нет записей о воде.")
+                        .expFont(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 32)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            } else {
+                Section {
+                    ForEach(entries.reversed().sorted { $0.minutesSinceMidnight > $1.minutesSinceMidnight }) { entry in
+                        HStack {
+                            Label("\(entry.milliliters.formatted()) мл", systemImage: "drop")
+                            Spacer(minLength: 12)
+                            Text(entry.timeLabel).foregroundStyle(.secondary)
+                        }
+                        .expFont(.body)
+                        .monospacedDigit()
+                        .padding(.vertical, 8)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("water.entry.\(entry.milliliters)")
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("Удалить", systemImage: "trash", role: .destructive) { remove(entry) }
                         }
                     }
-                    .expCard(padding: ExpCalcStyle.diaryCardContentInset)
                 }
             }
-            .frame(maxWidth: 680)
-            .padding(16)
-            .frame(maxWidth: .infinity)
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .safeAreaInset(edge: .top) {
             HStack {
@@ -127,57 +138,87 @@ struct WaterTracker: View {
             .padding(.vertical, 8)
             .background(ExpCalcStyle.canvas)
         }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 8) {
-                if quickSaveFailed {
-                    Text("Не удалось сохранить изменение.").expFont(.footnote).foregroundStyle(.red)
-                } else if let entry = lastQuickEntry {
-                    HStack {
-                        Text("Добавлено \(entry.milliliters) мл").expFont(.footnote)
-                        Spacer()
-                        Button("Отменить") {
-                            quickSaveFailed = !saveEntries(entries.filter { $0.id != entry.id })
-                            if !quickSaveFailed { lastQuickEntry = nil }
-                        }
+        .sheet(item: $editor, content: editorSheet)
+    }
+
+    private func vesselControls(onCustom: @escaping () -> Void) -> some View {
+        VStack(spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: textSize.isAccessibilitySize ? 2 : 5), spacing: 8) {
+                ForEach(WaterPreset.allCases) { preset in
+                    Button {
+                        lastQuickEntry = addEntry(milliliters: preset.rawValue, at: .now)
+                        quickSaveFailed = lastQuickEntry == nil
+                    } label: {
+                        vesselLabel(preset.symbol, title: "+\(preset.rawValue) мл")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Добавить \(preset.rawValue) мл")
+                    .accessibilityIdentifier("water.quick.\(preset.rawValue)")
+                }
+                Button(action: onCustom) {
+                    vesselLabel("drop", title: "Другой", addsPlus: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Другой объём воды")
+            }
+
+            if quickSaveFailed {
+                Text("Не удалось сохранить изменение.").expFont(.footnote).foregroundStyle(.red)
+            } else if let entry = lastQuickEntry {
+                HStack {
+                    Text("Добавлено \(entry.milliliters) мл").expFont(.footnote)
+                    Spacer()
+                    Button("Отменить") { remove(entry) }
+                        .buttonStyle(.borderless)
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("water.undo")
-                    }
                 }
+            }
+        }
+    }
 
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: textSize.isAccessibilitySize ? 2 : 4), spacing: 8) {
-                    ForEach([50, 150, 250, 500], id: \.self) { amount in
-                        Button {
-                            lastQuickEntry = addEntry(milliliters: amount, at: .now)
-                            quickSaveFailed = lastQuickEntry == nil
-                        } label: {
-                            Text("+\(amount) мл")
-                                .expFont(.subheadline, weight: .semibold)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .frame(maxWidth: .infinity, minHeight: 44)
+    private func vesselLabel(_ symbol: String, title: String, addsPlus: Bool = false) -> some View {
+        VStack(spacing: 4) {
+            Group {
+                if symbol == "glass" {
+                    WaterGlass().stroke(.blue, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                        .frame(width: 17, height: 22)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.title2)
+                        .overlay {
+                            if addsPlus { Image(systemName: "plus").font(.system(size: 8, weight: .bold)).offset(y: 3) }
                         }
-                        .buttonStyle(.glassProminent)
-                        .accessibilityLabel("Добавить \(amount) мл")
-                        .accessibilityIdentifier("water.quick.\(amount)")
-                    }
                 }
             }
-            .frame(maxWidth: 680)
-            .padding(16)
-            .frame(maxWidth: .infinity)
-            .background(ExpCalcStyle.canvas)
+            .frame(height: 26)
+            .accessibilityHidden(true)
+            Text(title)
+                .expFont(.caption2, weight: .semibold)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
-        .sheet(item: $editor) { mode in
-            WaterInput(mode: mode, goal: goal) { milliliters, time in
-                if mode == .goal {
-                    goal = milliliters
-                    return true
-                }
-                return addEntry(milliliters: milliliters, at: time) != nil
+        .foregroundStyle(.blue)
+        .frame(maxWidth: .infinity, minHeight: 54)
+        .background(Color.blue.opacity(0.08), in: .rect(cornerRadius: 12))
+        .contentShape(Rectangle())
+    }
+
+    private func editorSheet(_ mode: WaterEditor) -> some View {
+        WaterInput(mode: mode, goal: goal) { milliliters, time in
+            if mode == .goal {
+                goal = milliliters
+                return true
             }
-            .presentationBackground(ExpCalcStyle.canvas)
-            .presentationDetents([.medium, .large])
+            return addEntry(milliliters: milliliters, at: time) != nil
         }
+        .presentationBackground(ExpCalcStyle.canvas)
+        .presentationDetents([.medium, .large])
+    }
+
+    private func remove(_ entry: WaterEntry) {
+        quickSaveFailed = !saveEntries(entries.filter { $0.id != entry.id })
+        if !quickSaveFailed, lastQuickEntry?.id == entry.id { lastQuickEntry = nil }
     }
 
     private func addEntry(milliliters: Int, at time: Date) -> WaterEntry? {
@@ -209,6 +250,33 @@ struct WaterTracker: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct WaterGlass: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.width * 0.78, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.width * 0.22, y: rect.maxY))
+            path.closeSubpath()
+        }
+    }
+}
+
+private enum WaterPreset: Int, CaseIterable, Identifiable {
+    case small = 50, glass = 100, mug = 250, bottle = 500
+
+    var id: Int { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .small: "cup.and.saucer"
+        case .glass: "glass"
+        case .mug: "mug"
+        case .bottle: "waterbottle"
+        }
     }
 }
 
