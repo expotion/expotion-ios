@@ -149,14 +149,14 @@ struct WaterTracker: View {
                         lastQuickEntry = addEntry(milliliters: preset.rawValue, at: .now)
                         quickSaveFailed = lastQuickEntry == nil
                     } label: {
-                        vesselLabel(preset.symbol, title: "+\(preset.rawValue) мл")
+                        vesselLabel(preset.symbol, title: "\(preset.rawValue) мл", iconSize: preset.iconSize)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Добавить \(preset.rawValue) мл")
                     .accessibilityIdentifier("water.quick.\(preset.rawValue)")
                 }
                 Button(action: onCustom) {
-                    vesselLabel("drop", title: "Другой", addsPlus: true)
+                    vesselLabel("drop", title: "Другой", iconSize: 22)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Другой объём воды")
@@ -177,21 +177,18 @@ struct WaterTracker: View {
         }
     }
 
-    private func vesselLabel(_ symbol: String, title: String, addsPlus: Bool = false) -> some View {
+    private func vesselLabel(_ symbol: String, title: String, iconSize: CGFloat) -> some View {
         VStack(spacing: 4) {
             Group {
                 if symbol == "glass" {
                     WaterGlass().stroke(.blue, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
-                        .frame(width: 17, height: 22)
+                        .frame(width: iconSize * 0.72, height: iconSize)
                 } else {
                     Image(systemName: symbol)
-                        .font(.title2)
-                        .overlay {
-                            if addsPlus { Image(systemName: "plus").font(.system(size: 8, weight: .bold)).offset(y: 3) }
-                        }
+                        .font(.system(size: iconSize))
                 }
             }
-            .frame(height: 26)
+            .frame(height: 31, alignment: .bottom)
             .accessibilityHidden(true)
             Text(title)
                 .expFont(.caption2, weight: .semibold)
@@ -200,7 +197,6 @@ struct WaterTracker: View {
         }
         .foregroundStyle(.blue)
         .frame(maxWidth: .infinity, minHeight: 54)
-        .background(Color.blue.opacity(0.08), in: .rect(cornerRadius: 12))
         .contentShape(Rectangle())
     }
 
@@ -269,6 +265,15 @@ private enum WaterPreset: Int, CaseIterable, Identifiable {
     case small = 50, glass = 100, mug = 250, bottle = 500
 
     var id: Int { rawValue }
+
+    var iconSize: CGFloat {
+        switch self {
+        case .small: 17
+        case .glass: 20
+        case .mug: 24
+        case .bottle: 29
+        }
+    }
 
     var symbol: String {
         switch self {
