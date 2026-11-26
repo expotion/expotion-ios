@@ -14,7 +14,7 @@ struct TrackerView: View {
     @State private var addButtonCenterY: CGFloat?
     @State private var sheet: TrackerSheet?
     @State private var isGoalsEditorOpen = false
-    @State private var pendingPresentation: TrackerPresentation?
+    @State private var opensFoodSearchAfterSheet = false
     @State private var revision = 0
     @State private var goalDay: String?
     @State private var dailyGoals: Goals?
@@ -51,17 +51,22 @@ struct TrackerView: View {
         .fullScreenCover(isPresented: $isGoalsEditorOpen) {
             goalsEditor
         }
-        .sheet(item: $sheet, onDismiss: showPendingPresentation) { route in
-            Group {
-                if case .voice = route {
-                    popup(route)
-                } else {
-                    popup(route).presentationDetents(route.detents)
+        .sheet(isPresented: Binding(
+            get: { sheet != nil },
+            set: { if !$0 { sheet = nil } }
+        ), onDismiss: showPendingPresentation) {
+            if let route = sheet {
+                Group {
+                    if case .voice = route {
+                        popup(route)
+                    } else {
+                        popup(route).presentationDetents(route.detents)
+                    }
                 }
-            }
                 .presentationCornerRadius(28)
                 .presentationDragIndicator(.hidden)
                 .presentationBackground(ExpCalcStyle.canvas)
+            }
         }
     }
 
@@ -169,8 +174,7 @@ struct TrackerView: View {
         case .voice: .voice
         case .barcode: .barcode
         }
-        if sheet == nil { sheet = route }
-        else { transition(route) }
+        sheet = route
     }
 
     private func closeFoodSearch() {
@@ -243,7 +247,7 @@ struct TrackerView: View {
         switch route {
         case .chooser:
             TrackerAddChooser(addButtonCenterY: addButtonCenterY, select: selectAction, search: {
-                pendingPresentation = .foodSearch
+                opensFoodSearchAfterSheet = true
                 sheet = nil
             }, close: { sheet = nil })
         case .barcode:
@@ -261,7 +265,7 @@ struct TrackerView: View {
         case .voice:
             VoiceMealEditorView(api: api, day: DiaryDay.key(day), onSaved: refresh)
         case .recipe:
-            RecipeEditorView(api: api) { transition(.portion($0)) }
+            RecipeEditorView(api: api) { sheet = .portion($0) }
         }
     }
 
@@ -296,18 +300,10 @@ struct TrackerView: View {
         revision += 1
     }
 
-    private func transition(_ route: TrackerSheet) {
-        pendingPresentation = .sheet(route)
-        sheet = nil
-    }
-
     private func showPendingPresentation() {
-        guard let pendingPresentation else { return }
-        self.pendingPresentation = nil
-        switch pendingPresentation {
-        case .foodSearch: isFoodSearchOpen = true
-        case .sheet(let route): sheet = route
-        }
+        guard opensFoodSearchAfterSheet else { return }
+        opensFoodSearchAfterSheet = false
+        isFoodSearchOpen = true
     }
 }
 
@@ -361,11 +357,7 @@ private enum TrackerTab: String, CaseIterable {
     }
 }
 
-private enum TrackerPresentation {
-    case foodSearch, sheet(TrackerSheet)
-}
-
-private enum TrackerSheet: Identifiable {
+private enum TrackerSheet {
     case chooser, barcode, portion(Product), edit(Entry), product, weight, voice, recipe
 
     var detents: Set<PresentationDetent> {
@@ -373,18 +365,6 @@ private enum TrackerSheet: Identifiable {
         case .chooser: [.fraction(0.86), .large]
         case .weight: [.height(330), .large]
         default: [.large]
-        }
-    }
-    var id: String {
-        switch self {
-        case .chooser: "chooser"
-        case .barcode: "barcode"
-        case .portion(let product): "portion-\(product.id)"
-        case .edit(let entry): "edit-\(entry.id)"
-        case .product: "product"
-        case .weight: "weight"
-        case .voice: "voice"
-        case .recipe: "recipe"
         }
     }
 }

@@ -190,7 +190,6 @@ struct RecipeEditorView: View {
                 finishedWeight: cookedWeight
             ))
             onCreated(recipe.product)
-            dismiss()
         } catch {
             self.error = error.localizedDescription
         }

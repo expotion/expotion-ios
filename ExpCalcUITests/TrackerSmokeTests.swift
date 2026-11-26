@@ -11,7 +11,7 @@ final class TrackerSmokeTests: XCTestCase {
         app.buttons["tracker.menu"].tap()
         app.buttons["Создать продукт"].tap()
         let name = "TestMenuProduct"
-        let editorName = app.textFields["Название"]
+        let editorName = app.textFields["newProduct.name"]
         XCTAssertTrue(editorName.waitForExistence(timeout: 8))
         editorName.tap()
         editorName.typeText(name)
