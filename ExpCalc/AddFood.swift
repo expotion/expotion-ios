@@ -54,6 +54,7 @@ struct AddFoodView: View {
         onProductSelected: ((Product) -> Void)? = nil,
         trackerSearch: TrackerSearchContext? = nil,
         diarySnapshot: FoodDiarySnapshot? = nil,
+        focusesSearchOnEntry: Bool = true,
         onSaved: @escaping () -> Void
     ) {
         self.api = api
@@ -66,7 +67,7 @@ struct AddFoodView: View {
             _recent = State(initialValue: Self.uniqueProducts(in: entries))
         }
         _path = State(initialValue: initialProduct.map { [FoodSelection(product: $0)] } ?? [])
-        _focusOnEntry = State(initialValue: initialProduct == nil && !opensScanner)
+        _focusOnEntry = State(initialValue: focusesSearchOnEntry && initialProduct == nil && !opensScanner)
         _scansOnEntry = State(initialValue: opensScanner)
     }
 
@@ -106,7 +107,11 @@ struct AddFoodView: View {
                     onBack: {
                         guard !path.isEmpty else { return }
                         offsetToRestore = selectedResultOffset ?? resultOffset
-                        path.removeLast()
+                        if diarySnapshot != nil {
+                            withoutNavigationAnimation { path.removeLast() }
+                        } else {
+                            path.removeLast()
+                        }
                     },
                     onClose: close,
                     draftGrams: $draftGrams
@@ -367,9 +372,17 @@ struct AddFoodView: View {
         if let onProductSelected {
             onProductSelected(product)
             close()
+        } else if diarySnapshot != nil {
+            withoutNavigationAnimation { path.append(FoodSelection(product: product)) }
         } else {
             path.append(FoodSelection(product: product))
         }
+    }
+
+    private func withoutNavigationAnimation(_ update: () -> Void) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction, update)
     }
 
     private func resolve(_ barcode: String) {

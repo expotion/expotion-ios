@@ -38,6 +38,7 @@ struct TrackerView: View {
                     day: DiaryDay.key(day),
                     trackerSearch: TrackerSearchContext(select: selectAction, close: closeFoodSearch),
                     diarySnapshot: foodDiarySnapshot,
+                    focusesSearchOnEntry: foodDiarySnapshot == nil,
                     onSaved: refresh
                 )
                 .background(ExpCalcStyle.canvas.ignoresSafeArea())
