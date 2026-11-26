@@ -173,7 +173,7 @@ struct APIClient: Sendable {
     private let session: URLSession
 
     init(
-        baseURL: URL = URL(string: "https://exp-calc.ru")!,
+        baseURL: URL = URL(string: "https://1337.expotion.tech")!,
         userID: String? = nil,
         session: URLSession = .shared
     ) {

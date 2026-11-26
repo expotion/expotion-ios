@@ -1,0 +1,37 @@
+name: Build iOS Dev
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-dev
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build developer simulator app
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -project ExpCalc.xcodeproj -scheme ExpCalc \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/expotion-ios" CODE_SIGNING_ALLOWED=NO build
+          ditto -c -k --keepParent \
+            "$RUNNER_TEMP/expotion-ios/Build/Products/Debug-iphonesimulator/ExpCalc.app" \
+            "$RUNNER_TEMP/expotion-ios-dev.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: expotion-ios-dev-simulator
+          path: ${{ runner.temp }}/expotion-ios-dev.zip
+          if-no-files-found: error
+          retention-days: 14

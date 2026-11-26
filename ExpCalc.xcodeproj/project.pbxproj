@@ -297,7 +297,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = Y65V6KJ64C;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = ExpCalc;
+				INFOPLIST_KEY_CFBundleDisplayName = "Expotion Dev";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Камера нужна для поиска продуктов по штрихкоду.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Микрофон нужен для записи голосового описания приёма пищи.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -309,7 +309,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = ru.expcalc.app;
+				PRODUCT_BUNDLE_IDENTIFIER = ru.expcalc.app.dev;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -325,7 +325,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = Y65V6KJ64C;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = ExpCalc;
+				INFOPLIST_KEY_CFBundleDisplayName = "Expotion Dev";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Камера нужна для поиска продуктов по штрихкоду.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Микрофон нужен для записи голосового описания приёма пищи.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -337,7 +337,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = ru.expcalc.app;
+				PRODUCT_BUNDLE_IDENTIFIER = ru.expcalc.app.dev;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
