@@ -21,13 +21,13 @@
             }
           ],
           "hidden" : false,
-          "image-name" : "NECK.svg",
-          "name" : "NECK",
+          "image-name" : "ЬЩЩТ.png",
+          "name" : "ЬЩЩТ",
           "position" : {
-            "scale" : 1,
+            "scale" : 1.03,
             "translation-in-points" : [
-              -211.00022794798758,
-              -215.99999411181312
+              -212.00022794798758,
+              -220
             ]
           }
         },
@@ -39,19 +39,19 @@
             }
           ],
           "hidden" : false,
-          "image-name" : "NECK.svg",
-          "name" : "NECK",
+          "image-name" : "ЬЩЩТ.png",
+          "name" : "ЬЩЩТ",
           "position" : {
-            "scale" : 1,
+            "scale" : 1.03,
             "translation-in-points" : [
-              -211.00022794798758,
-              -216
+              -212.00022794798758,
+              -220
             ]
           }
         }
       ],
       "shadow" : {
-        "kind" : "layer-color",
+        "kind" : "neutral",
         "opacity" : 1
       },
       "translucency" : {
@@ -67,7 +67,7 @@
           "blend-mode" : "normal",
           "fill-specializations" : [
             {
-              "value" : "none"
+              "value" : "system-light"
             },
             {
               "appearance" : "dark",
@@ -83,10 +83,10 @@
           "name" : "Ellipse 2",
           "opacity" : 1,
           "position" : {
-            "scale" : 1,
+            "scale" : 1.04,
             "translation-in-points" : [
               -208.0002281342173,
-              -209.99994145558685
+              -218.99994145558685
             ]
           }
         }
@@ -110,7 +110,7 @@
     {
       "blend-mode" : "normal",
       "blur-material" : null,
-      "hidden" : false,
+      "hidden" : true,
       "layers" : [
         {
           "blend-mode" : "normal",
@@ -121,24 +121,34 @@
             {
               "appearance" : "dark",
               "value" : "system-dark"
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "system-dark"
             }
           ],
           "glass" : true,
-          "hidden" : false,
           "image-name" : "Ellipse 2.svg",
           "name" : "Ellipse 2",
-          "opacity" : 1,
+          "opacity" : 0.3,
           "position" : {
             "scale" : 1,
             "translation-in-points" : [
-              -209.0002281342173,
-              -206.99994145558685
+              -201.0002281342173,
+              -205.99994145558685
             ]
           }
         }
       ],
       "lighting" : "individual",
       "opacity" : 0.8,
+      "position" : {
+        "scale" : 1.04,
+        "translation-in-points" : [
+          0,
+          -1
+        ]
+      },
       "refractivity" : {
         "depth" : 0.32640625,
         "enabled" : true,
@@ -156,6 +166,7 @@
     },
     {
       "blur-material" : null,
+      "hidden" : false,
       "layers" : [
         {
           "blend-mode-specializations" : [
@@ -178,12 +189,12 @@
           ],
           "glass" : true,
           "hidden" : false,
-          "image-name" : "WORLD.svg",
-          "name" : "WORLD",
+          "image-name" : "CIRCLE 2.svg",
+          "name" : "CIRCLE 2",
           "position" : {
-            "scale" : 1,
+            "scale" : 1.1,
             "translation-in-points" : [
-              14,
+              12,
               2
             ]
           }
@@ -206,24 +217,52 @@
             }
           ],
           "glass" : true,
-          "image-name" : "WORLD.svg",
-          "name" : "WORLD",
+          "hidden" : false,
+          "image-name" : "CIRCLE 2.svg",
+          "name" : "CIRCLE 2",
           "position" : {
-            "scale" : 1,
+            "scale" : 1.1,
             "translation-in-points" : [
-              14,
-              2
+              12,
+              9
             ]
           }
-        },
+        }
+      ],
+      "position" : {
+        "scale" : 1,
+        "translation-in-points" : [
+          0,
+          -7
+        ]
+      },
+      "refractivity" : {
+        "depth" : 0,
+        "enabled" : true,
+        "strength" : 1
+      },
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 1
+      },
+      "specular" : "outside",
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0
+      }
+    },
+    {
+      "blur-material" : null,
+      "layers" : [
         {
           "glass" : false,
+          "hidden" : false,
           "image-name" : "BG (Do not export).png",
           "name" : "BG (Do not export)",
           "opacity-specializations" : [
             {
               "appearance" : "dark",
-              "value" : 0.3
+              "value" : 0.4
             },
             {
               "appearance" : "tinted",
@@ -240,7 +279,7 @@
         }
       ],
       "refractivity" : {
-        "depth" : 0.646328125,
+        "depth" : 0.5010546875,
         "enabled" : true,
         "strength" : 1
       },
@@ -248,6 +287,7 @@
         "kind" : "neutral",
         "opacity" : 1
       },
+      "specular" : "outside",
       "translucency" : {
         "enabled" : true,
         "value" : 0
