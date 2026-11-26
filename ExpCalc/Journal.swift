@@ -90,7 +90,7 @@ struct TrackerView: View {
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
             Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
-                DashboardView(api: api, revision: revision, addWeight: { sheet = .weight }, bottomInset: contentInset) {
+                DashboardView(api: api, revision: revision, isProMode: isProMode, addWeight: { sheet = .weight }, bottomInset: contentInset) {
                     if isProMode { tabControl }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }

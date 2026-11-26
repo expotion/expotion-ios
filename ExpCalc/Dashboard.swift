@@ -4,17 +4,22 @@ import SwiftUI
 struct DashboardView<Header: View>: View {
     let api: APIClient
     let revision: Int
+    let isProMode: Bool
     let addWeight: () -> Void
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var weights: [Weight] = []
-    @State private var range: WeightRange = .month
+    @State private var selectedRange: WeightRange = .month
     @State private var issue: String?
     @State private var loaded = false
     @State private var pendingRemoval: Weight?
     @State private var todayCalories: Double?
+
+    private var range: WeightRange {
+        !isProMode && selectedRange == .day ? .month : selectedRange
+    }
 
     private var sorted: [Weight] {
         weights.filter { $0.kg.isFinite }.sorted { $0.date < $1.date }
@@ -156,8 +161,8 @@ struct DashboardView<Header: View>: View {
     }
 
     private var periodPicker: some View {
-        Picker("Период", selection: $range) {
-            ForEach(WeightRange.allCases) { value in
+        Picker("Период", selection: Binding(get: { range }, set: { selectedRange = $0 })) {
+            ForEach(WeightRange.allCases.filter { isProMode || $0 != .day }) { value in
                 Text(value.title).accessibilityLabel(value.accessibleTitle).tag(value)
             }
         }
