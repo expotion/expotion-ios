@@ -8,12 +8,18 @@ struct TrackerSearchContext {
     let close: () -> Void
 }
 
+struct FoodDiarySnapshot {
+    let entries: [Entry]?
+    let goals: Goals?
+}
+
 struct AddFoodView: View {
     let api: APIClient
     let day: String
     let onSaved: () -> Void
     private let onProductSelected: ((Product) -> Void)?
     private let trackerSearch: TrackerSearchContext?
+    private let diarySnapshot: FoodDiarySnapshot?
 
     @Environment(\.dismiss) private var dismiss
     @FocusState private var searching: Bool
@@ -47,13 +53,18 @@ struct AddFoodView: View {
         opensScanner: Bool = false,
         onProductSelected: ((Product) -> Void)? = nil,
         trackerSearch: TrackerSearchContext? = nil,
+        diarySnapshot: FoodDiarySnapshot? = nil,
         onSaved: @escaping () -> Void
     ) {
         self.api = api
         self.day = day
         self.onProductSelected = onProductSelected
         self.trackerSearch = trackerSearch
+        self.diarySnapshot = diarySnapshot
         self.onSaved = onSaved
+        if day == DiaryDay.key(.now), let entries = diarySnapshot?.entries {
+            _recent = State(initialValue: Self.uniqueProducts(in: entries))
+        }
         _path = State(initialValue: initialProduct.map { [FoodSelection(product: $0)] } ?? [])
         _focusOnEntry = State(initialValue: initialProduct == nil && !opensScanner)
         _scansOnEntry = State(initialValue: opensScanner)
@@ -62,6 +73,7 @@ struct AddFoodView: View {
     private var term: String { query.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
 
     private var results: [Product] {
+        guard !term.isEmpty else { return recent }
         let matchingCatalog = catalogQuery == term ? catalog : []
         let catalogByID = Dictionary(matchingCatalog.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return mergeProductSearch(recent: recent, catalog: matchingCatalog, query: term).map { product in
@@ -90,7 +102,7 @@ struct AddFoodView: View {
                     product: item.product,
                     title: "Порция",
                     buttonTitle: "Добавить в дневник",
-                    diary: PortionDiary(api: api, day: day),
+                    diary: PortionDiary(api: api, day: day, snapshot: diarySnapshot),
                     onBack: {
                         guard !path.isEmpty else { return }
                         offsetToRestore = selectedResultOffset ?? resultOffset
@@ -303,11 +315,18 @@ struct AddFoodView: View {
         let from = Calendar.current.date(byAdding: .day, value: -13, to: today) ?? today
         do {
             let entries = try await api.entries(from: DiaryDay.key(from), to: DiaryDay.key(today))
-            var seen = Set<String>()
-            recent = entries.map(\.product).filter { seen.insert($0.id).inserted }
+            try Task.checkCancellation()
+            recent = Self.uniqueProducts(in: entries)
         } catch where !Task.isCancelled {
             recentError = "История недоступна. Можно искать по каталогу."
         } catch {}
+    }
+
+    private static func uniqueProducts(in entries: [Entry]) -> [Product] {
+        var seen = Set<String>()
+        return entries.compactMap { entry in
+            seen.insert(entry.product.id).inserted ? entry.product : nil
+        }
     }
 
     private func search(_ query: String) async {
@@ -452,6 +471,17 @@ private struct PortionDiary {
     let api: APIClient
     let day: String
     var excludedEntryID: String? = nil
+    var snapshot: FoodDiarySnapshot? = nil
+
+    func entries() async throws -> [Entry] {
+        if let entries = snapshot?.entries { return entries }
+        return try await api.entries(date: day)
+    }
+
+    func goals() async throws -> Goals {
+        if let goals = snapshot?.goals { return goals }
+        return try await api.goals(date: day).daily
+    }
 }
 
 private struct FoodAmountForm: View {
@@ -497,6 +527,8 @@ private struct FoodAmountForm: View {
         self.onDelete = onDelete
         self.onSubmit = onSubmit
         _draftGrams = draftGrams
+        _dayEntries = State(initialValue: diary.snapshot?.entries ?? [])
+        _dayGoals = State(initialValue: diary.snapshot?.entries == nil ? nil : diary.snapshot?.goals)
         _grams = State(initialValue: draftGrams.wrappedValue ?? initialGrams.map { $0.formatted(.number.grouping(.never)) } ?? "")
     }
 
@@ -615,14 +647,18 @@ private struct FoodAmountForm: View {
         .task {
 #if os(iOS)
             if onDelete == nil, UIDevice.current.userInterfaceIdiom == .phone {
-                amountFocused = true
+                await Task.yield()
+                if !Task.isCancelled { amountFocused = true }
             }
 #endif
-            async let entries = diary.api.entries(date: diary.day)
-            async let goals = diary.api.goals(date: diary.day)
+        }
+        .task {
+            guard diary.snapshot?.entries == nil || diary.snapshot?.goals == nil else { return }
+            async let entries = diary.entries()
+            async let goals = diary.goals()
             if let (result, targets) = try? await (entries, goals), !Task.isCancelled {
                 dayEntries = result.filter { $0.id != diary.excludedEntryID }
-                dayGoals = targets.daily
+                dayGoals = targets
             }
         }
     }

@@ -10,6 +10,7 @@ struct TrackerView: View {
     @State private var day = Date.now
     @State private var activeTab: TrackerTab = .diary
     @State private var isFoodSearchOpen = false
+    @State private var foodDiarySnapshot: FoodDiarySnapshot?
     @State private var addButtonCenterY: CGFloat?
     @State private var sheet: TrackerSheet?
     @State private var isGoalsEditorOpen = false
@@ -26,6 +27,7 @@ struct TrackerView: View {
     var body: some View {
         ZStack {
             mainScreen
+                .ignoresSafeArea(.keyboard, edges: isFoodSearchOpen ? .bottom : [])
                 .opacity(isFoodSearchOpen ? 0 : 1)
                 .accessibilityHidden(isFoodSearchOpen)
                 .allowsHitTesting(!isFoodSearchOpen)
@@ -35,6 +37,7 @@ struct TrackerView: View {
                     api: api,
                     day: DiaryDay.key(day),
                     trackerSearch: TrackerSearchContext(select: selectAction, close: closeFoodSearch),
+                    diarySnapshot: foodDiarySnapshot,
                     onSaved: refresh
                 )
                 .background(ExpCalcStyle.canvas.ignoresSafeArea())
@@ -67,7 +70,12 @@ struct TrackerView: View {
                 JournalView(
                     api: api, day: $day, goals: goalDay == selectedDay ? dailyGoals : nil,
                     goalsError: goalsError, retryGoals: { Task { await loadGoals() } }, revision: revision,
-                    addMeal: { isFoodSearchOpen = true }, editGoals: { isGoalsEditorOpen = true },
+                    addMeal: { entries in
+                        foodDiarySnapshot = FoodDiarySnapshot(
+                            entries: entries, goals: goalDay == selectedDay ? dailyGoals : nil
+                        )
+                        isFoodSearchOpen = true
+                    }, editGoals: { isGoalsEditorOpen = true },
                     edit: { sheet = .edit($0) },
                     bottomInset: contentInset,
                     header: { if isProMode { tabControl } }
@@ -166,6 +174,7 @@ struct TrackerView: View {
 
     private func closeFoodSearch() {
         isFoodSearchOpen = false
+        foodDiarySnapshot = nil
     }
 
     @ViewBuilder private var profileTab: some View {
@@ -386,7 +395,7 @@ private struct JournalView<Header: View>: View {
     let goalsError: String?
     let retryGoals: () -> Void
     let revision: Int
-    let addMeal: () -> Void
+    let addMeal: ([Entry]?) -> Void
     let editGoals: () -> Void
     let edit: (Entry) -> Void
     let bottomInset: CGFloat
@@ -471,7 +480,7 @@ private struct JournalView<Header: View>: View {
             HStack {
                 Text("Приёмы пищи").expFont(.title3, weight: .semibold)
                 Spacer()
-                Button("Добавить", systemImage: "plus", action: addMeal)
+                Button("Добавить", systemImage: "plus") { addMeal(loadedDay == key && issue == nil ? entries : nil) }
                     .expFont(.subheadline)
                     .buttonStyle(.glass)
             }
@@ -489,7 +498,7 @@ private struct JournalView<Header: View>: View {
                     Text("Тут пока пусто").expFont(.headline)
                     Text("Добавь первый приём пищи, чтобы увидеть калории за день.")
                         .expFont(.subheadline).foregroundStyle(.secondary)
-                    Button("Добавить приём", action: addMeal).buttonStyle(.glassProminent)
+                    Button("Добавить приём") { addMeal(entries) }.buttonStyle(.glassProminent)
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity).expCard(padding: 26)
