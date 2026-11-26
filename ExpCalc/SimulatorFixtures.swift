@@ -81,6 +81,11 @@ private final class FixtureStore: @unchecked Sendable {
                 let updated = Entry(id: previous.id, grams: patch.grams, date: previous.date, product: selected)
                 edits[patch.id] = updated
                 return (200, try encoder.encode(["entry": updated]))
+            case ("POST", "/api/ai-product"):
+                return (200, Data("""
+                    {"name":"TestMenuProduct","brand":"QA","caloriesPer100g":120,
+                     "proteinPer100g":5,"fatPer100g":4,"carbsPer100g":16,"confidence":"high"}
+                    """.utf8))
             case ("POST", "/api/products"):
                 let draft = try JSONDecoder().decode(ProductDraft.self, from: requestBytes(request))
                 let created = Product(

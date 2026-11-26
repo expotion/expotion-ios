@@ -2,7 +2,7 @@ import XCTest
 
 final class TrackerSmokeTests: XCTestCase {
     @MainActor
-    func testCreateProductFromMenuAndSavePortion() {
+    func testCreateProductWithAIFromMenuAndSavePortion() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
@@ -15,7 +15,13 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(editorName.waitForExistence(timeout: 8))
         editorName.tap()
         editorName.typeText(name)
-        createProduct(app)
+        app.buttons["Заполнить через AI"].tap()
+        let estimate = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Высокая уверенность оценки")).firstMatch
+        XCTAssertTrue(estimate.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.textFields["Бренд"].value as? String, "QA")
+        let create = app.buttons["saveNewProduct"]
+        XCTAssertTrue(create.isEnabled)
+        create.tap()
 
         let amount = app.textFields["foodAmount"]
         XCTAssertTrue(amount.waitForExistence(timeout: 8))
