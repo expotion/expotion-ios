@@ -2,6 +2,67 @@ import XCTest
 
 final class TrackerSmokeTests: XCTestCase {
     @MainActor
+    func testCreateProductFromMenuAndSavePortion() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+
+        app.buttons["tracker.menu"].tap()
+        app.buttons["Создать продукт"].tap()
+        let name = "TestMenuProduct"
+        let editorName = app.textFields["Название"]
+        XCTAssertTrue(editorName.waitForExistence(timeout: 8))
+        editorName.tap()
+        editorName.typeText(name)
+        createProduct(app)
+
+        let amount = app.textFields["foodAmount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 8))
+        amount.tap()
+        amount.typeText("5")
+        let save = app.buttons["saveFoodAmount"]
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testCreateProductFromSearchAndReturnToResults() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+
+        app.buttons["tracker.search"].tap()
+        let search = app.textFields["foodSearch"]
+        assertSearchAboveKeyboard(search, in: app)
+        search.typeText("TestSearchProduct")
+        let create = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Создать «")).firstMatch
+        XCTAssertTrue(create.waitForExistence(timeout: 8))
+        create.tap()
+        createProduct(app)
+
+        XCTAssertTrue(app.textFields["foodAmount"].waitForExistence(timeout: 8))
+        app.buttons["food.changeProduct"].tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        XCTAssertEqual(search.value as? String, "TestSearchProduct")
+    }
+
+    @MainActor
+    private func createProduct(_ app: XCUIApplication) {
+        for label in ["Белки, г", "Жиры, г", "Углеводы, г"] {
+            let field = app.textFields[label]
+            XCTAssertTrue(field.waitForExistence(timeout: 8))
+            field.tap()
+            field.typeText("5")
+        }
+        let save = app.buttons["saveNewProduct"]
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+    }
+
+    @MainActor
     func testOpenBarcodeFromNativeMenu() {
         let app = XCUIApplication()
         app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]

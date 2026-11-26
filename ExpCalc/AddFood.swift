@@ -34,6 +34,7 @@ struct AddFoodView: View {
     @State private var sheet: FoodSheet?
     @State private var pendingProduct: Product?
     @State private var pendingBarcode: String?
+    @State private var closesSearchAfterSheet = false
     @State private var resolving = false
     @State private var actionError: String?
     @State private var retry = 0
@@ -99,27 +100,15 @@ struct AddFoodView: View {
                 }
             }
             .navigationDestination(for: FoodSelection.self) { item in
-                FoodAmountForm(
-                    product: item.product,
-                    title: "Порция",
-                    buttonTitle: "Добавить в дневник",
-                    diary: PortionDiary(api: api, day: day, snapshot: diarySnapshot),
-                    onBack: {
-                        guard !path.isEmpty else { return }
-                        offsetToRestore = selectedResultOffset ?? resultOffset
-                        if diarySnapshot != nil {
-                            withoutNavigationAnimation { path.removeLast() }
-                        } else {
-                            path.removeLast()
-                        }
-                    },
-                    onClose: close,
-                    draftGrams: $draftGrams
-                ) { grams in
-                    _ = try await api.addEntry(productID: item.product.id, grams: grams, date: day)
-                    onSaved()
-                    close()
-                }
+                portion(item.product, onBack: {
+                    guard !path.isEmpty else { return }
+                    offsetToRestore = selectedResultOffset ?? resultOffset
+                    if diarySnapshot != nil {
+                        withoutNavigationAnimation { path.removeLast() }
+                    } else {
+                        path.removeLast()
+                    }
+                }, onClose: close)
             }
             .task { await loadRecent() }
             .task(id: SearchRequest(query: term, retry: retry)) { await search(term) }
@@ -134,8 +123,20 @@ struct AddFoodView: View {
                         }
                     }
                 case let .editor(name, barcode):
-                    ProductEditorView(api: api, name: name, barcode: barcode) { product in
-                        pendingProduct = product
+                    if onProductSelected != nil {
+                        ProductEditorView(api: api, name: name, barcode: barcode) { product in
+                            pendingProduct = product
+                            sheet = nil
+                        }
+                    } else {
+                        ProductCreationSheet(api: api, name: name, barcode: barcode) { product in
+                            NavigationStack {
+                                portion(product, onBack: { sheet = nil }, onClose: {
+                                    closesSearchAfterSheet = true
+                                    sheet = nil
+                                })
+                            }
+                        }
                     }
                 }
             }
@@ -154,6 +155,26 @@ struct AddFoodView: View {
             } message: {
                 Text(actionError ?? "")
             }
+        }
+    }
+
+    private func portion(
+        _ product: Product,
+        onBack: @escaping () -> Void,
+        onClose: @escaping () -> Void
+    ) -> some View {
+        FoodAmountForm(
+            product: product,
+            title: "Порция",
+            buttonTitle: "Добавить в дневник",
+            diary: PortionDiary(api: api, day: day, snapshot: diarySnapshot),
+            onBack: onBack,
+            onClose: onClose,
+            draftGrams: $draftGrams
+        ) { grams in
+            _ = try await api.addEntry(productID: product.id, grams: grams, date: day)
+            onSaved()
+            onClose()
         }
     }
 
@@ -302,6 +323,7 @@ struct AddFoodView: View {
             }
 
             Button {
+                searching = false
                 sheet = .editor(name: term, barcode: "")
             } label: {
                 Label(term.isEmpty ? "Новый продукт" : "Создать «\(term)»", systemImage: "plus")
@@ -403,7 +425,10 @@ struct AddFoodView: View {
     }
 
     private func applySheetResult() {
-        if let product = pendingProduct {
+        if closesSearchAfterSheet {
+            closesSearchAfterSheet = false
+            close()
+        } else if let product = pendingProduct {
             pendingProduct = nil
             select(product)
         } else if let barcode = pendingBarcode {
@@ -866,6 +891,23 @@ private func finiteValue(_ value: Double?) -> Double? {
     return value
 }
 
+struct ProductCreationSheet<Portion: View>: View {
+    let api: APIClient
+    var name = ""
+    var barcode = ""
+    @ViewBuilder var portion: (Product) -> Portion
+
+    @State private var product: Product?
+
+    var body: some View {
+        if let product {
+            portion(product)
+        } else {
+            ProductEditorView(api: api, name: name, barcode: barcode) { product = $0 }
+        }
+    }
+}
+
 struct ProductEditorView: View {
     let api: APIClient
     let onSaved: (Product) -> Void
@@ -1052,7 +1094,6 @@ struct ProductEditorView: View {
             do {
                 let product = try await api.createProduct(draft)
                 onSaved(product)
-                dismiss()
             } catch { failure = error.localizedDescription }
         }
     }

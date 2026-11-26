@@ -41,6 +41,7 @@ private final class FixtureStore: @unchecked Sendable {
         id: "buckwheat-dry", name: "Гречка сухая", caloriesPer100g: 343,
         serving: ProductServing(key: "portion", quantity: 1, grams: 80)
     )
+    private var products: [String: Product] = [:]
     private var added: [Entry] = []
     private var edits: [String: Entry] = [:]
     private var deletedEntryIDs: Set<String> = []
@@ -69,7 +70,7 @@ private final class FixtureStore: @unchecked Sendable {
                 return (200, try encoder.encode(["success": true]))
             case ("POST", "/api/entries"):
                 let amount = try JSONDecoder().decode(EntryInput.self, from: requestBytes(request))
-                let entry = Entry(id: "new-\(added.count)", grams: amount.grams, date: amount.date ?? today, product: product)
+                let entry = Entry(id: "new-\(added.count)", grams: amount.grams, date: amount.date ?? today, product: products[amount.productId] ?? product)
                 added.append(entry)
                 return (201, try encoder.encode(["entry": entry]))
             case ("PATCH", "/api/entries"):
@@ -80,6 +81,15 @@ private final class FixtureStore: @unchecked Sendable {
                 let updated = Entry(id: previous.id, grams: patch.grams, date: previous.date, product: selected)
                 edits[patch.id] = updated
                 return (200, try encoder.encode(["entry": updated]))
+            case ("POST", "/api/products"):
+                let draft = try JSONDecoder().decode(ProductDraft.self, from: requestBytes(request))
+                let created = Product(
+                    id: "created-\(products.count)", name: draft.name,
+                    caloriesPer100g: draft.caloriesPer100g, proteinPer100g: draft.proteinPer100g,
+                    fatPer100g: draft.fatPer100g, carbsPer100g: draft.carbsPer100g
+                )
+                products[created.id] = created
+                return (201, try encoder.encode(["product": created]))
             case ("GET", "/api/products"):
                 return (200, try encoder.encode(["products": [product, catalog]]))
             case ("GET", "/api/goals"):
@@ -104,6 +114,7 @@ private final class FixtureStore: @unchecked Sendable {
     }
 
     private struct EntryInput: Decodable {
+        let productId: String
         let grams: Double
         let date: String?
     }

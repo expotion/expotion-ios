@@ -253,7 +253,9 @@ struct TrackerView: View {
         case .edit(let entry):
             EditFoodEntryView(api: api, entry: entry, onSaved: refresh)
         case .product:
-            ProductEditorView(api: api) { transition(.portion($0)) }
+            ProductCreationSheet(api: api) { product in
+                AddFoodView(api: api, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
+            }
         case .weight:
             WeightEditorView(api: api, day: day, onSaved: refresh)
         case .voice:
