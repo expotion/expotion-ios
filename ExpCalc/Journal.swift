@@ -1,0 +1,683 @@
+import SwiftUI
+
+struct TrackerView: View {
+    let api: APIClient
+    let email: String
+    let onLogout: () -> Void
+
+    @AppStorage("expcalc.proMode") private var isProMode = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var day = Date.now
+    @State private var activeTab: TrackerTab = .diary
+    @State private var isFoodSearchOpen = false
+    @State private var addButtonCenterY: CGFloat?
+    @State private var sheet: TrackerSheet?
+    @State private var isGoalsEditorOpen = false
+    @State private var pendingPresentation: TrackerPresentation?
+    @State private var revision = 0
+    @State private var goalDay: String?
+    @State private var dailyGoals: Goals?
+    @State private var currentGoals: Goals?
+    @State private var goalsRevision = 0
+    @State private var goalsError: String?
+
+    private var selectedDay: String { DiaryDay.key(day) }
+
+    var body: some View {
+        ZStack {
+            mainScreen
+                .opacity(isFoodSearchOpen ? 0 : 1)
+                .accessibilityHidden(isFoodSearchOpen)
+                .allowsHitTesting(!isFoodSearchOpen)
+
+            if isFoodSearchOpen {
+                AddFoodView(
+                    api: api,
+                    day: DiaryDay.key(day),
+                    trackerSearch: TrackerSearchContext(select: selectAction, close: closeFoodSearch),
+                    onSaved: refresh
+                )
+                .background(ExpCalcStyle.canvas.ignoresSafeArea())
+            }
+        }
+        .background(ExpCalcStyle.canvas.ignoresSafeArea())
+        .task(id: "\(selectedDay):\(goalsRevision):\(scenePhase)") {
+            if scenePhase == .active { await loadGoals() }
+        }
+        .fullScreenCover(isPresented: $isGoalsEditorOpen) {
+            goalsEditor
+        }
+        .sheet(item: $sheet, onDismiss: showPendingPresentation) { route in
+            Group {
+                if case .voice = route {
+                    popup(route)
+                } else {
+                    popup(route).presentationDetents(route.detents)
+                }
+            }
+                .presentationCornerRadius(28)
+                .presentationDragIndicator(.hidden)
+                .presentationBackground(ExpCalcStyle.canvas)
+        }
+    }
+
+    private var mainScreen: some View {
+        TabView(selection: $activeTab) {
+            Tab(TrackerTab.diary.title, systemImage: TrackerTab.diary.icon, value: .diary) {
+                JournalView(
+                    api: api, day: $day, goals: goalDay == selectedDay ? dailyGoals : nil,
+                    goalsError: goalsError, retryGoals: { Task { await loadGoals() } }, revision: revision,
+                    addMeal: { isFoodSearchOpen = true }, editGoals: { isGoalsEditorOpen = true },
+                    edit: { sheet = .edit($0) },
+                    bottomInset: contentInset,
+                    header: { if isProMode { tabControl } }
+                )
+                .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
+                .toolbar(tabBarVisibility, for: .tabBar)
+            }
+            Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
+                DashboardView(api: api, revision: revision, addWeight: { sheet = .weight }, bottomInset: contentInset) {
+                    if isProMode { tabControl }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
+                .toolbar(tabBarVisibility, for: .tabBar)
+            }
+            Tab(TrackerTab.profile.title, systemImage: TrackerTab.profile.icon, value: .profile) {
+                profileTab.toolbar(tabBarVisibility, for: .tabBar)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if isProMode {
+                TrackerComposer(select: selectAction) {
+                    Button { isFoodSearchOpen = true } label: {
+                        Text("Поиск продукта")
+                            .expFont(.body)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.searchControlSize, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tracker.search")
+                }
+            }
+        }
+    }
+
+    private var tabBarVisibility: Visibility { isProMode ? .hidden : .visible }
+    private var contentInset: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 0 }
+
+    private var addControl: some View {
+        Button { sheet = .chooser } label: {
+            Image(systemName: "plus")
+                .font(.title2.weight(.semibold))
+                .frame(width: ExpCalcStyle.addButtonSize, height: ExpCalcStyle.addButtonSize)
+                .foregroundStyle(.white)
+        }
+        .background {
+            ScreenFrameReader { addButtonCenterY = $0.midY }
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.tint(ExpCalcStyle.green).interactive(), in: .circle)
+        .accessibilityLabel("Добавить")
+        .accessibilityIdentifier("tracker.add")
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+
+    private var tabControl: some View {
+        HStack(spacing: 2) {
+            ForEach(TrackerTab.allCases, id: \.self) { tab in
+                let isSelected = activeTab == tab
+                Button {
+                    activeTab = tab
+                } label: {
+                    Image(systemName: tab.icon)
+                        .font(.system(size: 19, weight: isSelected ? .semibold : .medium))
+                        .symbolVariant(isSelected ? .fill : .none)
+                        .foregroundStyle(isSelected ? ExpCalcStyle.green : Color.primary)
+                        .frame(width: 44, height: 44)
+                        .background(isSelected ? ExpCalcStyle.green.opacity(0.10) : .clear, in: .circle)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier("tracker.tab.\(tab.rawValue)")
+            }
+        }
+        .padding(4)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func selectAction(_ action: TrackerQuickAction) {
+        let route: TrackerSheet = switch action {
+        case .weight: .weight
+        case .recipe: .recipe
+        case .product: .product
+        case .voice: .voice
+        case .barcode: .barcode
+        }
+        if sheet == nil { sheet = route }
+        else { transition(route) }
+    }
+
+    private func closeFoodSearch() {
+        isFoodSearchOpen = false
+    }
+
+    @ViewBuilder private var profileTab: some View {
+        if isProMode {
+            profile
+        } else {
+            NavigationStack { profile.navigationTitle("Профиль") }
+        }
+    }
+
+    private var profile: some View {
+        List {
+            if isProMode {
+                tabControl
+                    .listRowInsets(.init())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            Section {
+                HStack(spacing: 12) {
+                    Image("ExpCalcMark").resizable().scaledToFit().frame(width: 48, height: 48)
+                        .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("ExpCalc").expFont(.headline)
+                        if !email.isEmpty {
+                            Text(email).expFont(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.vertical, 7)
+                .accessibilityElement(children: .combine)
+            }
+
+            Section {
+                Toggle(isOn: $isProMode) {
+                    ProfileSettingRow(title: "Pro-режим", icon: "slider.horizontal.3", color: .blue)
+                }
+                .tint(ExpCalcStyle.green)
+                .accessibilityIdentifier("tracker.proMode")
+                Button { isGoalsEditorOpen = true } label: {
+                    ProfileSettingRow(title: "Цели", icon: "target", color: ExpCalcStyle.green, showsChevron: true)
+                }
+                .buttonStyle(.plain)
+                .disabled(currentGoals == nil)
+                if let goalsError {
+                    Button { Task { await loadGoals() } } label: {
+                        ProfileSettingRow(title: "Повторить загрузку целей", icon: "arrow.clockwise", color: .blue)
+                    }
+                    .buttonStyle(.plain)
+                    Text(goalsError).expFont(.footnote).foregroundStyle(.secondary)
+                }
+                Button(role: .destructive, action: onLogout) {
+                    ProfileSettingRow(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .red)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .contentMargins(.bottom, contentInset, for: .scrollContent)
+        .contentMargins(.top, 0, for: .scrollContent)
+    }
+
+    @ViewBuilder
+    private func popup(_ route: TrackerSheet) -> some View {
+        switch route {
+        case .chooser:
+            TrackerAddChooser(addButtonCenterY: addButtonCenterY, select: selectAction, search: {
+                pendingPresentation = .foodSearch
+                sheet = nil
+            }, close: { sheet = nil })
+        case .barcode:
+            AddFoodView(api: api, day: DiaryDay.key(day), opensScanner: true, onSaved: refresh)
+        case .portion(let product):
+            AddFoodView(api: api, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
+        case .edit(let entry):
+            EditFoodEntryView(api: api, entry: entry, onSaved: refresh)
+        case .product:
+            ProductEditorView(api: api) { transition(.portion($0)) }
+        case .weight:
+            WeightEditorView(api: api, day: day, onSaved: refresh)
+        case .voice:
+            VoiceMealEditorView(api: api, day: DiaryDay.key(day), onSaved: refresh)
+        case .recipe:
+            RecipeEditorView(api: api) { transition(.portion($0)) }
+        }
+    }
+
+    @ViewBuilder private var goalsEditor: some View {
+        if let currentGoals {
+            GoalsEditorView(api: api, goals: currentGoals) { updated in
+                self.currentGoals = updated
+                isGoalsEditorOpen = false
+                goalsRevision += 1
+            }
+        }
+    }
+
+    private func loadGoals() async {
+        let requestedDay = selectedDay
+        let requestedRevision = goalsRevision
+        goalsError = nil
+        do {
+            let snapshot = try await api.goals(date: requestedDay)
+            guard !Task.isCancelled, selectedDay == requestedDay, goalsRevision == requestedRevision else { return }
+            goalDay = requestedDay
+            dailyGoals = snapshot.daily
+            currentGoals = snapshot.current
+        } catch {
+            guard !Task.isCancelled, selectedDay == requestedDay, goalsRevision == requestedRevision else { return }
+            goalsError = error.localizedDescription
+        }
+    }
+
+    private func refresh() {
+        sheet = nil
+        revision += 1
+    }
+
+    private func transition(_ route: TrackerSheet) {
+        pendingPresentation = .sheet(route)
+        sheet = nil
+    }
+
+    private func showPendingPresentation() {
+        guard let pendingPresentation else { return }
+        self.pendingPresentation = nil
+        switch pendingPresentation {
+        case .foodSearch: isFoodSearchOpen = true
+        case .sheet(let route): sheet = route
+        }
+    }
+}
+
+private struct ProfileSettingRow: View {
+    let title: String
+    let icon: String
+    let color: Color
+    var showsChevron = false
+
+    var body: some View {
+        HStack(spacing: 13) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(color, in: .rect(cornerRadius: 7))
+                .accessibilityHidden(true)
+            Text(title)
+                .foregroundStyle(.primary)
+            Spacer(minLength: 8)
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: 33)
+        .contentShape(Rectangle())
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 43 }
+    }
+}
+
+private enum TrackerTab: String, CaseIterable {
+    case diary, dashboard, profile
+
+    var title: String {
+        switch self {
+        case .diary: "Дневник"
+        case .dashboard: "Дашборд"
+        case .profile: "Профиль"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .diary: "book"
+        case .dashboard: "chart.xyaxis.line"
+        case .profile: "person.crop.circle"
+        }
+    }
+}
+
+private enum TrackerPresentation {
+    case foodSearch, sheet(TrackerSheet)
+}
+
+private enum TrackerSheet: Identifiable {
+    case chooser, barcode, portion(Product), edit(Entry), product, weight, voice, recipe
+
+    var detents: Set<PresentationDetent> {
+        switch self {
+        case .chooser: [.fraction(0.86), .large]
+        case .weight: [.height(330), .large]
+        default: [.large]
+        }
+    }
+    var id: String {
+        switch self {
+        case .chooser: "chooser"
+        case .barcode: "barcode"
+        case .portion(let product): "portion-\(product.id)"
+        case .edit(let entry): "edit-\(entry.id)"
+        case .product: "product"
+        case .weight: "weight"
+        case .voice: "voice"
+        case .recipe: "recipe"
+        }
+    }
+}
+
+private struct JournalView<Header: View>: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
+    let api: APIClient
+    @Binding var day: Date
+    let goals: Goals?
+    let goalsError: String?
+    let retryGoals: () -> Void
+    let revision: Int
+    let addMeal: () -> Void
+    let editGoals: () -> Void
+    let edit: (Entry) -> Void
+    let bottomInset: CGFloat
+    @ViewBuilder let header: () -> Header
+    @State private var entries: [Entry] = []
+    @State private var loadedDay: String?
+    @State private var issue: String?
+    @State private var showCalendar = false
+
+    private var key: String { DiaryDay.key(day) }
+    private var dateControlHeight: CGFloat { max(ExpCalcStyle.dayControlSize, dateTextHeight) }
+    private var shownEntries: [Entry] { loadedDay == key ? entries : [] }
+    private var isToday: Bool { Calendar.current.isDateInToday(day) }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                header()
+                diaryContent
+            }
+        }
+        .contentMargins(.bottom, bottomInset, for: .scrollContent)
+        .diarySwipeContainer()
+        .background(ExpCalcStyle.canvas.ignoresSafeArea())
+        .task(id: "\(key):\(revision)") { await load() }
+        .refreshable { await load() }
+        .sheet(isPresented: $showCalendar) {
+            DiaryCalendarSheet(day: $day) { showCalendar = false }
+        }
+    }
+
+    private var diaryContent: some View {
+    VStack(alignment: .leading, spacing: 22) {
+        let dateLayout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 6))
+        dateLayout {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(isToday ? "Сегодня" : day.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "ru_RU"))))
+                    .expFont(.caption, weight: .semibold).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("diary.day")
+                Text(day, format: .dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU")))
+                    .expFont(.headline)
+                    .minimumScaleFactor(textSize.isAccessibilitySize ? 1 : 0.65)
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+            }
+            if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
+            HStack(spacing: 6) {
+                ExpIconButton(title: "Предыдущий день", icon: "chevron.left", size: dateControlHeight) { move(-1) }
+                Button { showCalendar = true } label: {
+                    Label(isToday ? "Сегодня" : "Дата", systemImage: "calendar")
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: dateControlHeight)
+                }
+                .expFont(.caption, weight: .medium)
+                .foregroundStyle(ExpCalcStyle.green)
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .accessibilityIdentifier("diary.calendar")
+                ExpIconButton(title: "Следующий день", icon: "chevron.right", size: dateControlHeight) { move(1) }
+                    .disabled(isToday).opacity(isToday ? 0.45 : 1)
+            }
+        }
+
+        if let goals {
+            SummaryView(entries: shownEntries, goals: goals, editGoals: editGoals)
+        } else if let goalsError {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Не удалось загрузить цели").expFont(.headline)
+                Text(goalsError).foregroundStyle(.secondary)
+                Button("Повторить", action: retryGoals).buttonStyle(.glass)
+            }.expCard()
+        } else {
+            ProgressView().frame(maxWidth: .infinity).expCard()
+        }
+
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Приёмы пищи").expFont(.title3, weight: .semibold)
+                Spacer()
+                Button("Добавить", systemImage: "plus", action: addMeal)
+                    .expFont(.subheadline)
+                    .buttonStyle(.glass)
+            }
+            if let issue {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Не удалось загрузить дневник").expFont(.headline)
+                    Text(issue).foregroundStyle(.secondary)
+                    Button("Повторить") { Task { await load() } }.buttonStyle(.glass)
+                }.expCard()
+            } else if loadedDay != key {
+                ProgressView().frame(maxWidth: .infinity).expCard()
+            } else if shownEntries.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "book").font(.title2).foregroundStyle(.secondary)
+                    Text("Тут пока пусто").expFont(.headline)
+                    Text("Добавь первый приём пищи, чтобы увидеть калории за день.")
+                        .expFont(.subheadline).foregroundStyle(.secondary)
+                    Button("Добавить приём", action: addMeal).buttonStyle(.glassProminent)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity).expCard(padding: 26)
+            }
+            if !shownEntries.isEmpty {
+                VStack(spacing: ExpCalcStyle.productCardSpacing) {
+                    ForEach(shownEntries) { entry in entryCard(entry) }
+                }
+            }
+        }
+    }
+    .frame(maxWidth: 680).padding(.horizontal, 16).padding(.bottom, 12)
+    .frame(maxWidth: .infinity)
+    }
+
+    private func entryCard(_ entry: Entry) -> some View {
+        HStack(spacing: 12) {
+            Button { edit(entry) } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        let brand = Text(entry.product.brand.map { " · \($0)" } ?? "")
+                            .fontWeight(.regular).foregroundStyle(.secondary)
+                        Text("\(entry.product.name)\(brand)").expFont(.headline)
+                        Text("\(entry.grams.formatted()) г  ·  Б \(portion(entry.product.proteinPer100g, entry))  Ж \(portion(entry.product.fatPer100g, entry))  У \(portion(entry.product.carbsPer100g, entry))")
+                            .expFont(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(portion(entry.product.caloriesPer100g, entry, digits: 0)).expFont(.title3, weight: .semibold)
+                        Text("ккал").expFont(.caption2).foregroundStyle(.secondary)
+                    }.monospacedDigit()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .expCard(padding: 14, horizontalPadding: ExpCalcStyle.diaryCardContentInset, radius: ExpCalcStyle.mediumCardRadius)
+        .diarySwipeDelete {
+            Task {
+                do { try await api.deleteEntry(id: entry.id); await load() }
+                catch { issue = error.localizedDescription }
+            }
+        }
+    }
+
+    private func portion(_ value: Double?, _ entry: Entry, digits: Int = 1) -> String {
+        guard let value else { return "—" }
+        return (value * entry.grams / 100).formatted(.number.precision(.fractionLength(digits)))
+    }
+
+    private func move(_ amount: Int) {
+        if let next = Calendar.current.date(byAdding: .day, value: amount, to: day) { day = next }
+    }
+
+    private func load() async {
+        let requestedDay = key
+        issue = nil
+        do {
+            let result = try await api.entries(date: requestedDay)
+            guard !Task.isCancelled, requestedDay == key else { return }
+            loadedDay = requestedDay
+            entries = result
+        } catch {
+            guard !Task.isCancelled, requestedDay == key else { return }
+            issue = error.localizedDescription
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func diarySwipeContainer() -> some View {
+        if #available(iOS 27, *) { swipeActionsContainer() }
+        else { self }
+    }
+
+    @ViewBuilder
+    func diarySwipeDelete(_ action: @escaping () -> Void) -> some View {
+        if #available(iOS 27, *) {
+            swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button("Удалить", systemImage: "trash", role: .destructive, action: action)
+            }
+        } else {
+            contextMenu {
+                Button("Удалить", systemImage: "trash", role: .destructive, action: action)
+            }
+        }
+    }
+}
+
+private struct SummaryView: View {
+    let entries: [Entry]
+    let goals: Goals
+    let editGoals: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let calories = total(\.caloriesPer100g)
+        let progress = fraction(calories, goals.cal)
+        VStack(alignment: .leading, spacing: 18) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 10) {
+                    calorieTotal(calories)
+                    Spacer(minLength: 0)
+                    ring(progress)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    calorieTotal(calories)
+                    ring(progress)
+                }
+            }
+            Divider()
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 12) { macros }
+            } else {
+                HStack(alignment: .top, spacing: 10) { macros }
+            }
+        }
+        .expCard(padding: ExpCalcStyle.diaryCardContentInset)
+    }
+
+    private func calorieTotal(_ calories: Double) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(action: editGoals) {
+                Label("Цель: \(format(goals.cal, 0)) ккал", systemImage: "pencil")
+                    .expFont(.caption, weight: .medium)
+            }
+            .buttonStyle(.glass)
+            .accessibilityIdentifier("diary.calorieGoal")
+            Text(format(calories, 0)).expFont(.calorieTotal, weight: .semibold)
+                .monospacedDigit().tracking(-1.5).lineLimit(1).minimumScaleFactor(0.55)
+            Text("из \(format(goals.cal, 0)) · осталось \(format(max(0, goals.cal - calories), 0))")
+                .expFont(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func ring(_ value: Double) -> some View {
+        ZStack {
+            Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 11)
+            if value > 0 {
+                Circle().trim(from: 0, to: value)
+                    .stroke(ExpCalcStyle.greenGradient, style: StrokeStyle(lineWidth: 11, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).padding(5.5)
+            }
+            Text(value, format: .percent.precision(.fractionLength(0)))
+                .expFont(.headline).monospacedDigit()
+        }
+        .frame(width: 110, height: 110)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Дневная цель по калориям")
+        .accessibilityValue(value.formatted(.percent.precision(.fractionLength(0))))
+    }
+
+    @ViewBuilder private var macros: some View {
+        macro("Белки", total(\.proteinPer100g), goals.prot, ExpCalcStyle.green)
+        macro("Жиры", total(\.fatPer100g), goals.fat, ExpCalcStyle.orange)
+        macro("Углеводы", total(\.carbsPer100g), goals.carb, ExpCalcStyle.purple)
+    }
+
+    private func macro(_ name: String, _ value: Double, _ goal: Double, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                Circle().fill(color).frame(width: 6, height: 6)
+                Text(name).expFont(.caption).foregroundStyle(.secondary)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(format(value, 1)).expFont(.title3, weight: .semibold).monospacedDigit()
+                Text("г").expFont(.caption).foregroundStyle(.secondary)
+            }
+            GeometryReader { geometry in
+                Capsule().fill(Color.primary.opacity(0.06)).overlay(alignment: .leading) {
+                    Capsule().fill(color).frame(width: geometry.size.width * fraction(value, goal))
+                }
+            }
+            .frame(height: 5).accessibilityHidden(true)
+            Text("из \(format(goal, 0)) г").expFont(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func total(_ field: KeyPath<Product, Double?>) -> Double {
+        entries.reduce(0) { $0 + ($1.product[keyPath: field] ?? 0) * $1.grams / 100 }
+    }
+
+    private func fraction(_ value: Double, _ goal: Double) -> Double {
+        guard value.isFinite, goal.isFinite, goal > 0 else { return 0 }
+        return min(max(value / goal, 0), 1)
+    }
+
+    private func format(_ value: Double, _ digits: Int) -> String {
+        value.formatted(.number.precision(.fractionLength(digits)))
+    }
+}

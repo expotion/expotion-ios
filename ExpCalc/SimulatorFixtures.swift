@@ -1,0 +1,132 @@
+#if DEBUG
+import Foundation
+
+enum SimulatorFixtures {
+    static let api: APIClient = {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FixtureProtocol.self]
+        return APIClient(baseURL: URL(string: "https://fixture.invalid")!, userID: "simulator", session: URLSession(configuration: config))
+    }()
+}
+
+private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
+    private static let store = FixtureStore()
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host == "fixture.invalid"
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        do {
+            let (status, data) = try Self.store.response(request, url: url)
+            let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+private final class FixtureStore: @unchecked Sendable {
+    private let lock = NSLock()
+    private let product = Product(id: "buckwheat", name: "Гречка", caloriesPer100g: 110, proteinPer100g: 4, fatPer100g: 1, carbsPer100g: 21)
+    private let catalog = Product(
+        id: "buckwheat-dry", name: "Гречка сухая", caloriesPer100g: 343,
+        serving: ProductServing(key: "portion", quantity: 1, grams: 80)
+    )
+    private var added: [Entry] = []
+    private var edits: [String: Entry] = [:]
+    private var deletedEntryIDs: Set<String> = []
+    private let fixtureGoalDay = DiaryDay.key(.now)
+    private let historicalGoals = Goals(cal: 1800, prot: 135, fat: 60, carb: 225)
+    private var goalHistory: [String: Goals] = [:]
+    private var currentGoals = Goals.standard
+
+    func response(_ request: URLRequest, url: URL) throws -> (Int, Data) {
+        try lock.withLock {
+            let today = DiaryDay.key(.now)
+            let original = Entry(id: "recent", grams: 150, date: today, product: product)
+            let encoder = JSONEncoder()
+
+            switch (request.httpMethod, url.path) {
+            case ("GET", "/api/entries"):
+                let date = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
+                let entries = (added.reversed() + [original]).map { edits[$0.id] ?? $0 }
+                return (200, try encoder.encode(["entries": entries.filter {
+                    !deletedEntryIDs.contains($0.id) && (date == nil || $0.date == date)
+                }]))
+            case ("DELETE", "/api/entries"):
+                guard let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value
+                else { return (400, try encoder.encode(["error": "Нет ID записи."])) }
+                deletedEntryIDs.insert(id)
+                return (200, try encoder.encode(["success": true]))
+            case ("POST", "/api/entries"):
+                let amount = try JSONDecoder().decode(EntryInput.self, from: requestBytes(request))
+                let entry = Entry(id: "new-\(added.count)", grams: amount.grams, date: amount.date ?? today, product: product)
+                added.append(entry)
+                return (201, try encoder.encode(["entry": entry]))
+            case ("PATCH", "/api/entries"):
+                let patch = try JSONDecoder().decode(EntryPatch.self, from: requestBytes(request))
+                guard let previous = (added + [original]).first(where: { $0.id == patch.id }),
+                      let selected = [product, catalog].first(where: { $0.id == (patch.productId ?? (edits[patch.id] ?? previous).product.id) })
+                else { return (404, try encoder.encode(["error": "Запись или продукт не найдены."])) }
+                let updated = Entry(id: previous.id, grams: patch.grams, date: previous.date, product: selected)
+                edits[patch.id] = updated
+                return (200, try encoder.encode(["entry": updated]))
+            case ("GET", "/api/products"):
+                return (200, try encoder.encode(["products": [product, catalog]]))
+            case ("GET", "/api/goals"):
+                let date = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
+                let daily = date.map { date in
+                    goalHistory.keys.filter { $0 <= date }.max().flatMap { goalHistory[$0] }
+                        ?? (date < fixtureGoalDay ? historicalGoals : Goals.standard)
+                } ?? currentGoals
+                return (200, try encoder.encode(["goals": daily, "currentGoals": currentGoals]))
+            case ("PUT", "/api/goals"):
+                currentGoals = try JSONDecoder().decode(Goals.self, from: requestBytes(request))
+                if let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now) {
+                    goalHistory[DiaryDay.key(tomorrow)] = currentGoals
+                }
+                return (200, try encoder.encode(["goals": currentGoals]))
+            case ("GET", "/api/weights"):
+                return (200, try encoder.encode(["weights": [Weight(id: "sample", kg: 72.5, date: today)]]))
+            default:
+                return (404, try encoder.encode(["error": "Для этого сценария нет тестовых данных."]))
+            }
+        }
+    }
+
+    private struct EntryInput: Decodable {
+        let grams: Double
+        let date: String?
+    }
+
+    private struct EntryPatch: Decodable {
+        let id: String
+        let grams: Double
+        let productId: String?
+    }
+
+    private func requestBytes(_ request: URLRequest) -> Data {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        var count = stream.read(&buffer, maxLength: buffer.count)
+        while count > 0 {
+            data.append(contentsOf: buffer.prefix(count))
+            count = stream.read(&buffer, maxLength: buffer.count)
+        }
+        return data
+    }
+}
+#endif

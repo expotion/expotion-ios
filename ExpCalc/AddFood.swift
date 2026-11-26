@@ -1,0 +1,1233 @@
+import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
+
+struct TrackerSearchContext {
+    let select: (TrackerQuickAction) -> Void
+    let close: () -> Void
+}
+
+struct AddFoodView: View {
+    let api: APIClient
+    let day: String
+    let onSaved: () -> Void
+    private let onProductSelected: ((Product) -> Void)?
+    private let trackerSearch: TrackerSearchContext?
+
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var searching: Bool
+    @State private var query = ""
+    @State private var recent: [Product] = []
+    @State private var catalog: [Product] = []
+    @State private var catalogQuery: String?
+    @State private var searchError: String?
+    @State private var recentError: String?
+    @State private var recentLoading = true
+    @State private var path: [FoodSelection]
+    @State private var sheet: FoodSheet?
+    @State private var pendingProduct: Product?
+    @State private var pendingBarcode: String?
+    @State private var resolving = false
+    @State private var actionError: String?
+    @State private var retry = 0
+    @State private var draftGrams: String?
+    @State private var resultScroll = ScrollPosition()
+    @State private var resultOffset: CGFloat = 0
+    @State private var selectedResultOffset: CGFloat?
+    @State private var offsetToRestore: CGFloat?
+    @State private var hasScrolledSearch = false
+    @State private var focusOnEntry: Bool
+    @State private var scansOnEntry: Bool
+
+    init(
+        api: APIClient,
+        day: String,
+        initialProduct: Product? = nil,
+        opensScanner: Bool = false,
+        onProductSelected: ((Product) -> Void)? = nil,
+        trackerSearch: TrackerSearchContext? = nil,
+        onSaved: @escaping () -> Void
+    ) {
+        self.api = api
+        self.day = day
+        self.onProductSelected = onProductSelected
+        self.trackerSearch = trackerSearch
+        self.onSaved = onSaved
+        _path = State(initialValue: initialProduct.map { [FoodSelection(product: $0)] } ?? [])
+        _focusOnEntry = State(initialValue: initialProduct == nil && !opensScanner)
+        _scansOnEntry = State(initialValue: opensScanner)
+    }
+
+    private var term: String { query.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+
+    private var results: [Product] {
+        let matchingCatalog = catalogQuery == term ? catalog : []
+        let catalogByID = Dictionary(matchingCatalog.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return mergeProductSearch(recent: recent, catalog: matchingCatalog, query: term).map { product in
+            guard let match = catalogByID[product.id], match.serving != nil || match.servings != nil else { return product }
+            var enriched = product
+            enriched.serving = match.serving ?? product.serving
+            enriched.servings = match.servings ?? product.servings
+            return enriched
+        }
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            Group {
+                if scansOnEntry {
+                    scanner(onClose: close) { code in
+                        scansOnEntry = false
+                        resolve(code)
+                    }
+                } else {
+                    searchPage.toolbar(.hidden, for: .navigationBar)
+                }
+            }
+            .navigationDestination(for: FoodSelection.self) { item in
+                FoodAmountForm(
+                    product: item.product,
+                    title: "Порция",
+                    buttonTitle: "Добавить в дневник",
+                    diary: PortionDiary(api: api, day: day),
+                    onBack: {
+                        guard !path.isEmpty else { return }
+                        offsetToRestore = selectedResultOffset ?? resultOffset
+                        path.removeLast()
+                    },
+                    onClose: close,
+                    draftGrams: $draftGrams
+                ) { grams in
+                    _ = try await api.addEntry(productID: item.product.id, grams: grams, date: day)
+                    onSaved()
+                    close()
+                }
+            }
+            .task { await loadRecent() }
+            .task(id: SearchRequest(query: term, retry: retry)) { await search(term) }
+            .onChange(of: term) { _, _ in hasScrolledSearch = false }
+            .sheet(item: $sheet, onDismiss: applySheetResult) { item in
+                switch item {
+                case .scanner:
+                    NavigationStack {
+                        scanner(onClose: { sheet = nil }) { code in
+                            pendingBarcode = code
+                            sheet = nil
+                        }
+                    }
+                case let .editor(name, barcode):
+                    ProductEditorView(api: api, name: name, barcode: barcode) { product in
+                        pendingProduct = product
+                    }
+                }
+            }
+            .overlay {
+                if resolving {
+                    ProgressView("Открываем продукт")
+                        .padding()
+                        .glassEffect()
+                }
+            }
+            .alert("Не удалось открыть продукт", isPresented: Binding(
+                get: { actionError != nil },
+                set: { if !$0 { actionError = nil } }
+            )) {
+                Button("OK", role: .cancel) { actionError = nil }
+            } message: {
+                Text(actionError ?? "")
+            }
+        }
+    }
+
+    private var searchPage: some View {
+        resultsList
+            .scrollBounceBehavior(.always)
+            .contentMargins(.bottom, ExpCalcStyle.composerScrollInset, for: .scrollContent)
+            .safeAreaInset(edge: .top, spacing: 8) {
+                HStack(alignment: .top) {
+                    if !hasScrolledSearch {
+                        Text("Поиск продуктов")
+                            .expFont(.title2, weight: .semibold)
+                            .frame(minHeight: ExpCalcStyle.searchControlSize)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    Spacer()
+                    FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+            }
+            .overlay(alignment: .bottom) {
+                TrackerComposer(
+                    identifierPrefix: "food",
+                    fadesAtKeyboard: searching,
+                    showsQuickActions: trackerSearch != nil,
+                    select: selectSearchAction
+                ) {
+                    searchField.padding(.vertical, 8)
+                }
+                .disabled(resolving)
+            }
+            .background(ExpCalcStyle.canvas.ignoresSafeArea())
+            .task {
+                guard focusOnEntry else { return }
+                focusOnEntry = false
+                await Task.yield()
+                searching = true
+            }
+    }
+
+    private func selectSearchAction(_ action: TrackerQuickAction) {
+        if case .barcode = action {
+            openScanner()
+        } else {
+            searching = false
+            trackerSearch?.select(action)
+        }
+    }
+
+    private var searchField: some View {
+        TextField("Поиск продукта", text: $query)
+            .expFont(.body)
+            .submitLabel(.search)
+            .focused($searching)
+            .accessibilityIdentifier("foodSearch")
+    }
+
+    private var resultsList: some View {
+        ScrollView {
+            searchContent.padding(.horizontal, 18)
+        }
+        .scrollPosition($resultScroll)
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting {
+                hasScrolledSearch = true
+            }
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+        } action: { _, offset in
+            if path.isEmpty, offsetToRestore == nil { resultOffset = offset }
+        }
+        .onAppear {
+            if let offsetToRestore {
+                resultScroll.scrollTo(y: offsetToRestore)
+                self.offsetToRestore = nil
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func openScanner() {
+        searching = false
+        sheet = .scanner
+    }
+
+    private func scanner(onClose: @escaping () -> Void, onCode: @escaping (String) -> Void) -> some View {
+        BarcodeCaptureView(onCode: onCode)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Назад", systemImage: "chevron.left", action: onClose)
+                        .labelStyle(.iconOnly)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Закрыть", systemImage: "xmark", action: onClose)
+                        .labelStyle(.iconOnly)
+                }
+            }
+    }
+
+    private func close() {
+        searching = false
+        if let trackerSearch {
+            trackerSearch.close()
+        } else {
+            dismiss()
+        }
+    }
+
+    private var searchContent: some View {
+        let products = results
+        return LazyVStack(alignment: .leading, spacing: ExpCalcStyle.productCardSpacing) {
+            if let searchError, !term.isEmpty, catalogQuery == term {
+                Text(searchError).foregroundStyle(.secondary)
+                Button("Повторить поиск") { retry += 1 }.buttonStyle(.glass)
+            } else if let recentError, term.isEmpty {
+                Text(recentError).foregroundStyle(.secondary)
+            }
+
+            if !products.isEmpty {
+                if term.isEmpty {
+                    Text("За последние 14 дней")
+                        .expFont(.caption, weight: .medium).foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                }
+                ForEach(products, id: \.id) { product in
+                    Button {
+                        choose(product)
+                    } label: {
+                        ProductNutritionRow(product: product)
+                            .padding(13)
+                            .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("food.result.\(product.id)")
+                }
+            } else if (term.isEmpty && recentLoading) || (!term.isEmpty && catalogQuery != term) {
+                ProgressView(term.isEmpty ? "Загружаем историю" : "Ищем продукты")
+                    .frame(maxWidth: .infinity).padding(.vertical, 45)
+            } else if term.isEmpty ? recentError == nil : searchError == nil {
+                Text(term.isEmpty ? "За последние 14 дней продуктов нет" : "По запросу «\(term)» ничего нет")
+                    .expFont(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).multilineTextAlignment(.center)
+                    .padding(.vertical, 45)
+            }
+
+            Button {
+                sheet = .editor(name: term, barcode: "")
+            } label: {
+                Label(term.isEmpty ? "Новый продукт" : "Создать «\(term)»", systemImage: "plus")
+                    .frame(maxWidth: .infinity, alignment: products.isEmpty ? .center : .leading)
+                    .padding(.vertical, 7)
+            }
+            .buttonStyle(.glass)
+        }
+        .padding(.bottom, 12)
+        .disabled(resolving)
+    }
+
+    private func loadRecent() async {
+        defer { recentLoading = false }
+        let today = Date.now
+        let from = Calendar.current.date(byAdding: .day, value: -13, to: today) ?? today
+        do {
+            let entries = try await api.entries(from: DiaryDay.key(from), to: DiaryDay.key(today))
+            var seen = Set<String>()
+            recent = entries.map(\.product).filter { seen.insert($0.id).inserted }
+        } catch where !Task.isCancelled {
+            recentError = "История недоступна. Можно искать по каталогу."
+        } catch {}
+    }
+
+    private func search(_ query: String) async {
+        guard !query.isEmpty else {
+            catalog = []
+            catalogQuery = nil
+            searchError = nil
+            return
+        }
+        if catalogQuery == query, searchError == nil { return }
+        catalogQuery = nil
+        do {
+            try await Task.sleep(for: .milliseconds(220))
+            let products = try await api.searchProducts(query: query)
+            try Task.checkCancellation()
+            catalog = products
+            searchError = nil
+            catalogQuery = query
+        } catch where !Task.isCancelled {
+            catalog = []
+            searchError = "Каталог недоступен."
+            catalogQuery = query
+        } catch {}
+    }
+
+    private func choose(_ product: Product) {
+        selectedResultOffset = resultOffset
+        searching = false
+        if product.catalog == true, let barcode = product.barcode {
+            resolve(barcode)
+        } else {
+            select(product)
+        }
+    }
+
+    private func select(_ product: Product) {
+        searching = false
+        if let onProductSelected {
+            onProductSelected(product)
+            close()
+        } else {
+            path.append(FoodSelection(product: product))
+        }
+    }
+
+    private func resolve(_ barcode: String) {
+        guard !resolving else { return }
+        resolving = true
+        Task {
+            defer { resolving = false }
+            do {
+                if let product = try await api.resolveBarcode(barcode) {
+                    select(product)
+                } else {
+                    sheet = .editor(name: term, barcode: barcode)
+                }
+            } catch {
+                actionError = error.localizedDescription
+            }
+        }
+    }
+
+    private func applySheetResult() {
+        if let product = pendingProduct {
+            pendingProduct = nil
+            select(product)
+        } else if let barcode = pendingBarcode {
+            pendingBarcode = nil
+            resolve(barcode)
+        }
+    }
+}
+
+private struct SearchRequest: Hashable {
+    let query: String
+    let retry: Int
+}
+
+private enum FoodSheet: Identifiable {
+    case scanner
+    case editor(name: String, barcode: String)
+
+    var id: String {
+        switch self {
+        case .scanner: "scanner"
+        case .editor: "editor"
+        }
+    }
+}
+
+private struct FoodSelection: Hashable {
+    let product: Product
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.product.id == rhs.product.id }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(product.id)
+    }
+}
+
+struct EditFoodEntryView: View {
+    let api: APIClient
+    let entry: Entry
+    let onSaved: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var replacement: Product?
+    @State private var choosingProduct = false
+
+    private var product: Product { replacement ?? entry.product }
+
+    var body: some View {
+        NavigationStack {
+            FoodAmountForm(
+                product: product,
+                title: "Изменить порцию",
+                buttonTitle: "Сохранить",
+                initialGrams: entry.grams,
+                diary: PortionDiary(api: api, day: entry.date, excludedEntryID: entry.id),
+                onBack: { choosingProduct = true },
+                onClose: { dismiss() },
+                onDelete: {
+                    try await api.deleteEntry(id: entry.id)
+                    onSaved()
+                    dismiss()
+                }
+            ) { grams in
+                let productID = product.id == entry.product.id ? nil : product.id
+                _ = try await api.updateEntry(id: entry.id, grams: grams, productID: productID)
+                onSaved()
+                dismiss()
+            }
+        }
+        .sheet(isPresented: $choosingProduct) {
+            AddFoodView(api: api, day: entry.date, onProductSelected: { replacement = $0 }, onSaved: {})
+                .presentationBackground(ExpCalcStyle.canvas)
+        }
+    }
+}
+
+private struct PortionDiary {
+    let api: APIClient
+    let day: String
+    var excludedEntryID: String? = nil
+}
+
+private struct FoodAmountForm: View {
+    let product: Product
+    let title: String
+    let buttonTitle: String
+    let diary: PortionDiary
+    let onBack: (() -> Void)?
+    let onClose: () -> Void
+    let onDelete: (() async throws -> Void)?
+    let onSubmit: (Double) async throws -> Void
+    @Binding private var draftGrams: String?
+
+    @State private var grams: String
+    @State private var saving = false
+    @State private var failure: String?
+    @State private var dayEntries: [Entry] = []
+    @State private var dayGoals: Goals?
+    @State private var confirmingDelete = false
+    @State private var selectedServing: ProductServing?
+    @State private var detailedServing: ProductServing?
+    @State private var detailedServings: [ProductServing] = []
+    @FocusState private var amountFocused: Bool
+
+    init(
+        product: Product,
+        title: String,
+        buttonTitle: String,
+        initialGrams: Double? = nil,
+        diary: PortionDiary,
+        onBack: (() -> Void)? = nil,
+        onClose: @escaping () -> Void,
+        onDelete: (() async throws -> Void)? = nil,
+        draftGrams: Binding<String?> = .constant(nil),
+        onSubmit: @escaping (Double) async throws -> Void
+    ) {
+        self.product = product
+        self.title = title
+        self.buttonTitle = buttonTitle
+        self.diary = diary
+        self.onBack = onBack
+        self.onClose = onClose
+        self.onDelete = onDelete
+        self.onSubmit = onSubmit
+        _draftGrams = draftGrams
+        _grams = State(initialValue: draftGrams.wrappedValue ?? initialGrams.map { $0.formatted(.number.grouping(.never)) } ?? "")
+    }
+
+    private var amount: Double? {
+        guard let entered = foodNumber(grams), entered > 0 else { return nil }
+        return finiteValue(entered * (selectedServing?.gramsPerUnit ?? 1))
+    }
+
+    private var defaultServing: ProductServing? { product.defaultServing ?? detailedServing }
+
+    private var servingOptions: [ProductServing] {
+        let options = [defaultServing].compactMap { $0 } + (product.servings ?? []) + detailedServings
+        var accepted: [ProductServing] = []
+        for option in options where option.key != "gram" && option.gramsPerUnit != nil {
+            if !accepted.contains(where: { $0.key == option.key && $0.gramsPerUnit == option.gramsPerUnit }) {
+                accepted.append(option)
+            }
+        }
+        return accepted
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .center, spacing: 8) {
+                        FoodProductTitle(product: product)
+                        Spacer(minLength: 0)
+                        if let onBack {
+                            ExpIconButton(title: onDelete == nil ? "Изменить" : "Заменить", icon: "arrow.left.arrow.right", size: ExpCalcStyle.dayControlSize, color: .primary) {
+                                draftGrams = selectedServing == nil ? grams : amount.map(formatServingNumber)
+                                amountFocused = false
+                                onBack()
+                            }
+                            .disabled(saving)
+                            .accessibilityIdentifier("food.changeProduct")
+                        }
+                        ExpIconButton(title: "Закрыть", icon: "xmark", size: ExpCalcStyle.dayControlSize, color: .primary, action: onClose)
+                            .disabled(saving)
+                    }
+                    FoodProductNutrients(product: product, serving: defaultServing)
+                }
+                .padding(12)
+                .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(onDelete == nil ? "Граммовка" : "Граммы")
+                        .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    if !servingOptions.isEmpty {
+                        quickServingButtons
+                    }
+                    HStack(spacing: 8) {
+                        TextField(selectedServing == nil ? "Граммы" : "Количество", text: $grams, prompt: Text("0"))
+                            .keyboardType(.decimalPad)
+                            .focused($amountFocused)
+                            .multilineTextAlignment(.center)
+                            .expFont(.title2, weight: .semibold).monospacedDigit()
+                            .accessibilityIdentifier("foodAmount")
+                        if servingOptions.isEmpty {
+                            Text("г").foregroundStyle(.secondary)
+                        } else {
+                            servingPicker
+                        }
+                    }
+                    .expInputSurface()
+                }
+
+                if let amount { nutritionPreview(amount) }
+                if let failure { Text(failure).expFont(.footnote).foregroundStyle(.red) }
+                Button(action: save) {
+                    Text(saving ? "Сохраняем…" : buttonTitle)
+                        .expFont(.body, weight: .semibold)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(amount == nil || saving)
+                .accessibilityIdentifier("saveFoodAmount")
+                if let onDelete {
+                    Button(role: .destructive) { confirmingDelete = true } label: {
+                        Text("Удалить").frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(saving)
+                    .confirmationDialog("Удалить запись?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                        Button("Удалить", role: .destructive) { submit(onDelete) }
+                    }
+                }
+            }
+            .padding(18)
+        }
+        .background(FoodSurface.canvas.ignoresSafeArea())
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle(title)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Готово") { amountFocused = false }
+            }
+        }
+        .interactiveDismissDisabled(saving)
+        .onChange(of: product.id) {
+            if let actual = amount { grams = formatServingNumber(actual) }
+            selectedServing = nil
+            detailedServing = nil
+            detailedServings = []
+        }
+        .task(id: product.id) {
+            guard product.externalSource == "yazio", product.servings?.isEmpty != false,
+                  let hydrated = try? await diary.api.productServingDetails(id: product.id),
+                  !Task.isCancelled else { return }
+            detailedServing = hydrated.defaultServing
+            detailedServings = hydrated.servings ?? []
+        }
+        .task {
+#if os(iOS)
+            if onDelete == nil, UIDevice.current.userInterfaceIdiom == .phone {
+                amountFocused = true
+            }
+#endif
+            async let entries = diary.api.entries(date: diary.day)
+            async let goals = diary.api.goals(date: diary.day)
+            if let (result, targets) = try? await (entries, goals), !Task.isCancelled {
+                dayEntries = result.filter { $0.id != diary.excludedEntryID }
+                dayGoals = targets.daily
+            }
+        }
+    }
+
+    private var servingPicker: some View {
+        Menu {
+            Button {
+                applyServing(nil)
+            } label: {
+                if selectedServing == nil { Label("Граммы", systemImage: "checkmark") }
+                else { Text("Граммы") }
+            }
+            ForEach(servingOptions, id: \.self) { serving in
+                Button {
+                    applyServing(serving)
+                } label: {
+                    if selectedServing == serving { Label(serving.unitLabel, systemImage: "checkmark") }
+                    else { Text(serving.unitLabel) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(selectedServing?.name ?? "г")
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+            .expFont(.subheadline, weight: .medium)
+            .foregroundStyle(ExpCalcStyle.green)
+            .padding(.horizontal, 4)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Единица порции")
+        .accessibilityValue(selectedServing?.unitLabel ?? "Граммы")
+        .accessibilityIdentifier("food.serving")
+    }
+
+    private func applyServing(_ serving: ProductServing?) {
+        guard selectedServing != serving else { return }
+        let actual = amount
+        selectedServing = serving
+        if let actual {
+            grams = formatServingNumber(actual / (serving?.gramsPerUnit ?? 1))
+        } else if let serving {
+            grams = formatServingNumber(serving.quantity)
+        }
+    }
+
+    private var quickServingButtons: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                quickServingButton(nil)
+                ForEach(servingOptions, id: \.self) { serving in
+                    quickServingButton(serving)
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func quickServingButton(_ serving: ProductServing?) -> some View {
+        let isSelected = selectedServing == serving
+        return Button {
+            applyServing(serving)
+        } label: {
+            Text(serving?.unitLabel ?? "Граммы")
+                .expFont(.subheadline, weight: .medium)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(.glass)
+        .tint(isSelected ? ExpCalcStyle.green : .secondary)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func nutritionPreview(_ amount: Double) -> some View {
+        let energy = preview(.energy, amount: amount)
+        let rows = [energy, preview(.protein, amount: amount), preview(.fat, amount: amount), preview(.carbs, amount: amount)]
+        return VStack(spacing: 0) {
+            if let goal = dayGoals?.cal, goal.isFinite, goal > 0,
+               let current = energy.current, let added = energy.added {
+                let progress = min(1, max(0, (current + added) / goal))
+                HStack(spacing: 10) {
+                    GeometryReader { geometry in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.primary.opacity(0.07))
+                            Capsule()
+                                .fill(LinearGradient(
+                                    colors: [Color(red: 0.13, green: 0.77, blue: 0.37), Color(red: 0.09, green: 0.64, blue: 0.29)],
+                                    startPoint: .leading, endPoint: .trailing
+                                ))
+                                .frame(width: geometry.size.width * progress)
+                        }
+                    }
+                    .frame(height: 8)
+                    Text(progress, format: .percent.precision(.fractionLength(0)))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.bottom, 8)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Дневная цель по калориям с этой порцией")
+                .accessibilityValue(progress.formatted(.percent.precision(.fractionLength(0))))
+            }
+            HStack(spacing: 6) {
+                Color.clear.frame(width: 18, height: 1).accessibilityHidden(true)
+                previewColumn("сейчас").foregroundStyle(.secondary)
+                previewColumn("+").fontWeight(.semibold).accessibilityLabel("В порции")
+                previewColumn("осталось").foregroundStyle(.secondary)
+            }
+            .padding(.bottom, 6)
+            Divider()
+            ForEach(rows, id: \.kind) { row in
+                HStack(spacing: 6) {
+                    Text(row.kind.abbreviation)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(row.kind.color)
+                        .frame(width: 18, alignment: .leading)
+                    previewColumn(row.formatted(row.current)).foregroundStyle(.secondary)
+                    previewColumn(row.added.map { "+\(row.formatted($0))" } ?? "—")
+                        .fontWeight(.semibold)
+                    previewColumn(row.formatted(row.remaining))
+                        .foregroundStyle(row.remaining == 0 ? Color.red : Color.secondary)
+                }
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(row.kind.title)
+                .accessibilityValue("Сейчас \(row.formatted(row.current)), в порции \(row.formatted(row.added)), осталось \(row.formatted(row.remaining))")
+                if row.kind != .carbs { Divider() }
+            }
+        }
+        .expFont(.caption).monospacedDigit()
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
+    }
+
+    private func previewColumn(_ value: String) -> some View {
+        Text(value)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private func preview(_ kind: NutritionInput, amount: Double) -> PortionPreviewRow {
+        let nutrient = kind.nutrient
+        let portions = dayEntries.compactMap { entry in
+            finiteValue(entry.product[keyPath: nutrient].map { $0 * (entry.grams / 100) })
+        }
+        let current = dayGoals != nil && portions.count == dayEntries.count ? finiteValue(portions.reduce(0, +)) : nil
+        let added = finiteValue(product[keyPath: nutrient].map { $0 * (amount / 100) })
+        let remaining: Double?
+        if let current, let added, let goal = dayGoals?[keyPath: kind.goal] {
+            remaining = finiteValue(goal - current - added).map { max(0, $0) }
+        } else {
+            remaining = nil
+        }
+        return PortionPreviewRow(kind: kind, current: current, added: added, remaining: remaining)
+    }
+
+    private func save() {
+        guard let amount else { return }
+        submit { try await onSubmit(amount) }
+    }
+
+    private func submit(_ operation: @escaping () async throws -> Void) {
+        guard !saving else { return }
+        saving = true
+        amountFocused = false
+        failure = nil
+        Task {
+            defer { saving = false }
+            do { try await operation() }
+            catch { failure = error.localizedDescription }
+        }
+    }
+}
+
+private struct PortionPreviewRow {
+    let kind: NutritionInput
+    let current: Double?
+    let added: Double?
+    let remaining: Double?
+
+    func formatted(_ value: Double?) -> String {
+        value?.formatted(.number.precision(.fractionLength(0...(kind == .energy ? 0 : 1)))) ?? "—"
+    }
+}
+
+private func finiteValue(_ value: Double?) -> Double? {
+    guard let value, value.isFinite else { return nil }
+    return value
+}
+
+struct ProductEditorView: View {
+    let api: APIClient
+    let onSaved: (Product) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @State private var name: String
+    @State private var barcode: String
+    @State private var brand = ""
+    @State private var nutrition: [NutritionInput: String] = [:]
+    @State private var inferredField: NutritionInput?
+    @State private var saving = false
+    @State private var estimating = false
+    @State private var failure: String?
+    @State private var estimateNote: String?
+
+    init(api: APIClient, name: String = "", barcode: String = "", onSaved: @escaping (Product) -> Void) {
+        self.api = api
+        self.onSaved = onSaved
+        _name = State(initialValue: name)
+        _barcode = State(initialValue: barcode)
+    }
+
+    private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var cleanBrand: String? { nonemptyFoodText(brand) }
+
+    private var draft: ProductDraft? {
+        guard !cleanName.isEmpty,
+              let kcal = foodNumber(nutrition[.energy] ?? ""),
+              let protein = foodNumber(nutrition[.protein] ?? ""),
+              let fat = foodNumber(nutrition[.fat] ?? ""),
+              let carbs = foodNumber(nutrition[.carbs] ?? "")
+        else { return nil }
+
+        return ProductDraft(
+            name: cleanName, brand: cleanBrand, barcode: nonemptyFoodText(barcode),
+            caloriesPer100g: kcal, proteinPer100g: protein, fatPer100g: fat, carbsPer100g: carbs
+        )
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Новый продукт").expFont(.title2, weight: .semibold).accessibilityAddTraits(.isHeader)
+                        Text("Калорийность и БЖУ на 100 грамм").expFont(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    FoodIconButton(title: "Закрыть", icon: "xmark") { dismiss() }
+                        .disabled(saving)
+                }
+                labeledField("Название") {
+                    TextField("Название", text: $name, prompt: Text("Гречка варёная"))
+                        .textInputAutocapitalization(.sentences)
+                }
+                labeledField("Бренд / производитель") {
+                    TextField("Бренд", text: $brand, prompt: Text("Необязательно"))
+                }
+                labeledField("Штрихкод") {
+                    TextField("Штрихкод", text: $barcode, prompt: Text("Необязательно"))
+                        .keyboardType(.numberPad).monospacedDigit()
+                }
+                Button {
+                    estimate()
+                } label: {
+                    Group {
+                        if estimating { ProgressView("AI считает КБЖУ…") }
+                        else { Label("Заполнить через AI", systemImage: "sparkles") }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 29)
+                }
+                .buttonStyle(.glass)
+                .disabled(cleanName.count < 2 || saving || estimating)
+
+                if let estimateNote { Text(estimateNote).expFont(.footnote).foregroundStyle(.secondary) }
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("Пищевая ценность на 100 г")
+                        .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: dynamicType.isAccessibilitySize ? 1 : 2),
+                        spacing: 10
+                    ) {
+                        ForEach(NutritionInput.allCases) { field in
+                            labeledField(field.title) {
+                                TextField(field.title, text: Binding(
+                                    get: { nutrition[field] ?? "" },
+                                    set: { updateNutrition(field, text: $0) }
+                                ), prompt: Text("0"))
+                                .keyboardType(.decimalPad).monospacedDigit()
+                                .disabled(estimating || saving)
+                            }
+                        }
+                    }
+                    Text(inferredField.map { "Рассчитано автоматически: \($0.title)" }
+                         ?? "Введи любые три значения, и четвёртое рассчитается автоматически.")
+                        .expFont(.footnote).foregroundStyle(.secondary)
+                }
+                if let failure { Text(failure).expFont(.footnote).foregroundStyle(.red) }
+                Button(action: save) {
+                    Text(saving ? "Сохраняем…" : "Создать продукт")
+                        .expFont(.body, weight: .semibold)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(draft == nil || saving || estimating)
+                .accessibilityIdentifier("saveNewProduct")
+            }
+            .padding(18)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .interactiveDismissDisabled(saving)
+    }
+
+    private func labeledField(_ title: String, @ViewBuilder input: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            input().expInputSurface()
+        }
+    }
+
+    private func updateNutrition(_ field: NutritionInput, text: String) {
+        nutrition[field] = text
+        if inferredField == field { inferredField = nil }
+        if inferredField == nil {
+            let empty = NutritionInput.allCases.filter { nonemptyFoodText(nutrition[$0] ?? "") == nil }
+            if empty.count == 1 { inferredField = empty.first }
+        }
+        guard let target = inferredField else { return }
+        let known = NutritionInput.allCases.filter { $0 != target }
+        guard known.allSatisfy({ foodNumber(nutrition[$0] ?? "") != nil }) else {
+            nutrition[target] = ""
+            return
+        }
+        let balance = known.reduce(0.0) { result, item in
+            result - (foodNumber(nutrition[item] ?? "") ?? 0) * item.energyFactor
+        }
+        let value = balance / target.energyFactor
+        guard value.isFinite, value >= 0 else {
+            nutrition[target] = ""
+            return
+        }
+        nutrition[target] = value.formatted(.number.grouping(.never).precision(.fractionLength(0...1)))
+    }
+
+    private func estimate() {
+        estimating = true
+        failure = nil
+        let requestedName = cleanName
+        let requestedBrand = cleanBrand
+        Task {
+            defer { estimating = false }
+            do {
+                let result = try await api.estimateProduct(name: requestedName, brand: requestedBrand)
+                guard requestedName == cleanName, requestedBrand == cleanBrand else { return }
+                if let suggestedBrand = result.brand, cleanBrand == nil { brand = suggestedBrand }
+                nutrition = [
+                    .energy: String(result.caloriesPer100g),
+                    .protein: String(result.proteinPer100g),
+                    .fat: String(result.fatPer100g),
+                    .carbs: String(result.carbsPer100g)
+                ]
+                inferredField = nil
+                let confidence = switch result.confidence {
+                case "high": "Высокая уверенность оценки"
+                case "medium": "Средняя уверенность оценки"
+                case "low": "Низкая уверенность оценки"
+                default: "Приблизительные значения"
+                }
+                estimateNote = [confidence, result.notes ?? "Проверь значения перед сохранением."]
+                    .joined(separator: ". ")
+            } catch { failure = error.localizedDescription }
+        }
+    }
+
+    private func save() {
+        guard let draft, !saving else { return }
+        saving = true
+        failure = nil
+        Task {
+            defer { saving = false }
+            do {
+                let product = try await api.createProduct(draft)
+                onSaved(product)
+                dismiss()
+            } catch { failure = error.localizedDescription }
+        }
+    }
+}
+
+private enum NutritionInput: String, CaseIterable, Identifiable {
+    case energy, protein, fat, carbs
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .energy: "Калории"
+        case .protein: "Белки, г"
+        case .fat: "Жиры, г"
+        case .carbs: "Углеводы, г"
+        }
+    }
+
+    var energyFactor: Double {
+        switch self {
+        case .energy: -1
+        case .protein, .carbs: 4
+        case .fat: 9
+        }
+    }
+
+    var abbreviation: String {
+        switch self {
+        case .energy: "К"
+        case .protein: "Б"
+        case .fat: "Ж"
+        case .carbs: "У"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .energy: .primary
+        case .protein: .green
+        case .fat: .orange
+        case .carbs: .purple
+        }
+    }
+
+    var nutrient: KeyPath<Product, Double?> {
+        switch self {
+        case .energy: \.caloriesPer100g
+        case .protein: \.proteinPer100g
+        case .fat: \.fatPer100g
+        case .carbs: \.carbsPer100g
+        }
+    }
+
+    var goal: KeyPath<Goals, Double> {
+        switch self {
+        case .energy: \.cal
+        case .protein: \.prot
+        case .fat: \.fat
+        case .carbs: \.carb
+        }
+    }
+}
+
+private struct ProductNutritionRow: View {
+    let product: Product
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            FoodProductTitle(product: product)
+            FoodProductNutrients(product: product, serving: product.defaultServing)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .padding(.vertical, 2)
+    }
+}
+
+private struct FoodProductTitle: View {
+    let product: Product
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(product.name).expFont(.headline)
+            if let brand = nonemptyFoodText(product.brand ?? "") {
+                Text(brand).expFont(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct FoodProductNutrients: View {
+    let product: Product
+    let serving: ProductServing?
+
+    private var grams: Double { serving?.grams ?? 100 }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                unit
+                nutrition
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                unit
+                HStack(spacing: 6) { nutrition }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                unit
+                nutrition
+            }
+        }
+        .expFont(.footnote).monospacedDigit()
+    }
+
+    private var unit: some View {
+        Text(serving?.defaultLabel ?? "100 г")
+            .fixedSize()
+            .foregroundStyle(.secondary)
+    }
+
+    private var nutrition: some View {
+        ForEach(NutritionInput.allCases) { kind in
+            let value = foodValue(product[keyPath: kind.nutrient], amount: grams, unit: kind == .energy ? "ккал" : "")
+            Text(kind == .energy ? value : "\(kind.abbreviation) \(value)")
+                .fontWeight(kind == .energy ? .semibold : .regular)
+                .foregroundStyle(kind == .energy ? Color.primary : Color.secondary)
+                .fixedSize()
+                .accessibilityLabel("\(kind.title) \(value)")
+        }
+    }
+}
+
+private extension Product {
+    var defaultServing: ProductServing? {
+        if let serving, serving.gramsPerUnit != nil { return serving }
+        return servings?.first { $0.gramsPerUnit != nil }
+    }
+}
+
+private extension ProductServing {
+    var name: String { names.0 }
+
+    var unitLabel: String {
+        "\(name.capitalized) · \(formatServingNumber(gramsPerUnit ?? 0)) г"
+    }
+
+    var defaultLabel: String {
+        let mass = "\(formatServingNumber(grams)) г"
+        guard key != "gram" else { return mass }
+        let unit: String
+        if let integer = Int(exactly: quantity) {
+            let last = integer % 10
+            let decade = integer % 100
+            unit = (11...14).contains(decade) ? names.2 : last == 1 ? names.0 : (2...4).contains(last) ? names.1 : names.2
+        } else {
+            unit = names.1
+        }
+        return "\(formatServingNumber(quantity)) \(unit) (\(mass))"
+    }
+
+    private var names: (String, String, String) {
+        switch key {
+        case "slice": ("кусочек", "кусочка", "кусочков")
+        case "piece", "each", "whole": ("штука", "штуки", "штук")
+        case "package": ("упаковка", "упаковки", "упаковок")
+        case "bag": ("пакет", "пакета", "пакетов")
+        case "bottle": ("бутылка", "бутылки", "бутылок")
+        case "can": ("банка", "банки", "банок")
+        case "bar": ("батончик", "батончика", "батончиков")
+        case "glass": ("стакан", "стакана", "стаканов")
+        case "cup": ("чашка", "чашки", "чашек")
+        case "bowl": ("миска", "миски", "мисок")
+        case "tablespoon": ("столовая ложка", "столовые ложки", "столовых ложек")
+        case "teaspoon": ("чайная ложка", "чайные ложки", "чайных ложек")
+        case "cookie": ("печенье", "печенья", "печений")
+        case "candy": ("конфета", "конфеты", "конфет")
+        default: ("порция", "порции", "порций")
+        }
+    }
+}
+
+private enum FoodSurface {
+    static let field = Color(.secondarySystemGroupedBackground)
+    static let canvas = Color(.systemGroupedBackground)
+}
+
+private struct FoodIconButton: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .medium))
+                .frame(width: ExpCalcStyle.searchControlSize, height: ExpCalcStyle.searchControlSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel(title)
+    }
+}
+
+private func nonemptyFoodText(_ text: String) -> String? {
+    let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return result.isEmpty ? nil : result
+}
+
+private func foodNumber(_ text: String) -> Double? {
+    let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        .replacingOccurrences(of: ",", with: ".")
+    guard let value = Double(normalized), value.isFinite, value >= 0 else { return nil }
+    return value
+}
+
+private func foodValue(_ value: Double?, amount: Double = 100, unit: String = "г") -> String {
+    guard let value else { return "—" }
+    let scaled = value * (amount / 100)
+    guard scaled.isFinite else { return "—" }
+    let number = scaled.formatted(.number.precision(.fractionLength(0...1)))
+    return unit.isEmpty ? number : "\(number) \(unit)"
+}
+
+private func formatServingNumber(_ number: Double) -> String {
+    number.formatted(.number.grouping(.never).precision(.fractionLength(0...3)))
+}

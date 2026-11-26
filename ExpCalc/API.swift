@@ -1,0 +1,404 @@
+import Foundation
+
+struct User: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let email: String
+}
+
+struct Product: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    var name: String
+    var brand: String? = nil
+    var barcode: String? = nil
+    var caloriesPer100g: Double? = nil
+    var proteinPer100g: Double? = nil
+    var fatPer100g: Double? = nil
+    var carbsPer100g: Double? = nil
+    var catalog: Bool? = nil
+    var externalSource: String? = nil
+    var serving: ProductServing? = nil
+    var servings: [ProductServing]? = nil
+}
+
+struct ProductServing: Codable, Hashable, Sendable {
+    let key: String
+    let quantity: Double
+    let grams: Double
+
+    var gramsPerUnit: Double? {
+        guard quantity.isFinite, quantity > 0, grams.isFinite, grams > 0 else { return nil }
+        let value = grams / quantity
+        return value.isFinite && value > 0 ? value : nil
+    }
+}
+
+struct Entry: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let grams: Double
+    let date: String
+    let product: Product
+}
+
+struct Weight: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let kg: Double
+    let date: String
+}
+
+struct Goals: Codable, Hashable, Sendable {
+    var cal: Double
+    var prot: Double
+    var fat: Double
+    var carb: Double
+
+    static let standard = Goals(cal: 2_000, prot: 150, fat: 67, carb: 250)
+}
+
+struct GoalSnapshot: Sendable {
+    let daily: Goals
+    let current: Goals
+}
+
+struct ProductDraft: Codable, Sendable {
+    var name: String
+    var brand: String? = nil
+    var barcode: String? = nil
+    var caloriesPer100g: Double
+    var proteinPer100g: Double
+    var fatPer100g: Double
+    var carbsPer100g: Double
+}
+
+struct ProductEstimate: Decodable, Sendable {
+    let name: String
+    let brand: String?
+    let caloriesPer100g: Double
+    let proteinPer100g: Double
+    let fatPer100g: Double
+    let carbsPer100g: Double
+    let confidence: String?
+    let notes: String?
+}
+
+struct Recipe: Decodable, Identifiable, Sendable {
+    let id: String
+    let name: String
+    let finishedWeight: Double
+    let product: Product
+    let ingredients: [Ingredient]
+
+    struct Ingredient: Decodable, Identifiable, Sendable {
+        let id: String
+        let product: Product
+        let grams: Double
+    }
+}
+
+struct RecipeDraft: Encodable, Sendable {
+    var name: String
+    var ingredients: [Ingredient]
+    var finishedWeight: Double? = nil
+
+    struct Ingredient: Encodable, Sendable {
+        let productId: String
+        let grams: Double
+    }
+}
+
+struct VoiceMeal: Decodable, Sendable {
+    let transcript: String
+    let mealType: String
+    let items: [VoiceMealItem]
+}
+
+struct VoiceMealItem: Decodable, Sendable {
+    let name: String
+    let grams: Double
+    let cookingMethod: String?
+}
+
+func mergeProductSearch(recent: [Product], catalog: [Product], query: String) -> [Product] {
+    let tokens = normalizedProductSearch(query).split(separator: " ")
+    guard !tokens.isEmpty else { return recent }
+    let matches = recent.filter { product in
+        let searchable = normalizedProductSearch("\(product.name) \(product.brand ?? "")")
+        return tokens.allSatisfy { searchable.contains($0) }
+    }
+
+    var seenIDs = Set<String>()
+    var seenBarcodes = Set<String>()
+    var seenSignatures = Set<[String]>()
+    return (matches + catalog).filter { product in
+        let barcode = product.barcode?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let nutrients = [product.caloriesPer100g, product.proteinPer100g, product.fatPer100g, product.carbsPer100g]
+        let signature = [normalizedProductSearch(product.name), normalizedProductSearch(product.brand ?? "")]
+            + nutrients.map { amount in
+                guard let amount, amount.isFinite else { return "unknown" }
+                return String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), amount)
+            }
+        guard !seenIDs.contains(product.id),
+              barcode.isEmpty || !seenBarcodes.contains(barcode),
+              !seenSignatures.contains(signature) else { return false }
+        seenIDs.insert(product.id)
+        if !barcode.isEmpty { seenBarcodes.insert(barcode) }
+        seenSignatures.insert(signature)
+        return true
+    }
+}
+
+private func normalizedProductSearch(_ text: String) -> String {
+    text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+}
+
+enum APIError: LocalizedError, Equatable, Sendable {
+    case invalidRequest
+    case invalidResponse
+    case failed(status: Int, message: String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidRequest:
+            "Проверь введённые данные."
+        case .invalidResponse:
+            "Ответ сервера не удалось прочитать."
+        case let .failed(status, message):
+            message.isEmpty ? "Сервер вернул ошибку (\(status))." : message
+        }
+    }
+}
+
+struct APIClient: Sendable {
+    let baseURL: URL
+    let userID: String?
+    private let session: URLSession
+
+    init(
+        baseURL: URL = URL(string: "https://exp-calc.ru")!,
+        userID: String? = nil,
+        session: URLSession = .shared
+    ) {
+        self.baseURL = baseURL
+        self.userID = userID
+        self.session = session
+    }
+
+    func login(email: String) async throws -> User {
+        let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !email.isEmpty else { throw APIError.invalidRequest }
+        let response: UserEnvelope = try await sendJSON("auth", method: "POST", body: ["email": email])
+        return response.user
+    }
+
+    func entries(date: String) async throws -> [Entry] {
+        let result: EntriesEnvelope = try await send("entries", query: [.init(name: "date", value: date)])
+        return result.entries
+    }
+
+    func entries(from: String, to: String) async throws -> [Entry] {
+        let result: EntriesEnvelope = try await send("entries", query: [
+            .init(name: "dateFrom", value: from), .init(name: "dateTo", value: to),
+        ])
+        return result.entries
+    }
+
+    func addEntry(productID: String, grams: Double, date: String) async throws -> Entry {
+        guard grams.isFinite, grams > 0, !productID.hasPrefix("catalog:") else {
+            throw APIError.invalidRequest
+        }
+        let result: EntryEnvelope = try await sendJSON(
+            "entries", method: "POST", body: NewEntry(productId: productID, grams: grams, date: date)
+        )
+        return result.entry
+    }
+
+    func updateEntry(id: String, grams: Double, productID: String? = nil) async throws -> Entry {
+        guard grams.isFinite, grams > 0, productID?.hasPrefix("catalog:") != true else {
+            throw APIError.invalidRequest
+        }
+        let result: EntryEnvelope = try await sendJSON(
+            "entries", method: "PATCH", body: EntryEdit(id: id, grams: grams, productId: productID)
+        )
+        guard result.entry.id == id,
+              productID == nil || result.entry.product.id == productID else {
+            throw APIError.invalidResponse
+        }
+        return result.entry
+    }
+
+    func deleteEntry(id: String) async throws {
+        try await delete("entries", id: id)
+    }
+
+    func searchProducts(query: String, limit: Int = 50) async throws -> [Product] {
+        let result: ProductsEnvelope = try await send("products", query: [
+            .init(name: "search", value: query), .init(name: "limit", value: String(limit)),
+        ])
+        return result.products
+    }
+
+    func createProduct(_ draft: ProductDraft) async throws -> Product {
+        let result: ProductEnvelope = try await sendJSON("products", method: "POST", body: draft)
+        return result.product
+    }
+
+    func resolveBarcode(_ barcode: String) async throws -> Product? {
+        do {
+            let result: ProductEnvelope = try await sendJSON(
+                "products/barcode", method: "POST", body: ["barcode": barcode]
+            )
+            return result.product
+        } catch APIError.failed(status: 404, message: _) {
+            return nil
+        }
+    }
+
+    func productServingDetails(id: String) async throws -> Product {
+        let result: ProductEnvelope = try await sendJSON("yazio", method: "POST", body: ["id": id])
+        guard result.product.id == id else { throw APIError.invalidResponse }
+        return result.product
+    }
+
+    func weights() async throws -> [Weight] {
+        let result: WeightsEnvelope = try await send("weights")
+        return result.weights
+    }
+
+    func saveWeight(kg: Double, date: String) async throws -> Weight {
+        guard kg.isFinite, kg > 0 else { throw APIError.invalidRequest }
+        let result: WeightEnvelope = try await sendJSON(
+            "weights", method: "POST", body: NewWeight(kg: kg, date: date)
+        )
+        return result.weight
+    }
+
+    func deleteWeight(id: String) async throws {
+        try await delete("weights", id: id)
+    }
+
+    func goals(date: String) async throws -> GoalSnapshot {
+        let result: GoalsEnvelope = try await send("goals", query: [
+            .init(name: "date", value: date),
+            .init(name: "timeZone", value: TimeZone.autoupdatingCurrent.identifier),
+        ])
+        return GoalSnapshot(daily: result.goals, current: result.currentGoals ?? result.goals)
+    }
+
+    func saveGoals(_ goals: Goals) async throws -> Goals {
+        let update = GoalUpdate(
+            cal: goals.cal, prot: goals.prot, fat: goals.fat, carb: goals.carb,
+            timeZone: TimeZone.autoupdatingCurrent.identifier
+        )
+        let result: GoalsEnvelope = try await sendJSON("goals", method: "PUT", body: update)
+        return result.goals
+    }
+
+    func recipes() async throws -> [Recipe] {
+        let result: RecipesEnvelope = try await send("recipes")
+        return result.recipes
+    }
+
+    func createRecipe(_ draft: RecipeDraft) async throws -> Recipe {
+        let result: RecipeEnvelope = try await sendJSON("recipes", method: "POST", body: draft)
+        return result.recipe
+    }
+
+    func estimateProduct(name: String, brand: String? = nil) async throws -> ProductEstimate {
+        try await sendJSON("ai-product", method: "POST", body: ["name": name, "brand": brand ?? ""])
+    }
+
+    func parseVoiceMeal(
+        audio: Data, filename: String = "meal.m4a", mimeType: String = "audio/mp4"
+    ) async throws -> VoiceMeal {
+        guard !audio.isEmpty else { throw APIError.invalidRequest }
+        guard audio.count <= 15 * 1_024 * 1_024 else {
+            throw APIError.failed(status: 413, message: "Размер аудио превышает 15 МБ.")
+        }
+        let invalidHeaderCharacters = CharacterSet.newlines.union(CharacterSet(charactersIn: "\""))
+        guard filename.rangeOfCharacter(from: invalidHeaderCharacters) == nil,
+              mimeType.rangeOfCharacter(from: invalidHeaderCharacters) == nil else {
+            throw APIError.invalidRequest
+        }
+        let boundary = UUID().uuidString
+        var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"\(filename)\"\r\nContent-Type: \(mimeType)\r\n\r\n".utf8)
+        body.append(audio)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        return try await send(
+            "voice-meal", method: "POST", contentType: "multipart/form-data; boundary=\(boundary)",
+            body: body, timeout: 150
+        )
+    }
+
+    private func delete(_ path: String, id: String) async throws {
+        let response: SuccessEnvelope = try await send(
+            path, method: "DELETE", query: [.init(name: "id", value: id)]
+        )
+        guard response.success else { throw APIError.invalidResponse }
+    }
+
+    private func sendJSON<Response: Decodable>(
+        _ path: String, method: String, body: some Encodable
+    ) async throws -> Response {
+        try await send(path, method: method, contentType: "application/json", body: JSONEncoder().encode(body))
+    }
+
+    private func send<Response: Decodable>(
+        _ path: String,
+        method: String = "GET",
+        query: [URLQueryItem] = [],
+        contentType: String? = nil,
+        body: Data? = nil,
+        timeout: TimeInterval = 60
+    ) async throws -> Response {
+        let endpoint = baseURL.appendingPathComponent("api").appendingPathComponent(path)
+        guard var address = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
+            throw APIError.invalidRequest
+        }
+        if !query.isEmpty { address.queryItems = query }
+        guard let url = address.url else { throw APIError.invalidRequest }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(userID, forHTTPHeaderField: "x-user-id")
+        if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        request.httpBody = body
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+        let decoder = JSONDecoder()
+        guard (200..<300).contains(http.statusCode) else {
+            let message = (try? decoder.decode(ErrorEnvelope.self, from: data))?.error ?? ""
+            throw APIError.failed(status: http.statusCode, message: message)
+        }
+        do {
+            return try decoder.decode(Response.self, from: data)
+        } catch {
+            throw APIError.invalidResponse
+        }
+    }
+}
+
+private struct NewEntry: Encodable { let productId: String; let grams: Double; let date: String }
+private struct EntryEdit: Encodable { let id: String; let grams: Double; let productId: String? }
+private struct NewWeight: Encodable { let kg: Double; let date: String }
+private struct ErrorEnvelope: Decodable { let error: String }
+private struct SuccessEnvelope: Decodable { let success: Bool }
+private struct UserEnvelope: Decodable { let user: User }
+private struct EntriesEnvelope: Decodable { let entries: [Entry] }
+private struct EntryEnvelope: Decodable { let entry: Entry }
+private struct ProductsEnvelope: Decodable { let products: [Product] }
+private struct ProductEnvelope: Decodable { let product: Product }
+private struct WeightsEnvelope: Decodable { let weights: [Weight] }
+private struct WeightEnvelope: Decodable { let weight: Weight }
+private struct GoalsEnvelope: Decodable {
+    let goals: Goals
+    let currentGoals: Goals?
+}
+private struct GoalUpdate: Encodable {
+    let cal: Double
+    let prot: Double
+    let fat: Double
+    let carb: Double
+    let timeZone: String
+}
+private struct RecipesEnvelope: Decodable { let recipes: [Recipe] }
+private struct RecipeEnvelope: Decodable { let recipe: Recipe }

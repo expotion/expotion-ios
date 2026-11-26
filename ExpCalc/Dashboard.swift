@@ -1,0 +1,679 @@
+import Charts
+import SwiftUI
+
+struct DashboardView<Header: View>: View {
+    let api: APIClient
+    let revision: Int
+    let addWeight: () -> Void
+    let bottomInset: CGFloat
+    @ViewBuilder let header: () -> Header
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var weights: [Weight] = []
+    @State private var range: WeightRange = .month
+    @State private var issue: String?
+    @State private var loaded = false
+    @State private var pendingRemoval: Weight?
+    @State private var todayCalories: Double?
+
+    private var sorted: [Weight] {
+        weights.filter { $0.kg.isFinite }.sorted { $0.date < $1.date }
+    }
+
+    private var delta: Double? {
+        guard sorted.count > 1, let first = sorted.first, let last = sorted.last else { return nil }
+        return last.kg - first.kg
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                header()
+                VStack(alignment: .leading, spacing: 20) {
+                    heading
+                    chartCard
+                    stats
+                    if !sorted.isEmpty { history }
+                }
+                .frame(maxWidth: 960)
+                .padding(18)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .contentMargins(.bottom, bottomInset, for: .scrollContent)
+        .background(weightCanvas.ignoresSafeArea())
+        .navigationTitle("Дашборд")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: revision) { await load() }
+        .refreshable { await load() }
+        .confirmationDialog("Удалить измерение?", isPresented: Binding(
+            get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }
+        ), presenting: pendingRemoval) { weight in
+            Button("Удалить", role: .destructive) {
+                Task {
+                    do { try await api.deleteWeight(id: weight.id); await load() }
+                    catch { issue = error.localizedDescription }
+                }
+            }
+        }
+        .alert("Не удалось обновить вес", isPresented: Binding(
+            get: { issue != nil }, set: { if !$0 { issue = nil } }
+        )) {
+            Button("ОК", role: .cancel) { issue = nil }
+        } message: { Text(issue ?? "") }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Прогресс веса").expFont(.largeTitle, weight: .semibold)
+                .accessibilityAddTraits(.isHeader)
+            if let last = sorted.last {
+                Text("\(sorted.count.formatted()) \(measurementWord(sorted.count)) · \(weightValue(last.kg)) — последний вес")
+                    .foregroundStyle(.secondary)
+            } else if loaded {
+                Text("Добавь первую запись о весе, чтобы увидеть динамику.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var stats: some View {
+        let count = dynamicTypeSize.isAccessibilitySize ? 1 : horizontalSizeClass == .regular ? 4 : 2
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: count), spacing: 12) {
+            WeightStat(label: "Текущий вес", value: sorted.last.map { weightValue($0.kg) } ?? "—")
+            WeightStat(label: "Изменение", value: delta.map { weightValue($0, signed: true) } ?? "—",
+                       color: delta.map { $0 < 0 ? .green : $0 > 0 ? .orange : .primary } ?? .primary)
+            WeightStat(label: "Записей", value: loaded ? sorted.count.formatted() : "—")
+            WeightStat(label: "Калорий сегодня", value: todayCalories?.formatted(.number.precision(.fractionLength(0))) ?? "—")
+        }
+    }
+
+    private var chartCard: some View {
+        let snapshot = WeightSnapshot(weights: sorted, range: range)
+        return VStack(alignment: .leading, spacing: 16) {
+            ViewThatFits(in: .horizontal) {
+                HStack { chartTitle; Spacer(); chartAction }
+                VStack(alignment: .leading, spacing: 8) { chartTitle; chartAction }
+            }
+            rangePicker
+            if !loaded {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 180)
+            } else if sorted.isEmpty {
+                ContentUnavailableView("Пока нет данных", systemImage: "scalemass",
+                                       description: Text("Добавь первую запись, чтобы построить график."))
+            } else {
+                if let average = snapshot.average {
+                    chartSummary(average: average, period: snapshot.period)
+                    WeightGraph(snapshot: snapshot, range: range)
+                } else {
+                    Text("Нет данных за выбранный период")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 180)
+                        .background(weightCanvas, in: RoundedRectangle(cornerRadius: 16))
+                }
+            }
+        }
+        .weightCard()
+    }
+
+    private var chartTitle: some View {
+        Text("График веса")
+            .expFont(.headline)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("Динамика веса")
+    }
+
+    private var chartAction: some View {
+        Button("Добавить", systemImage: "plus", action: addWeight)
+            .buttonStyle(.glass)
+            .controlSize(.small)
+            .accessibilityLabel("Добавить вес")
+    }
+
+    private func chartSummary(average: Double, period: DateInterval) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Средний вес")
+                .expFont(.footnote, weight: .semibold)
+                .foregroundStyle(.secondary)
+            Text(weightValue(average))
+                .expFont(.largeTitle, weight: .semibold, design: .rounded)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+            Text(range.dateLabel(for: period))
+                .expFont(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var rangePicker: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            periodPicker.pickerStyle(.menu)
+        } else {
+            periodPicker.pickerStyle(.segmented)
+        }
+    }
+
+    private var periodPicker: some View {
+        Picker("Период", selection: $range) {
+            ForEach(WeightRange.allCases) { value in
+                Text(value.title).accessibilityLabel(value.accessibleTitle).tag(value)
+            }
+        }
+    }
+
+    private var history: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("История").expFont(.headline).accessibilityAddTraits(.isHeader)
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(sorted.reversed())) { weight in
+                    if weight.id != sorted.last?.id { Divider() }
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(weightValue(weight.kg)).expFont(.body, weight: .medium).monospacedDigit()
+                            if let date = DiaryDay.date(weight.date) {
+                                Text(date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "ru_RU"))))
+                                    .expFont(.footnote).foregroundStyle(.secondary)
+                            } else {
+                                Text(weight.date).expFont(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        ExpIconButton(title: "Удалить запись веса", icon: "xmark", color: .secondary, role: .destructive) {
+                            pendingRemoval = weight
+                        }
+                    }
+                    .padding(.vertical, 5)
+                }
+            }
+        }
+        .weightCard()
+    }
+
+    private func load() async {
+        async let daily = api.entries(date: DiaryDay.key(.now))
+        do {
+            let result = try await api.weights()
+            guard !Task.isCancelled else { return }
+            weights = result
+        } catch {
+            if !Task.isCancelled { issue = error.localizedDescription }
+        }
+        if let entries = try? await daily, !Task.isCancelled {
+            todayCalories = entries.reduce(0) { $0 + ($1.product.caloriesPer100g ?? 0) * $1.grams / 100 }
+        }
+        if !Task.isCancelled { loaded = true }
+    }
+}
+
+private struct WeightStat: View {
+    let label: String
+    let value: String
+    var color: Color = .primary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(label).expFont(.caption, weight: .semibold).foregroundStyle(.secondary)
+            Text(value).expFont(.title2, weight: .semibold).monospacedDigit().foregroundStyle(color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .weightCard(padding: 14)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private enum WeightRange: CaseIterable, Identifiable {
+    case day, week, month, sixMonths, year
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .day: "Д"
+        case .week: "Н"
+        case .month: "М"
+        case .sixMonths: "6М"
+        case .year: "Г"
+        }
+    }
+
+    var accessibleTitle: String {
+        switch self {
+        case .day: "День"
+        case .week: "Неделя"
+        case .month: "Месяц"
+        case .sixMonths: "Шесть месяцев"
+        case .year: "Год"
+        }
+    }
+
+    var bucket: Calendar.Component {
+        switch self {
+        case .day, .week, .month: .day
+        case .sixMonths: .weekOfYear
+        case .year: .month
+        }
+    }
+
+    func period(endingOn date: Date, calendar: Calendar) -> DateInterval {
+        let today = calendar.startOfDay(for: date)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? date
+        let start: Date?
+        switch self {
+        case .day: start = today
+        case .week: start = calendar.date(byAdding: .day, value: -7, to: tomorrow)
+        case .month: start = calendar.date(byAdding: .month, value: -1, to: tomorrow)
+        case .sixMonths: start = calendar.date(byAdding: .month, value: -6, to: tomorrow)
+        case .year: start = calendar.date(byAdding: .year, value: -1, to: tomorrow)
+        }
+        return DateInterval(start: start ?? today, end: tomorrow)
+    }
+
+    func dateLabel(for period: DateInterval) -> String {
+        let format = Date.FormatStyle.dateTime.day().month(.abbreviated).year().locale(weightLocale)
+        if self == .day { return period.start.formatted(format) }
+        let inclusiveEnd = period.end.addingTimeInterval(-1)
+        return "\(period.start.formatted(format)) – \(inclusiveEnd.formatted(format))"
+    }
+
+    func axisLabel(for date: Date) -> String {
+        let format: Date.FormatStyle
+        switch self {
+        case .day, .month: format = .dateTime.day().month(.abbreviated)
+        case .week: format = .dateTime.weekday(.short)
+        case .sixMonths, .year: format = .dateTime.month(.abbreviated)
+        }
+        return date.formatted(format.locale(weightLocale))
+    }
+
+    func ticks(in period: DateInterval, calendar: Calendar) -> [Date] {
+        if self == .day { return [period.start.addingTimeInterval(period.duration / 2)] }
+        let component: Calendar.Component
+        let stride: Int
+        switch self {
+        case .day: return []
+        case .week: (component, stride) = (.day, 1)
+        case .month: (component, stride) = (.day, 7)
+        case .sixMonths: (component, stride) = (.month, 1)
+        case .year: (component, stride) = (.month, 3)
+        }
+        let anchor = component == .month
+            ? calendar.dateInterval(of: .month, for: period.start)?.start ?? period.start
+            : period.start
+        var result: [Date] = []
+        var tick = anchor
+        while tick < period.end {
+            if tick >= period.start { result.append(tick) }
+            guard let next = calendar.date(byAdding: component, value: stride, to: tick), next > tick else { break }
+            tick = next
+        }
+        return result
+    }
+}
+
+private struct WeightPoint: Identifiable {
+    let date: Date
+    let kg: Double
+    let period: DateInterval
+    var id: Date { date }
+}
+
+private struct WeightSnapshot {
+    let period: DateInterval
+    let points: [WeightPoint]
+    let average: Double?
+    let ticks: [Date]
+
+    init(weights: [Weight], range: WeightRange, date: Date = .now) {
+        var calendar = Calendar(identifier: .iso8601)
+        calendar.timeZone = .current
+        let period = range.period(endingOn: date, calendar: calendar)
+        self.period = period
+        ticks = range.ticks(in: period, calendar: calendar)
+        var buckets: [DateInterval: [Double]] = [:]
+        var sum = 0.0
+        var count = 0
+        for weight in weights {
+            guard weight.kg.isFinite, let date = DiaryDay.date(weight.date), date >= period.start, date < period.end,
+                  let bucket = calendar.dateInterval(of: range.bucket, for: date) else { continue }
+            buckets[bucket, default: []].append(weight.kg)
+            sum += weight.kg
+            count += 1
+        }
+        average = count == 0 ? nil : sum / Double(count)
+        points = buckets.map { bucket, values in
+            let start = max(bucket.start, period.start)
+            let end = min(bucket.end, period.end)
+            let center = start.addingTimeInterval(end.timeIntervalSince(start) / 2)
+            return WeightPoint(date: center, kg: values.reduce(0, +) / Double(values.count),
+                               period: DateInterval(start: start, end: end))
+        }.sorted { $0.date < $1.date }
+    }
+}
+
+private struct WeightGraph: View {
+    let snapshot: WeightSnapshot
+    let range: WeightRange
+
+    var body: some View {
+        let minimum = floor((snapshot.points.map(\.kg).min() ?? 0) - 0.5)
+        let maximum = ceil((snapshot.points.map(\.kg).max() ?? 1) + 0.5)
+        let green = Color(red: 0.09, green: 0.63, blue: 0.28)
+        Chart {
+            ForEach(snapshot.points) { point in
+                let date = range.bucket == .day
+                    ? point.date.formatted(.dateTime.day().month(.wide).locale(weightLocale))
+                    : range.dateLabel(for: point.period)
+                LineMark(x: .value("Дата", point.date), y: .value("Вес", point.kg))
+                    .foregroundStyle(green)
+                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                    .accessibilityHidden(true)
+                PointMark(x: .value("Дата", point.date), y: .value("Вес", point.kg))
+                    .symbol {
+                        Circle()
+                            .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                            .overlay { Circle().strokeBorder(green, lineWidth: 2) }
+                            .frame(width: 9, height: 9)
+                    }
+                    .accessibilityLabel(date)
+                    .accessibilityValue(weightValue(point.kg))
+            }
+        }
+        .chartXScale(domain: snapshot.period.start...snapshot.period.end)
+        .chartYScale(domain: minimum...maximum)
+        .chartXAxis {
+            AxisMarks(values: snapshot.ticks) { axis in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.75, dash: [3, 4]))
+                    .foregroundStyle(.secondary.opacity(0.35))
+                AxisValueLabel(collisionResolution: .greedy) {
+                    if let date = axis.as(Date.self) {
+                        Text(range.axisLabel(for: date)).expFont(.caption2)
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { axis in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.75)).foregroundStyle(.secondary.opacity(0.25))
+                AxisValueLabel {
+                    if let value = axis.as(Double.self) {
+                        Text(value.formatted(.number.precision(.fractionLength(1)))).expFont(.caption2)
+                    }
+                }
+            }
+        }
+        .frame(height: 210)
+        .accessibilityLabel("График веса")
+    }
+}
+
+private func measurementWord(_ count: Int) -> String {
+    if (11...14).contains(count % 100) { return "записей" }
+    switch count % 10 {
+    case 1: return "запись"
+    case 2...4: return "записи"
+    default: return "записей"
+    }
+}
+
+private func weightValue(_ weight: Double, signed: Bool = false) -> String {
+    let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
+    return weight.formatted(signed ? format.sign(strategy: .always()) : format) + " кг"
+}
+
+private let weightCanvas = Color(uiColor: .systemGroupedBackground)
+private let weightLocale = Locale(identifier: "ru_RU")
+
+private extension View {
+    func weightCard(padding: CGFloat = 16) -> some View {
+        self.padding(padding)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+struct WeightEditorView: View {
+    let api: APIClient
+    let onSaved: () -> Void
+    @State private var date: Date
+    @State private var draftByDate: [String: String] = [:]
+    @State private var existing: [Weight] = []
+    @State private var showsCalendar = false
+    @State private var saving = false
+    @State private var issue: String?
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+
+    init(api: APIClient, day: Date, onSaved: @escaping () -> Void) {
+        self.api = api
+        self.onSaved = onSaved
+        _date = State(initialValue: min(day, .now))
+    }
+
+    private var recordForDate: Weight? {
+        existing.first { $0.date == DiaryDay.key(date) }
+    }
+
+    private var kilograms: String {
+        draftByDate[DiaryDay.key(date)] ?? recordForDate.map { $0.kg.formatted(.number.grouping(.never)) } ?? ""
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(alignment: .top) {
+                        EditorHeading(title: recordForDate == nil ? "Добавить вес" : "Обновить вес", subtitle: "Запись веса")
+                        Spacer()
+                        ExpIconButton(title: "Закрыть", icon: "xmark", color: .primary) { dismiss() }
+                            .disabled(saving)
+                    }
+                    EditorNumberField(label: "Вес", unit: "кг") {
+                        TextField("0", text: Binding(
+                            get: { kilograms },
+                            set: { draftByDate[DiaryDay.key(date)] = $0 }
+                        ))
+                            .keyboardType(.decimalPad)
+                            .focused($focused)
+                            .disabled(saving)
+                            .accessibilityLabel("Вес в килограммах")
+                    }
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("Дата").expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
+                        Button {
+                            focused = false
+                            showsCalendar = true
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "calendar").foregroundStyle(ExpCalcStyle.green)
+                                Text(date.formatted(.dateTime.day().month(.wide).year().locale(weightLocale)))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .expInputSurface()
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(saving)
+                        .accessibilityIdentifier("weight.openCalendar")
+                    }
+                    if let issue { Text(issue).foregroundStyle(.red) }
+                    Button(saving ? "Сохраняю…" : recordForDate == nil ? "Сохранить" : "Обновить запись", action: save)
+                        .buttonStyle(.glassProminent)
+                        .controlSize(.large)
+                        .buttonSizing(.flexible)
+                        .disabled(saving || (DiaryDay.number(kilograms) ?? 0) <= 0)
+                }
+                .weightEditorLayout()
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(weightCanvas.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Готово") { focused = false }
+                }
+            }
+        }
+        .sheet(isPresented: $showsCalendar) {
+            DiaryCalendarSheet(day: $date) { showsCalendar = false }
+        }
+        .task {
+            focused = true
+            if let values = try? await api.weights(), !Task.isCancelled {
+                existing = values
+            }
+        }
+        .interactiveDismissDisabled(saving)
+    }
+
+    private func save() {
+        guard !saving, let value = DiaryDay.number(kilograms), value > 0 else { return }
+        let key = DiaryDay.key(date)
+        saving = true
+        issue = nil
+        Task {
+            defer { saving = false }
+            do {
+                _ = try await api.saveWeight(kg: value, date: key)
+                onSaved()
+            } catch { issue = error.localizedDescription }
+        }
+    }
+}
+
+struct GoalsEditorView: View {
+    let api: APIClient
+    let onSaved: (Goals) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var calories: String
+    @State private var protein: String
+    @State private var fat: String
+    @State private var carbs: String
+    @State private var saving = false
+    @State private var issue: String?
+    @FocusState private var focusedField: GoalField?
+
+    private enum GoalField: Hashable { case calories, protein, fat, carbs }
+
+    init(api: APIClient, goals: Goals, onSaved: @escaping (Goals) -> Void) {
+        self.api = api
+        self.onSaved = onSaved
+        _calories = State(initialValue: goals.cal.formatted(.number.grouping(.never).precision(.fractionLength(0))))
+        _protein = State(initialValue: String(goals.prot))
+        _fat = State(initialValue: String(goals.fat))
+        _carbs = State(initialValue: String(goals.carb))
+    }
+
+    private var draft: Goals? {
+        guard let cal = Int(calories), cal > 0,
+              let prot = DiaryDay.number(protein), prot >= 0,
+              let fat = DiaryDay.number(fat), fat >= 0,
+              let carb = DiaryDay.number(carbs), carb >= 0 else { return nil }
+        return Goals(cal: Double(cal), prot: prot, fat: fat, carb: carb)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    EditorHeading(title: "Цели", subtitle: "Новые нормы КБЖУ действуют со следующего дня.")
+                    field("Калории", unit: "ккал", value: $calories, focus: .calories, keyboard: .numberPad, identifier: "goals.calories")
+                    field("Белки", value: $protein, focus: .protein)
+                    field("Жиры", value: $fat, focus: .fat)
+                    field("Углеводы", value: $carbs, focus: .carbs)
+                    if let issue { Text(issue).foregroundStyle(.red) }
+                    if focusedField == nil {
+                        saveButton
+                            .buttonStyle(.glassProminent)
+                            .controlSize(.large)
+                            .buttonSizing(.flexible)
+                    }
+                }
+                .weightEditorLayout()
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(weightCanvas.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Закрыть", systemImage: "xmark") { dismiss() }.disabled(saving)
+                }
+                if focusedField != nil {
+                    ToolbarItem(placement: .confirmationAction) { saveButton }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Готово") { focusedField = nil }
+                }
+            }
+        }
+        .interactiveDismissDisabled(saving)
+    }
+
+    private var saveButton: some View {
+        Button("Сохранить", action: save).disabled(saving || draft == nil)
+    }
+
+    private func field(_ name: String, unit: String = "г", value: Binding<String>, focus: GoalField, keyboard: UIKeyboardType = .decimalPad, identifier: String? = nil) -> some View {
+        EditorNumberField(label: name, unit: unit) {
+            TextField("0", text: value)
+                .keyboardType(keyboard)
+                .focused($focusedField, equals: focus)
+                .accessibilityLabel("\(name), \(unit)")
+                .accessibilityIdentifier(identifier ?? name)
+        }
+    }
+
+    private func save() {
+        guard let draft, !saving else { return }
+        saving = true
+        issue = nil
+        Task {
+            defer { saving = false }
+            do { onSaved(try await api.saveGoals(draft)) }
+            catch { issue = error.localizedDescription }
+        }
+    }
+}
+
+private struct EditorHeading: View {
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).expFont(.title2, weight: .semibold).accessibilityAddTraits(.isHeader)
+            Text(subtitle).expFont(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct EditorNumberField<Field: View>: View {
+    let label: String
+    let unit: String
+    @ViewBuilder let field: () -> Field
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(label).expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            HStack {
+                field().expFont(.body, weight: .semibold).monospacedDigit()
+                Text(unit).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .expInputSurface()
+        }
+    }
+}
+
+private extension View {
+    func weightEditorLayout() -> some View {
+        self.frame(maxWidth: 480)
+            .padding(20)
+            .frame(maxWidth: .infinity)
+    }
+}
