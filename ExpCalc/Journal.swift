@@ -464,6 +464,9 @@ private struct JournalView<Header: View>: View {
             ProgressView().frame(maxWidth: .infinity).expCard()
         }
 
+        WaterTracker(day: day, userID: api.userID)
+            .id(key)
+
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Приёмы пищи").expFont(.title3, weight: .semibold)
