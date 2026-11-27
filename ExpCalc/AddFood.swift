@@ -213,6 +213,12 @@ struct AddFoodView: View {
                             .accessibilityAddTraits(.isHeader)
                     }
                     Spacer()
+                    FoodIconButton(title: "Новый продукт", icon: "plus") {
+                        searching = false
+                        sheet = .editor(name: term, barcode: "")
+                    }
+                    .accessibilityIdentifier("food.newProduct")
+                    .disabled(resolving)
                     FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
                 }
                 .padding(.horizontal, 18)
@@ -344,15 +350,6 @@ struct AddFoodView: View {
                     .padding(.vertical, 45)
             }
 
-            Button {
-                searching = false
-                sheet = .editor(name: term, barcode: "")
-            } label: {
-                Label(term.isEmpty ? "Новый продукт" : "Создать «\(term)»", systemImage: "plus")
-                    .frame(maxWidth: .infinity, alignment: products.isEmpty ? .center : .leading)
-                    .padding(.vertical, 7)
-            }
-            .buttonStyle(.glass)
         }
         .padding(.bottom, 12)
         .disabled(resolving)

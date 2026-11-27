@@ -44,7 +44,7 @@ final class TrackerSmokeTests: XCTestCase {
         let search = app.textFields["foodSearch"]
         assertSearchAboveKeyboard(search, in: app)
         search.typeText("TestSearchProduct")
-        let create = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Создать «")).firstMatch
+        let create = app.buttons["food.newProduct"]
         XCTAssertTrue(create.waitForExistence(timeout: 8))
         create.tap()
         createProduct(app)
