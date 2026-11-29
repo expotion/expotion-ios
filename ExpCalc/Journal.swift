@@ -340,6 +340,7 @@ private struct ProfileIdentityRow: View {
 private struct ProfileAccountView: View {
     let icon: Image
     let email: String
+    @State private var confirmingDeletion = false
     @State private var showingDeletionAvailability = false
 
     var body: some View {
@@ -355,7 +356,7 @@ private struct ProfileAccountView: View {
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom) {
             Button(role: .destructive) {
-                showingDeletionAvailability = true
+                confirmingDeletion = true
             } label: {
                 ProfileSettingRow(title: "Удалить аккаунт", icon: "trash", color: .red)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -368,6 +369,14 @@ private struct ProfileAccountView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .accessibilityIdentifier("profile.deleteAccount")
+        }
+        .alert("Удалить аккаунт ExpCalc?", isPresented: $confirmingDeletion) {
+            Button("Удалить аккаунт", role: .destructive) {
+                showingDeletionAvailability = true
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Данные твоего аккаунта, включая записи дневника, историю веса и воды, будут удалены без возможности восстановления.")
         }
         .alert("Удаление аккаунта пока недоступно", isPresented: $showingDeletionAvailability) {
             Button("ОК", role: .cancel) {}
