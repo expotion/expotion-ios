@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct TrackerView: View {
     let api: APIClient
@@ -21,6 +22,16 @@ struct TrackerView: View {
     @State private var currentGoals: Goals?
     @State private var goalsRevision = 0
     @State private var goalsError: String?
+
+    private static let appIcon: Image = {
+        let icons = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any]
+        let primaryIcon = icons?["CFBundlePrimaryIcon"] as? [String: Any]
+        let iconFiles = primaryIcon?["CFBundleIconFiles"] as? [String]
+        if let iconName = iconFiles?.last, let icon = UIImage(named: iconName) {
+            return Image(uiImage: icon)
+        }
+        return Image("ExpCalcMark")
+    }()
 
     private var selectedDay: String { DiaryDay.key(day) }
 
@@ -200,7 +211,7 @@ struct TrackerView: View {
             }
             Section {
                 HStack(spacing: 12) {
-                    Image("ExpCalcMark").resizable().scaledToFit().frame(width: 48, height: 48)
+                    Self.appIcon.resizable().scaledToFit().frame(width: 48, height: 48)
                         .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("ExpCalc").expFont(.headline)
