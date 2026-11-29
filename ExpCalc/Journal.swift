@@ -10,6 +10,7 @@ struct TrackerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var day = Date.now
     @State private var activeTab: TrackerTab = .diary
+    @State private var profilePath: [ProfileRoute] = []
     @State private var isFoodSearchOpen = false
     @State private var foodDiarySnapshot: FoodDiarySnapshot?
     @State private var addButtonCenterY: CGFloat?
@@ -112,7 +113,7 @@ struct TrackerView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if isProMode {
+            if isProMode && (activeTab != .profile || profilePath.isEmpty) {
                 TrackerComposer(select: selectAction) {
                     Button { isFoodSearchOpen = true } label: {
                         Text("Поиск продукта")
@@ -193,11 +194,14 @@ struct TrackerView: View {
         foodDiarySnapshot = nil
     }
 
-    @ViewBuilder private var profileTab: some View {
-        if isProMode {
+    private var profileTab: some View {
+        NavigationStack(path: $profilePath) {
             profile
-        } else {
-            NavigationStack { profile.navigationTitle("Профиль") }
+                .navigationTitle("Профиль")
+                .toolbar(isProMode ? .hidden : .visible, for: .navigationBar)
+                .navigationDestination(for: ProfileRoute.self) { _ in
+                    ProfileAccountView(icon: Self.appIcon, email: email)
+                }
         }
     }
 
@@ -210,18 +214,10 @@ struct TrackerView: View {
                     .listRowSeparator(.hidden)
             }
             Section {
-                HStack(spacing: 12) {
-                    Self.appIcon.resizable().scaledToFit().frame(width: 48, height: 48)
-                        .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("ExpCalc").expFont(.headline)
-                        if !email.isEmpty {
-                            Text(email).expFont(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
+                NavigationLink(value: ProfileRoute.account) {
+                    ProfileIdentityRow(icon: Self.appIcon, email: email)
                 }
-                .padding(.vertical, 7)
-                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("profile.account")
             }
 
             Section {
@@ -315,6 +311,61 @@ struct TrackerView: View {
         guard opensFoodSearchAfterSheet else { return }
         opensFoodSearchAfterSheet = false
         isFoodSearchOpen = true
+    }
+}
+
+private enum ProfileRoute: Hashable {
+    case account
+}
+
+private struct ProfileIdentityRow: View {
+    let icon: Image
+    let email: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            icon.resizable().scaledToFit().frame(width: 48, height: 48)
+                .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("ExpCalc").expFont(.headline)
+                if !email.isEmpty {
+                    Text(email).expFont(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 7)
+    }
+}
+
+private struct ProfileAccountView: View {
+    let icon: Image
+    let email: String
+    @State private var showingDeletionAvailability = false
+
+    var body: some View {
+        List {
+            Section {
+                ProfileIdentityRow(icon: icon, email: email)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Аккаунт")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .safeAreaInset(edge: .bottom) {
+            Button("Удалить аккаунт", role: .destructive) {
+                showingDeletionAvailability = true
+            }
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity)
+            .padding()
+            .background(.bar)
+            .accessibilityIdentifier("profile.deleteAccount")
+        }
+        .alert("Удаление аккаунта пока недоступно", isPresented: $showingDeletionAvailability) {
+            Button("ОК", role: .cancel) {}
+        }
     }
 }
 
