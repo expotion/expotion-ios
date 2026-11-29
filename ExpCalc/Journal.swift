@@ -354,13 +354,19 @@ private struct ProfileAccountView: View {
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom) {
-            Button("Удалить аккаунт", role: .destructive) {
+            Button(role: .destructive) {
                 showingDeletionAvailability = true
+            } label: {
+                ProfileSettingRow(title: "Удалить аккаунт", icon: "trash", color: .red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
-            .frame(maxWidth: .infinity)
-            .padding()
-            .background(.bar)
+            .buttonStyle(.plain)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
             .accessibilityIdentifier("profile.deleteAccount")
         }
         .alert("Удаление аккаунта пока недоступно", isPresented: $showingDeletionAvailability) {
