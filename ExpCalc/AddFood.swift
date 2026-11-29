@@ -108,7 +108,7 @@ struct AddFoodView: View {
                 portion(item.product, onBack: {
                     guard !path.isEmpty else { return }
                     offsetToRestore = selectedResultOffset ?? resultOffset
-                    if diarySnapshot != nil {
+                    if trackerSearch != nil {
                         withoutNavigationAnimation { path.removeLast() }
                     } else {
                         path.removeLast()
@@ -400,8 +400,8 @@ struct AddFoodView: View {
 
     private func choose(_ product: Product) {
         selectedResultOffset = resultOffset
-        searching = false
         if product.catalog == true, let barcode = product.barcode {
+            searching = false
             resolve(barcode)
         } else {
             select(product)
@@ -409,13 +409,16 @@ struct AddFoodView: View {
     }
 
     private func select(_ product: Product) {
-        searching = false
         if let onProductSelected {
             onProductSelected(product)
             close()
-        } else if diarySnapshot != nil {
-            withoutNavigationAnimation { path.append(FoodSelection(product: product)) }
+        } else if trackerSearch != nil {
+            withoutNavigationAnimation {
+                searching = false
+                path.append(FoodSelection(product: product))
+            }
         } else {
+            searching = false
             path.append(FoodSelection(product: product))
         }
     }
