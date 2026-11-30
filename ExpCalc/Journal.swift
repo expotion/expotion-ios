@@ -7,7 +7,14 @@ struct TrackerView: View {
     let onLogout: () -> Void
 
     @AppStorage("expcalc.proMode") private var isProMode = false
+    @AppStorage("expcalc.nutritionActivity.enabled") private var showsNutritionActivity = false
+    @State private var nutritionSurfaces = NutritionSurfaces()
+    @State private var nutritionDateRevision = 0
+    @State private var signingOut = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(NutritionShortcutRouter.self) private var shortcuts
+    @State private var shortcutSearchID: UUID?
+    @State private var isDiaryCalendarOpen = false
     @State private var deletionUndo = RecordDeletionUndo()
     @State private var day = Date.now
     @State private var activeTab: TrackerTab = .diary
@@ -59,6 +66,7 @@ struct TrackerView: View {
                     onScannerVisibility: { isEntryScannerVisible = $0 },
                     onSaved: refresh
                 )
+                .id(shortcutSearchID)
                 .recordDeletionUndoBanner(bottomPadding: ExpCalcStyle.composerScrollInset)
                 .background {
                     if !isEntryScannerVisible { ExpCalcStyle.canvas.ignoresSafeArea() }
@@ -70,7 +78,17 @@ struct TrackerView: View {
         .task(id: "\(selectedDay):\(goalsRevision):\(scenePhase)") {
             if scenePhase == .active { await loadGoals() }
         }
-        .fullScreenCover(isPresented: $isGoalsEditorOpen) {
+        .task(id: "\(revision):\(goalsRevision):\(nutritionDateRevision):\(scenePhase):\(showsNutritionActivity)") {
+            if scenePhase == .active && !signingOut {
+                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            nutritionDateRevision += 1
+        }
+        .onChange(of: shortcuts.pending, initial: true) { _, _ in openPendingShortcut() }
+        .onChange(of: scenePhase, initial: true) { _, _ in openPendingShortcut() }
+        .fullScreenCover(isPresented: $isGoalsEditorOpen, onDismiss: showPendingPresentation) {
             goalsEditor
         }
         .sheet(isPresented: Binding(
@@ -97,7 +115,8 @@ struct TrackerView: View {
         TabView(selection: $activeTab) {
             Tab(TrackerTab.diary.title, systemImage: TrackerTab.diary.icon, value: .diary) {
                 JournalView(
-                    api: api, day: $day, isWaterDetailOpen: $isWaterDetailOpen, goals: goalDay == selectedDay ? dailyGoals : nil,
+                    api: api, day: $day, isWaterDetailOpen: $isWaterDetailOpen, showCalendar: $isDiaryCalendarOpen,
+                    goals: goalDay == selectedDay ? dailyGoals : nil,
                     goalsError: goalsError, retryGoals: { Task { await loadGoals() } }, revision: revision,
                     addMeal: { entries in
                         foodDiarySnapshot = FoodDiarySnapshot(
@@ -106,6 +125,7 @@ struct TrackerView: View {
                         isFoodSearchOpen = true
                     }, editGoals: { isGoalsEditorOpen = true },
                     edit: { sheet = .edit($0) },
+                    onMealDeleted: { revision += 1 },
                     bottomInset: contentInset,
                     header: { if isProMode { tabControl } }
                 )
@@ -204,6 +224,31 @@ struct TrackerView: View {
         }
     }
 
+    private func openPendingShortcut() {
+        guard scenePhase == .active, let request = shortcuts.takePendingRequest() else { return }
+
+        let waitsForDismissal = sheet != nil || isGoalsEditorOpen
+        if !Calendar.current.isDateInToday(day) { day = .now }
+        activeTab = .diary
+        isDiaryCalendarOpen = false
+        isWaterDetailOpen = false
+        closeFoodSearch()
+
+        opensFoodSearchAfterSheet = false
+        sheet = nil
+        isGoalsEditorOpen = false
+
+        switch request.shortcut {
+        case .diary:
+            break
+        case .meal, .barcode:
+            shortcutSearchID = request.id
+            opensScannerOnSearchEntry = request.shortcut == .barcode
+            if waitsForDismissal { opensFoodSearchAfterSheet = true }
+            else { showFoodSearch() }
+        }
+    }
+
     private func closeFoodSearch() {
         isFoodSearchOpen = false
         opensScannerOnSearchEntry = false
@@ -243,6 +288,20 @@ struct TrackerView: View {
                 }
                 .tint(ExpCalcStyle.green)
                 .accessibilityIdentifier("tracker.proMode")
+                Toggle(isOn: Binding(
+                    get: { showsNutritionActivity },
+                    set: { enabled in
+                        nutritionSurfaces.resetActivityPreference()
+                        showsNutritionActivity = enabled
+                    }
+                )) {
+                    ProfileSettingRow(title: "Эфир активности", icon: "waveform.path", color: ExpCalcStyle.green)
+                }
+                .tint(ExpCalcStyle.green)
+                .accessibilityIdentifier("profile.nutritionActivity")
+                if showsNutritionActivity, let warning = nutritionSurfaces.error {
+                    Text(warning).expFont(.footnote).foregroundStyle(.secondary)
+                }
                 Button { isGoalsEditorOpen = true } label: {
                     ProfileSettingRow(title: "Цели", icon: "target", color: ExpCalcStyle.green, showsChevron: true)
                 }
@@ -255,7 +314,7 @@ struct TrackerView: View {
                     .buttonStyle(.plain)
                     Text(goalsError).expFont(.footnote).foregroundStyle(.secondary)
                 }
-                Button(role: .destructive, action: onLogout) {
+                Button(role: .destructive, action: signOut) {
                     ProfileSettingRow(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .red)
                 }
                 .buttonStyle(.plain)
@@ -277,7 +336,7 @@ struct TrackerView: View {
         case .portion(let product):
             AddFoodView(api: api, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
         case .edit(let entry):
-            EditFoodEntryView(api: api, entry: entry, onSaved: refresh)
+            EditFoodEntryView(api: api, entry: entry, onSaved: refresh, onDeleted: { revision += 1 })
         case .product:
             ProductCreationSheet(api: api, day: selectedDay, onPortionSaved: refresh) { product in
                 AddFoodView(api: api, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
@@ -317,13 +376,23 @@ struct TrackerView: View {
         }
     }
 
+    private func signOut() {
+        guard !signingOut else { return }
+        signingOut = true
+        showsNutritionActivity = false
+        Task {
+            await nutritionSurfaces.signOut()
+            onLogout()
+        }
+    }
+
     private func refresh() {
         sheet = nil
         revision += 1
     }
 
     private func showPendingPresentation() {
-        guard opensFoodSearchAfterSheet else { return }
+        guard opensFoodSearchAfterSheet, sheet == nil, !isGoalsEditorOpen else { return }
         opensFoodSearchAfterSheet = false
         showFoodSearch()
     }
@@ -481,6 +550,7 @@ private struct JournalView<Header: View>: View {
     let api: APIClient
     @Binding var day: Date
     @Binding var isWaterDetailOpen: Bool
+    @Binding var showCalendar: Bool
     let goals: Goals?
     let goalsError: String?
     let retryGoals: () -> Void
@@ -488,13 +558,13 @@ private struct JournalView<Header: View>: View {
     let addMeal: ([Entry]?) -> Void
     let editGoals: () -> Void
     let edit: (Entry) -> Void
+    let onMealDeleted: () -> Void
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @State private var entries: [Entry] = []
     @Environment(RecordDeletionUndo.self) private var deletionUndo
     @State private var loadedDay: String?
     @State private var issue: String?
-    @State private var showCalendar = false
 
     private var key: String { DiaryDay.key(day) }
     private var dateControlHeight: CGFloat { max(ExpCalcStyle.dayControlSize, dateTextHeight) }
@@ -796,6 +866,7 @@ private struct JournalView<Header: View>: View {
         .diarySwipeDelete {
             deletionUndo.schedule(.meal(entry.id), title: "Запись питания удалена") {
                 try await api.deleteEntry(id: entry.id)
+                onMealDeleted()
             }
         }
     }

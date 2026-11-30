@@ -525,6 +525,7 @@ struct EditFoodEntryView: View {
     let api: APIClient
     let entry: Entry
     let onSaved: () -> Void
+    let onDeleted: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var replacement: Product?
@@ -545,6 +546,7 @@ struct EditFoodEntryView: View {
                 onDelete: {
                     deletionUndo.schedule(.meal(entry.id), title: "Запись питания удалена") {
                         try await api.deleteEntry(id: entry.id)
+                        onDeleted()
                     }
                     dismiss()
                 }
