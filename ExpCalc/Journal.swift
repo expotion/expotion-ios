@@ -471,10 +471,12 @@ private enum TrackerSheet {
 private struct JournalView<Header: View>: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var summaryDrag = SummaryDrag()
+    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.2)))
+    private var summaryDrag = SummaryDrag()
     @State private var summaryWidth: CGFloat = 0
     @State private var summaryHeight: CGFloat = 0
     @State private var summarySlide: CGFloat?
+    @State private var summaryCache: [String: DaySummary] = [:]
     @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
     let api: APIClient
     @Binding var day: Date
@@ -510,6 +512,10 @@ private struct JournalView<Header: View>: View {
         .diarySwipeContainer()
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .task(id: "\(key):\(revision)") { await load() }
+        .task(id: "\(key):\(revision)") { await prefetchSummaries() }
+        .onChange(of: loadedSummary, initial: true) { _, summary in
+            if let summary { summaryCache[summary.key] = summary }
+        }
         .refreshable { await load() }
         .sheet(isPresented: $showCalendar) {
             DiaryCalendarSheet(day: $day) { showCalendar = false }
@@ -596,24 +602,37 @@ private struct JournalView<Header: View>: View {
     .frame(maxWidth: .infinity)
     }
 
+    private var loadedSummary: DaySummary? {
+        guard loadedDay == key, let goals else { return nil }
+        return DaySummary(key: key, entries: entries, goals: goals)
+    }
+
+    private var summaryStride: CGFloat { summaryWidth + 12 }
+
     private var summaryPager: some View {
         summaryContent
-            .frame(minHeight: goalsError == nil && (loadedDay != key || goals == nil) ? summaryHeight : nil)
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .top) {
+                if summaryWidth > 0, !reduceMotion {
+                    neighborCard(-1)
+                    neighborCard(1)
+                }
+            }
             .offset(x: summarySlide ?? summaryDrag.offset)
             .frame(maxWidth: .infinity)
             .clipped()
+            .contentShape(Rectangle())
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
                 summaryWidth = size.width
-                if loadedDay == key, goals != nil { summaryHeight = size.height }
+                if loadedSummary != nil || summaryCache[key] != nil { summaryHeight = size.height }
             }
             .simultaneousGesture(summaryGesture)
     }
 
     @ViewBuilder
     private var summaryContent: some View {
-        if let goals, loadedDay == key {
-            SummaryView(entries: shownEntries, goals: goals, editGoals: editGoals)
+        if let summary = loadedSummary ?? summaryCache[key] {
+            summaryCard(summary)
         } else if let goalsError {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Не удалось загрузить цели").expFont(.headline)
@@ -629,10 +648,33 @@ private struct JournalView<Header: View>: View {
                 .frame(maxWidth: .infinity)
                 .expCard()
         } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: max(0, summaryHeight - 2 * ExpCalcStyle.diaryCardContentInset))
-                .expCard(padding: ExpCalcStyle.diaryCardContentInset)
+            loadingSummary
         }
+    }
+
+    @ViewBuilder
+    private func neighborCard(_ amount: Int) -> some View {
+        if let date = adjacentDay(amount) {
+            Group {
+                if let snapshot = summaryCache[DiaryDay.key(date)] { summaryCard(snapshot) }
+                else { loadingSummary }
+            }
+            .frame(width: summaryWidth)
+            .offset(x: CGFloat(amount) * summaryStride)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func summaryCard(_ summary: DaySummary) -> some View {
+        SummaryView(entries: summary.entries.filter { !deletionUndo.isHidden(.meal($0.id)) },
+                    goals: summary.goals, editGoals: editGoals)
+    }
+
+    private var loadingSummary: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity, minHeight: max(0, summaryHeight - 2 * ExpCalcStyle.diaryCardContentInset))
+            .expCard(padding: ExpCalcStyle.diaryCardContentInset)
     }
 
     private var summaryGesture: some Gesture {
@@ -645,7 +687,7 @@ private struct JournalView<Header: View>: View {
                 }
                 if state.axis == .horizontal {
                     let x = value.translation.width
-                    state.offset = reduceMotion ? 0 : (x < 0 && isToday ? x * 0.15 : x)
+                    state.offset = reduceMotion ? 0 : gestureOffset(x)
                 }
             }
             .onEnded { value in
@@ -659,6 +701,11 @@ private struct JournalView<Header: View>: View {
             }
     }
 
+    private func gestureOffset(_ x: CGFloat) -> CGFloat {
+        if x < 0 && isToday { return max(-36, x * 0.15) }
+        return min(summaryStride, max(-summaryStride, x))
+    }
+
     private func slideDay(_ amount: Int, startingOffset: CGFloat) {
         guard let next = adjacentDay(amount) else { return }
         guard !reduceMotion, summaryWidth > 0 else {
@@ -666,24 +713,45 @@ private struct JournalView<Header: View>: View {
             return
         }
         let startingDay = key
-        let edge = amount < 0 ? summaryWidth : -summaryWidth
-        summarySlide = startingOffset
-        withAnimation(.easeOut(duration: 0.16), completionCriteria: .logicallyComplete) {
+        let edge = -CGFloat(amount) * summaryStride
+        summarySlide = gestureOffset(startingOffset)
+        withAnimation(.easeOut(duration: 0.2), completionCriteria: .removed) {
             summarySlide = edge
         } completion: {
-            guard key == startingDay else {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                if key == startingDay { day = next }
                 summarySlide = nil
-                return
             }
-            day = next
-            summarySlide = -edge
-            Task { @MainActor in
-                await Task.yield()
-                withAnimation(.easeOut(duration: 0.22), completionCriteria: .logicallyComplete) {
-                    summarySlide = 0
-                } completion: {
-                    summarySlide = nil
+        }
+    }
+
+    private struct DaySummary: Equatable, Sendable {
+        let key: String
+        let entries: [Entry]
+        let goals: Goals
+    }
+
+    private func prefetchSummaries() async {
+        let selectedKey = key
+        let neighbors = [-1, 1].compactMap { adjacentDay($0).map(DiaryDay.key) }
+        let visible = Set(neighbors + [selectedKey])
+        summaryCache = summaryCache.filter { visible.contains($0.key) }
+        let client = api
+        await withTaskGroup(of: DaySummary?.self) { group in
+            for neighbor in neighbors {
+                group.addTask {
+                    do {
+                        async let entries = client.entries(date: neighbor)
+                        async let goals = client.goals(date: neighbor)
+                        return try await DaySummary(key: neighbor, entries: entries, goals: goals.daily)
+                    } catch { return nil }
                 }
+            }
+            for await summary in group {
+                guard !Task.isCancelled, key == selectedKey else { return }
+                if let summary { summaryCache[summary.key] = summary }
             }
         }
     }
