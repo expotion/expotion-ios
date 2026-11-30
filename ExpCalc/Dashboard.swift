@@ -531,6 +531,7 @@ struct GoalsEditorView: View {
     @State private var fat: String
     @State private var carbs: String
     @State private var mode: NutritionGoalMode
+    @State private var showsModeOptions = false
     @State private var saving = false
     @State private var issue: String?
     @FocusState private var focusedField: GoalField?
@@ -609,23 +610,35 @@ struct GoalsEditorView: View {
 
     private var modePicker: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Text("Режим")
-                    .expFont(.body, weight: .medium)
-                    .accessibilityHidden(true)
-                Spacer(minLength: 8)
-                Picker("Режим", selection: $mode) {
-                    Text("Похудение").tag(NutritionGoalMode.lose)
-                    Text("Поддержание").tag(NutritionGoalMode.maintain)
-                    Text("Набор").tag(NutritionGoalMode.gain)
+            Button {
+                focusedField = nil
+                showsModeOptions.toggle()
+            } label: {
+                HStack {
+                    Text("Режим").expFont(.body, weight: .medium)
+                    Spacer(minLength: 8)
+                    Text(modeTitle(mode)).expFont(.body)
+                    Image(systemName: showsModeOptions ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .tint(.primary)
-                .accessibilityLabel("Режим цели")
-                .accessibilityIdentifier("goals.mode")
+                .expInputSurface()
+                .contentShape(Rectangle())
             }
-            .expInputSurface()
+            .buttonStyle(.plain)
+            .accessibilityLabel("Режим цели")
+            .accessibilityValue(modeTitle(mode))
+            .accessibilityIdentifier("goals.mode")
+
+            if showsModeOptions {
+                VStack(spacing: 0) {
+                    modeOption(.lose)
+                    Divider()
+                    modeOption(.maintain)
+                    Divider()
+                    modeOption(.gain)
+                }
+                .background(ExpCalcStyle.surface, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
+            }
             Text(mode == .gain
                  ? "Сверх нормы появится более толстая линия того же цвета."
                  : "Превышение нормы КБЖУ отмечается красным.")
@@ -633,6 +646,35 @@ struct GoalsEditorView: View {
                 .foregroundStyle(.secondary)
         }
         .disabled(saving)
+    }
+
+    private func modeOption(_ option: NutritionGoalMode) -> some View {
+        Button {
+            mode = option
+            showsModeOptions = false
+        } label: {
+            HStack {
+                Text(modeTitle(option))
+                Spacer()
+                if mode == option {
+                    Image(systemName: "checkmark").accessibilityHidden(true)
+                }
+            }
+            .expFont(.body)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(mode == option ? .isSelected : [])
+    }
+
+    private func modeTitle(_ mode: NutritionGoalMode) -> String {
+        switch mode {
+        case .lose: "Похудение"
+        case .maintain: "Поддержание"
+        case .gain: "Набор"
+        }
     }
 
     private func field(_ name: String, unit: String = "г", value: Binding<String>, focus: GoalField, identifier: String? = nil) -> some View {
