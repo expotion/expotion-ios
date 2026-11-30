@@ -59,15 +59,9 @@ struct RecipeEditorView: View {
                 weightSection
                 if let cookedWeight, let totals { nutritionSummary(totals, cookedWeight: cookedWeight) }
                 if let error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
-                Button {
+                ExpPrimaryButton(title: saving ? "Сохраняем…" : "Создать блюдо") {
                     Task { await save() }
-                } label: {
-                    Text(saving ? "Сохраняем…" : "Создать блюдо")
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .fontWeight(.semibold)
                 }
-                .buttonStyle(.glassProminent)
-                .tint(.primary)
                 .disabled(!canSave)
             }
             .disabled(saving)

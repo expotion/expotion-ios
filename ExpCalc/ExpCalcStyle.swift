@@ -48,9 +48,46 @@ struct ExpIconButton: View {
     }
 }
 
-struct DiaryProgressBar: View {
+struct ExpPrimaryButton: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let title: String
+    var icon: String? = nil
+    var iconOnly = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(iconOnly ? .title2.weight(.semibold) : .body.weight(.semibold))
+                }
+                if !iconOnly {
+                    Text(title).expFont(.headline, weight: .semibold)
+                }
+            }
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, iconOnly ? 0 : 16)
+            .frame(
+                minWidth: iconOnly ? ExpCalcStyle.addButtonSize : 0,
+                maxWidth: iconOnly ? ExpCalcStyle.addButtonSize : .infinity,
+                minHeight: ExpCalcStyle.addButtonSize
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(
+            .regular.tint(ExpCalcStyle.green.opacity(isEnabled ? 1 : 0.42)).interactive(isEnabled),
+            in: .capsule
+        )
+        .accessibilityLabel(title)
+    }
+}
+
+struct DiaryProgressBar<Fill: ShapeStyle>: View {
     let fraction: Double
-    let color: Color
+    let color: Fill
 
     var body: some View {
         GeometryReader { geometry in
@@ -60,7 +97,7 @@ struct DiaryProgressBar: View {
                         .frame(width: geometry.size.width * min(1, max(0, fraction)))
                 }
         }
-        .frame(height: 8.5)
+        .frame(height: 6.8)
         .accessibilityHidden(true)
     }
 }

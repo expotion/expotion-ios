@@ -37,20 +37,11 @@ struct TrackerAddChooser: View {
                     option("Новый продукт", "Имя, бренд, КБЖУ на 100 г", "carrot") { select(.product) }
                     option("Голосом", "Расскажи, что съел — ИИ разберёт", "mic") { select(.voice) }
                     option("Штрихкод", "Отсканировать упаковку", "barcode.viewfinder") { select(.barcode) }
-                        .padding(.top, 10)
                 }
                 .padding(.bottom, 8)
             }
 
-            Button(action: search) {
-                Label("Добавить продукт", systemImage: "plus")
-                    .expFont(.headline)
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity, minHeight: actionHeight)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            ExpPrimaryButton(title: "Добавить приём", icon: "plus", action: search)
             .accessibilityIdentifier("tracker.addProduct")
             .padding(.bottom, actionBottomPadding)
         }

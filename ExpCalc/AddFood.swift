@@ -652,13 +652,7 @@ private struct FoodAmountForm: View {
 
                 if let amount { nutritionPreview(amount) }
                 if let failure { Text(failure).expFont(.footnote).foregroundStyle(.red) }
-                Button(action: save) {
-                    Text(saving ? "Сохраняем…" : buttonTitle)
-                        .expFont(.body, weight: .semibold)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(.primary)
+                ExpPrimaryButton(title: saving ? "Сохраняем…" : buttonTitle, action: save)
                 .disabled(amount == nil || saving)
                 .accessibilityIdentifier("saveFoodAmount")
                 if let onDelete {
@@ -809,18 +803,7 @@ private struct FoodAmountForm: View {
                let current = energy.current, let added = energy.added {
                 let progress = min(1, max(0, (current + added) / goal))
                 HStack(spacing: 10) {
-                    GeometryReader { geometry in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.primary.opacity(0.07))
-                            Capsule()
-                                .fill(LinearGradient(
-                                    colors: [Color(red: 0.13, green: 0.77, blue: 0.37), Color(red: 0.09, green: 0.64, blue: 0.29)],
-                                    startPoint: .leading, endPoint: .trailing
-                                ))
-                                .frame(width: geometry.size.width * progress)
-                        }
-                    }
-                    .frame(height: 16)
+                    DiaryProgressBar(fraction: progress, color: ExpCalcStyle.greenGradient)
                     Text(progress, format: .percent.precision(.fractionLength(0)))
                         .fontWeight(.semibold)
                         .foregroundStyle(.secondary)
@@ -1041,13 +1024,7 @@ struct ProductEditorView: View {
                         .expFont(.footnote).foregroundStyle(.secondary)
                 }
                 if let failure { Text(failure).expFont(.footnote).foregroundStyle(.red) }
-                Button(action: save) {
-                    Text(saving ? "Сохраняем…" : "Создать продукт")
-                        .expFont(.body, weight: .semibold)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(.primary)
+                ExpPrimaryButton(title: saving ? "Сохраняем…" : "Создать продукт", action: save)
                 .disabled(draft == nil || saving || estimating)
                 .accessibilityIdentifier("saveNewProduct")
             }

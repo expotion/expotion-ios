@@ -488,11 +488,10 @@ struct WeightEditorView: View {
                         .accessibilityIdentifier("weight.openCalendar")
                     }
                     if let issue { Text(issue).foregroundStyle(.red) }
-                    Button(saving ? "Сохраняю…" : recordForDate == nil ? "Сохранить" : "Обновить запись", action: save)
-                        .buttonStyle(.glassProminent)
-                        .tint(.primary)
-                        .controlSize(.large)
-                        .buttonSizing(.flexible)
+                    ExpPrimaryButton(
+                        title: saving ? "Сохраняю…" : recordForDate == nil ? "Сохранить" : "Обновить запись",
+                        action: save
+                    )
                         .disabled(saving || (DiaryDay.number(kilograms) ?? 0) <= 0)
                 }
                 .weightEditorLayout()

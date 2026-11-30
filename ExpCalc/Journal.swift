@@ -133,22 +133,14 @@ struct TrackerView: View {
     private var contentInset: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 0 }
 
     private var addControl: some View {
-        Button { sheet = .chooser } label: {
-            Image(systemName: "plus")
-                .font(.title2.weight(.semibold))
-                .frame(width: ExpCalcStyle.addButtonSize, height: ExpCalcStyle.addButtonSize)
-                .foregroundStyle(.primary)
-        }
-        .background {
-            ScreenFrameReader { addButtonCenterY = $0.midY }
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel("Добавить")
-        .accessibilityIdentifier("tracker.add")
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
+        ExpPrimaryButton(title: "Добавить", icon: "plus", iconOnly: true) { sheet = .chooser }
+            .background {
+                ScreenFrameReader { addButtonCenterY = $0.midY }
+            }
+            .accessibilityIdentifier("tracker.add")
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
     }
 
     private var tabControl: some View {
@@ -563,9 +555,7 @@ private struct JournalView<Header: View>: View {
                     Text("Тут пока пусто").expFont(.headline)
                     Text("Добавь первый приём пищи, чтобы увидеть калории за день.")
                         .expFont(.subheadline).foregroundStyle(.secondary)
-                    Button("Добавить приём") { addMeal(entries) }
-                        .buttonStyle(.glassProminent)
-                        .tint(.primary)
+                    ExpPrimaryButton(title: "Добавить приём") { addMeal(entries) }
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity).expCard(padding: 26)
