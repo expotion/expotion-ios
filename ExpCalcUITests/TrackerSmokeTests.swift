@@ -28,7 +28,7 @@ final class TrackerSmokeTests: XCTestCase {
         amount.tap()
         amount.typeText("5")
         XCTAssertTrue(app.buttons["saveFoodAmount"].isEnabled)
-        submitFromKeyboard(in: app)
+        submitFromKeyboard(amount, in: app)
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 8))
     }
 
@@ -102,7 +102,7 @@ final class TrackerSmokeTests: XCTestCase {
         calories.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previousValue.count))
         calories.typeText("2345")
         XCTAssertEqual(calories.value as? String, "2345")
-        submitFromKeyboard(in: app)
+        submitFromKeyboard(calories, in: app)
 
         // The day keeps its midnight snapshot, while the editor shows the newly saved goal.
         let todayGoal = NSPredicate(format: "label MATCHES %@", ".*2[^0-9]?000.*")
@@ -139,7 +139,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(amount.waitForExistence(timeout: 8))
         amount.tap()
         amount.typeText("137")
-        submitFromKeyboard(in: app)
+        submitFromKeyboard(amount, in: app)
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: amount)
         waitForExpectations(timeout: 8)
         XCTAssertNotEqual(summary.value as? String, afterPreset)
@@ -343,7 +343,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["сейчас"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["осталось"].exists)
         let save = app.buttons["saveFoodAmount"]
-        submitFromKeyboard(in: app)
+        submitFromKeyboard(grams, in: app)
 
         XCTAssertTrue(trackerNavigation.waitForExistence(timeout: 8))
         let addedPortion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "125")).firstMatch
@@ -410,12 +410,12 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
-    private func submitFromKeyboard(in app: XCUIApplication) {
+    private func submitFromKeyboard(_ field: XCUIElement, in app: XCUIApplication) {
         let enter = app.keyboards.buttons.matching(NSPredicate(
             format: "identifier =[c] %@ OR label IN %@", "Return", ["Return", "return", "Ввод", "Ввод строки"]
         )).firstMatch
         XCTAssertTrue(enter.waitForExistence(timeout: 5))
-        enter.tap()
+        field.typeText("\n")
     }
 
     @MainActor
