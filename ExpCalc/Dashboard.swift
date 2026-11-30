@@ -567,10 +567,7 @@ struct GoalsEditorView: View {
                     modePicker
                     if let issue { Text(issue).foregroundStyle(.red) }
                     if focusedField == nil {
-                        saveButton
-                            .buttonStyle(.glassProminent)
-                            .controlSize(.large)
-                            .buttonSizing(.flexible)
+                        saveButton(expanded: true)
                     }
                 }
                 .weightEditorLayout()
@@ -585,7 +582,7 @@ struct GoalsEditorView: View {
                         .disabled(saving)
                 }
                 if focusedField != nil {
-                    ToolbarItem(placement: .confirmationAction) { saveButton }
+                    ToolbarItem(placement: .confirmationAction) { saveButton(expanded: false) }
                 }
             }
             .submitLabel(.return)
@@ -594,10 +591,20 @@ struct GoalsEditorView: View {
         .interactiveDismissDisabled(saving)
     }
 
-    private var saveButton: some View {
-        Button("Сохранить", action: save)
-            .tint(.primary)
-            .disabled(saving || draft == nil)
+    private func saveButton(expanded: Bool) -> some View {
+        let canSave = !saving && draft != nil
+        return Button(action: save) {
+            Text("Сохранить")
+                .expFont(.headline, weight: .semibold)
+                .foregroundStyle(canSave ? Color.primary : Color.secondary)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: expanded ? .infinity : nil, minHeight: expanded ? ExpCalcStyle.addButtonSize : 44)
+                .background(ExpCalcStyle.surface, in: Capsule())
+                .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12)) }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSave)
     }
 
     private var modePicker: some View {
