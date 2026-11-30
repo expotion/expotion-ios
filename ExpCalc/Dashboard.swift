@@ -568,7 +568,8 @@ struct GoalsEditorView: View {
                     modePicker
                     if let issue { Text(issue).foregroundStyle(.red) }
                     if focusedField == nil {
-                        saveButton(expanded: true)
+                        ExpPrimaryButton(title: "Сохранить", action: save)
+                            .disabled(!canSave)
                     }
                 }
                 .overlayPreferenceValue(GoalModeAnchor.self) { anchor in
@@ -599,7 +600,7 @@ struct GoalsEditorView: View {
                         .disabled(saving)
                 }
                 if focusedField != nil {
-                    ToolbarItem(placement: .confirmationAction) { saveButton(expanded: false) }
+                    ToolbarItem(placement: .confirmationAction) { compactSaveButton }
                 }
             }
             .submitLabel(.return)
@@ -608,14 +609,15 @@ struct GoalsEditorView: View {
         .interactiveDismissDisabled(saving)
     }
 
-    private func saveButton(expanded: Bool) -> some View {
-        let canSave = !saving && draft != nil
-        return Button(action: save) {
+    private var canSave: Bool { !saving && draft != nil }
+
+    private var compactSaveButton: some View {
+        Button(action: save) {
             Text("Сохранить")
                 .expFont(.headline, weight: .semibold)
                 .foregroundStyle(canSave ? Color.primary : Color.secondary)
                 .padding(.horizontal, 16)
-                .frame(maxWidth: expanded ? .infinity : nil, minHeight: expanded ? ExpCalcStyle.addButtonSize : 44)
+                .frame(minHeight: 44)
                 .background(ExpCalcStyle.surface, in: Capsule())
                 .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12)) }
                 .contentShape(Capsule())
