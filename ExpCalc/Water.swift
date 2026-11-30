@@ -18,14 +18,15 @@ struct WaterTracker: View {
     private let entriesKey: String
     @AppStorage private var storedEntries: Data
     @AppStorage private var goal: Int
-    @State private var showWater = false
+    @Binding private var showWater: Bool
     @State private var editor: WaterEditor?
     @State private var diaryEditor: WaterEditor?
     @Environment(RecordDeletionUndo.self) private var undo
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(day: Date, userID: String?) {
+    init(day: Date, userID: String?, showWater: Binding<Bool>) {
         self.day = day
+        _showWater = showWater
         let account = userID ?? "local"
         let key = "expcalc.water.\(account)"
         let entriesKey = "\(key).entries.\(DiaryDay.key(day))"
