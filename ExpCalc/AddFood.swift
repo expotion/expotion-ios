@@ -622,6 +622,7 @@ private struct FoodAmountForm: View {
                     FoodProductNutrients(product: product, serving: defaultServing)
                 }
                 .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -1048,6 +1049,7 @@ struct ProductEditorView: View {
             }
             .padding(18)
         }
+        .background(FoodSurface.canvas.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
         .interactiveDismissDisabled(saving)
     }
