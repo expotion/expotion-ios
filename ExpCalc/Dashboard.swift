@@ -69,17 +69,8 @@ struct DashboardView<Header: View>: View {
     }
 
     private var heading: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Прогресс веса").expFont(.largeTitle, weight: .semibold)
-                .accessibilityAddTraits(.isHeader)
-            if let last = sorted.last {
-                Text("\(sorted.count.formatted()) \(measurementWord(sorted.count)) · \(weightValue(last.kg)) — последний вес")
-                    .foregroundStyle(.secondary)
-            } else if loaded {
-                Text("Добавь первую запись о весе, чтобы увидеть динамику.")
-                    .foregroundStyle(.secondary)
-            }
-        }
+        Text("Прогресс веса").expFont(.largeTitle, weight: .semibold)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var stats: some View {
@@ -131,6 +122,7 @@ struct DashboardView<Header: View>: View {
     private var chartAction: some View {
         Button("Добавить", systemImage: "plus", action: addWeight)
             .buttonStyle(.glass)
+            .tint(.primary)
             .controlSize(.small)
             .accessibilityLabel("Добавить вес")
     }
@@ -412,15 +404,6 @@ private struct WeightGraph: View {
     }
 }
 
-private func measurementWord(_ count: Int) -> String {
-    if (11...14).contains(count % 100) { return "записей" }
-    switch count % 10 {
-    case 1: return "запись"
-    case 2...4: return "записи"
-    default: return "записей"
-    }
-}
-
 private func weightValue(_ weight: Double, signed: Bool = false) -> String {
     let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
     return weight.formatted(signed ? format.sign(strategy: .always()) : format) + " кг"
@@ -477,7 +460,7 @@ struct WeightEditorView: View {
                             get: { kilograms },
                             set: { draftByDate[DiaryDay.key(date)] = $0 }
                         ))
-                            .keyboardType(.decimalPad)
+                            .keyboardType(.numbersAndPunctuation)
                             .focused($focused)
                             .disabled(saving)
                             .accessibilityLabel("Вес в килограммах")
@@ -507,6 +490,7 @@ struct WeightEditorView: View {
                     if let issue { Text(issue).foregroundStyle(.red) }
                     Button(saving ? "Сохраняю…" : recordForDate == nil ? "Сохранить" : "Обновить запись", action: save)
                         .buttonStyle(.glassProminent)
+                        .tint(.primary)
                         .controlSize(.large)
                         .buttonSizing(.flexible)
                         .disabled(saving || (DiaryDay.number(kilograms) ?? 0) <= 0)
@@ -516,12 +500,8 @@ struct WeightEditorView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(weightCanvas.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Готово") { focused = false }
-                }
-            }
+            .submitLabel(.return)
+            .onSubmit(save)
         }
         .sheet(isPresented: $showsCalendar) {
             DiaryCalendarSheet(day: $date) { showsCalendar = false }
@@ -586,7 +566,7 @@ struct GoalsEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     EditorHeading(title: "Цели", subtitle: "Новые нормы КБЖУ действуют со следующего дня.")
-                    field("Калории", unit: "ккал", value: $calories, focus: .calories, keyboard: .numberPad, identifier: "goals.calories")
+                    field("Калории", unit: "ккал", value: $calories, focus: .calories, identifier: "goals.calories")
                     field("Белки", value: $protein, focus: .protein)
                     field("Жиры", value: $fat, focus: .fat)
                     field("Углеводы", value: $carbs, focus: .carbs)
@@ -605,28 +585,30 @@ struct GoalsEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть", systemImage: "xmark") { dismiss() }.disabled(saving)
+                    Button("Закрыть", systemImage: "xmark") { dismiss() }
+                        .tint(.primary)
+                        .disabled(saving)
                 }
                 if focusedField != nil {
                     ToolbarItem(placement: .confirmationAction) { saveButton }
                 }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Готово") { focusedField = nil }
-                }
             }
+            .submitLabel(.return)
+            .onSubmit(save)
         }
         .interactiveDismissDisabled(saving)
     }
 
     private var saveButton: some View {
-        Button("Сохранить", action: save).disabled(saving || draft == nil)
+        Button("Сохранить", action: save)
+            .tint(.primary)
+            .disabled(saving || draft == nil)
     }
 
-    private func field(_ name: String, unit: String = "г", value: Binding<String>, focus: GoalField, keyboard: UIKeyboardType = .decimalPad, identifier: String? = nil) -> some View {
+    private func field(_ name: String, unit: String = "г", value: Binding<String>, focus: GoalField, identifier: String? = nil) -> some View {
         EditorNumberField(label: name, unit: unit) {
             TextField("0", text: value)
-                .keyboardType(keyboard)
+                .keyboardType(.numbersAndPunctuation)
                 .focused($focusedField, equals: focus)
                 .accessibilityLabel("\(name), \(unit)")
                 .accessibilityIdentifier(identifier ?? name)

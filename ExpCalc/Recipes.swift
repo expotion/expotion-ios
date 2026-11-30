@@ -67,10 +67,12 @@ struct RecipeEditorView: View {
                         .fontWeight(.semibold)
                 }
                 .buttonStyle(.glassProminent)
-                .tint(ExpCalcStyle.green)
+                .tint(.primary)
                 .disabled(!canSave)
             }
             .disabled(saving)
+            .submitLabel(.return)
+            .onSubmit { Task { await save() } }
         }
         .sheet(isPresented: $choosingProduct) {
             MealProductPicker(api: api) { product in
@@ -102,7 +104,7 @@ struct RecipeEditorView: View {
                     }
                     HStack {
                         TextField("Вес", text: $ingredient.grams)
-                            .keyboardType(.decimalPad)
+                            .keyboardType(.numbersAndPunctuation)
                             .accessibilityLabel("Вес продукта \(ingredient.product.name)")
                         Text("г").foregroundStyle(.secondary)
                     }
@@ -120,7 +122,7 @@ struct RecipeEditorView: View {
                     .frame(maxWidth: .infinity, minHeight: 35)
             }
             .buttonStyle(.glass)
-            .tint(ExpCalcStyle.green)
+            .tint(.primary)
             .disabled(ingredients.count >= 50)
         }
     }
@@ -134,12 +136,12 @@ struct RecipeEditorView: View {
                     Button("Взять сумму ингредиентов") { finishedWeight = "" }
                         .expFont(.caption)
                         .buttonStyle(.borderless)
-                        .tint(ExpCalcStyle.green)
+                        .tint(.primary)
                 }
             }
             HStack {
                 TextField(rawWeight > 0 ? rawWeight.formatted(.number.precision(.fractionLength(0...1))) : "0", text: $finishedWeight)
-                    .keyboardType(.decimalPad)
+                    .keyboardType(.numbersAndPunctuation)
                     .accessibilityLabel("Вес готового блюда")
                 Text("г").foregroundStyle(.secondary)
             }

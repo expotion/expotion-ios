@@ -20,8 +20,6 @@ struct WaterTracker: View {
     @State private var showWater = false
     @State private var editor: WaterEditor?
     @State private var diaryEditor: WaterEditor?
-    @State private var lastQuickEntry: WaterEntry?
-    @State private var quickSaveFailed = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     init(day: Date, userID: String?) {
@@ -128,7 +126,7 @@ struct WaterTracker: View {
                 } label: {
                     Image(systemName: "slider.horizontal.3")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(ExpCalcStyle.green)
+                        .foregroundStyle(.primary)
                         .frame(width: 44, height: 44)
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
@@ -142,44 +140,28 @@ struct WaterTracker: View {
     }
 
     private func vesselControls(onCustom: @escaping () -> Void) -> some View {
-        VStack(spacing: 8) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: textSize.isAccessibilitySize ? 2 : 5), spacing: 8) {
-                ForEach(WaterPreset.allCases) { preset in
-                    Button {
-                        lastQuickEntry = addEntry(milliliters: preset.rawValue, at: .now)
-                        quickSaveFailed = lastQuickEntry == nil
-                    } label: {
-                        vesselLabel(title: "\(preset.rawValue) мл") {
-                            WaterVessel(preset: preset)
-                                .stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
-                                .frame(width: preset.iconSize, height: preset.iconSize)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Добавить \(preset.rawValue) мл")
-                    .accessibilityIdentifier("water.quick.\(preset.rawValue)")
-                }
-                Button(action: onCustom) {
-                    vesselLabel(title: "Другой") {
-                        Image(systemName: "drop").font(.system(size: 22))
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: textSize.isAccessibilitySize ? 2 : 5), spacing: 8) {
+            ForEach(WaterPreset.allCases) { preset in
+                Button {
+                    addEntry(milliliters: preset.rawValue, at: .now)
+                } label: {
+                    vesselLabel(title: "\(preset.rawValue) мл") {
+                        WaterVessel(preset: preset)
+                            .stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                            .frame(width: preset.iconSize, height: preset.iconSize)
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Другой объём воды")
+                .accessibilityLabel("Добавить \(preset.rawValue) мл")
+                .accessibilityIdentifier("water.quick.\(preset.rawValue)")
             }
-
-            if quickSaveFailed {
-                Text("Не удалось сохранить изменение.").expFont(.footnote).foregroundStyle(.red)
-            } else if let entry = lastQuickEntry {
-                HStack {
-                    Text("Добавлено \(entry.milliliters) мл").expFont(.footnote)
-                    Spacer()
-                    Button("Отменить") { remove(entry) }
-                        .buttonStyle(.borderless)
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("water.undo")
+            Button(action: onCustom) {
+                vesselLabel(title: "Другой") {
+                    Image(systemName: "drop").font(.system(size: 22))
                 }
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Другой объём воды")
         }
     }
 
@@ -204,24 +186,25 @@ struct WaterTracker: View {
                 goal = milliliters
                 return true
             }
-            return addEntry(milliliters: milliliters, at: time) != nil
+            return addEntry(milliliters: milliliters, at: time)
         }
         .presentationBackground(ExpCalcStyle.canvas)
         .presentationDetents([.medium, .large])
     }
 
     private func remove(_ entry: WaterEntry) {
-        quickSaveFailed = !saveEntries(entries.filter { $0.id != entry.id })
-        if !quickSaveFailed, lastQuickEntry?.id == entry.id { lastQuickEntry = nil }
+        saveEntries(entries.filter { $0.id != entry.id })
     }
 
-    private func addEntry(milliliters: Int, at time: Date) -> WaterEntry? {
+    @discardableResult
+    private func addEntry(milliliters: Int, at time: Date) -> Bool {
         let components = Calendar.current.dateComponents([.hour, .minute], from: time)
-        guard let hour = components.hour, let minute = components.minute else { return nil }
+        guard let hour = components.hour, let minute = components.minute else { return false }
         let entry = WaterEntry(milliliters: milliliters, hour: hour, minute: minute)
-        return saveEntries(entries + [entry]) ? entry : nil
+        return saveEntries(entries + [entry])
     }
 
+    @discardableResult
     private func saveEntries(_ updated: [WaterEntry]) -> Bool {
         guard let data = try? JSONEncoder().encode(updated) else { return false }
         storedEntries = data
@@ -238,6 +221,8 @@ struct WaterTracker: View {
                 .monospacedDigit()
             ProgressView(value: Double(min(total, goal)), total: Double(goal))
                 .tint(.blue)
+                .scaleEffect(x: 1, y: 2)
+                .padding(.vertical, 2)
                 .accessibilityHidden(true)
             Text("из \(goal.formatted()) мл")
                 .expFont(.caption)
@@ -350,7 +335,7 @@ private struct WaterInput: View {
                     Text("Объём, мл").expFont(.subheadline).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                     TextField("Объём, мл", text: $amount, prompt: Text("0"))
-                        .keyboardType(.numberPad)
+                        .keyboardType(.numbersAndPunctuation)
                         .expInputSurface()
                         .accessibilityIdentifier("water.amount")
                 }
@@ -362,19 +347,24 @@ private struct WaterInput: View {
                 if failed {
                     Text("Не удалось сохранить запись.").expFont(.footnote).foregroundStyle(.red)
                 }
-                Button {
-                    guard let milliliters else { return }
-                    if onSave(milliliters, time) { dismiss() }
-                    else { failed = true }
-                } label: {
+                Button(action: save) {
                     Text("Сохранить").frame(maxWidth: .infinity, minHeight: 36)
                 }
                 .buttonStyle(.glassProminent)
+                .tint(.primary)
                 .disabled(milliliters == nil)
                 .accessibilityIdentifier("water.save")
             }
             .padding(18)
         }
+        .submitLabel(.return)
+        .onSubmit(save)
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func save() {
+        guard let milliliters else { return }
+        if onSave(milliliters, time) { dismiss() }
+        else { failed = true }
     }
 }

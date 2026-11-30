@@ -288,10 +288,12 @@ struct AddFoodView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Назад", systemImage: "chevron.left", action: onClose)
                         .labelStyle(.iconOnly)
+                        .tint(.primary)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Закрыть", systemImage: "xmark", action: onClose)
                         .labelStyle(.iconOnly)
+                        .tint(.primary)
                 }
             }
     }
@@ -310,7 +312,7 @@ struct AddFoodView: View {
         return LazyVStack(alignment: .leading, spacing: ExpCalcStyle.productCardSpacing) {
             if let searchError, !term.isEmpty, catalogQuery == term {
                 Text(searchError).foregroundStyle(.secondary)
-                Button("Повторить поиск") { retry += 1 }.buttonStyle(.glass)
+                Button("Повторить поиск") { retry += 1 }.buttonStyle(.glass).tint(.primary)
             } else if let recentError, term.isEmpty {
                 Text(recentError).foregroundStyle(.secondary)
             }
@@ -634,7 +636,7 @@ private struct FoodAmountForm: View {
                     }
                     HStack(spacing: 8) {
                         TextField(selectedServing == nil ? "Граммы" : "Количество", text: $grams, prompt: Text("0"))
-                            .keyboardType(.decimalPad)
+                            .keyboardType(.numbersAndPunctuation)
                             .focused($amountFocused)
                             .multilineTextAlignment(.center)
                             .expFont(.title2, weight: .semibold).monospacedDigit()
@@ -656,6 +658,7 @@ private struct FoodAmountForm: View {
                         .frame(maxWidth: .infinity, minHeight: 38)
                 }
                 .buttonStyle(.glassProminent)
+                .tint(.primary)
                 .disabled(amount == nil || saving)
                 .accessibilityIdentifier("saveFoodAmount")
                 if let onDelete {
@@ -663,6 +666,7 @@ private struct FoodAmountForm: View {
                         Text("Удалить").frame(maxWidth: .infinity, minHeight: 36)
                     }
                     .buttonStyle(.glass)
+                    .tint(.primary)
                     .disabled(saving)
                     .confirmationDialog("Удалить запись?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                         Button("Удалить", role: .destructive) { submit(onDelete) }
@@ -691,12 +695,8 @@ private struct FoodAmountForm: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(title)
         .toolbar(.hidden, for: .navigationBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Готово") { amountFocused = false }
-            }
-        }
+        .submitLabel(.return)
+        .onSubmit(save)
         .interactiveDismissDisabled(saving)
         .onChange(of: product.id) {
             if let actual = amount { grams = formatServingNumber(actual) }
@@ -754,7 +754,7 @@ private struct FoodAmountForm: View {
                     .font(.caption2.weight(.semibold))
             }
             .expFont(.subheadline, weight: .medium)
-            .foregroundStyle(ExpCalcStyle.green)
+            .foregroundStyle(.primary)
             .padding(.horizontal, 4)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -797,7 +797,7 @@ private struct FoodAmountForm: View {
                 .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(.glass)
-        .tint(isSelected ? ExpCalcStyle.green : .secondary)
+        .tint(isSelected ? ExpCalcStyle.green : .primary)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -820,7 +820,7 @@ private struct FoodAmountForm: View {
                                 .frame(width: geometry.size.width * progress)
                         }
                     }
-                    .frame(height: 8)
+                    .frame(height: 16)
                     Text(progress, format: .percent.precision(.fractionLength(0)))
                         .fontWeight(.semibold)
                         .foregroundStyle(.secondary)
@@ -996,10 +996,11 @@ struct ProductEditorView: View {
                 }
                 labeledField("Бренд / производитель") {
                     TextField("Бренд", text: $brand, prompt: Text("Необязательно"))
+                        .accessibilityLabel("Бренд")
                 }
                 labeledField("Штрихкод") {
                     TextField("Штрихкод", text: $barcode, prompt: Text("Необязательно"))
-                        .keyboardType(.numberPad).monospacedDigit()
+                        .keyboardType(.numbersAndPunctuation).monospacedDigit()
                 }
                 Button {
                     estimate()
@@ -1011,6 +1012,7 @@ struct ProductEditorView: View {
                     .frame(maxWidth: .infinity, minHeight: 29)
                 }
                 .buttonStyle(.glass)
+                .tint(.primary)
                 .disabled(cleanName.count < 2 || saving || estimating)
 
                 if let estimateNote { Text(estimateNote).expFont(.footnote).foregroundStyle(.secondary) }
@@ -1028,7 +1030,8 @@ struct ProductEditorView: View {
                                     get: { nutrition[field] ?? "" },
                                     set: { updateNutrition(field, text: $0) }
                                 ), prompt: Text("0"))
-                                .keyboardType(.decimalPad).monospacedDigit()
+                                .keyboardType(.numbersAndPunctuation).monospacedDigit()
+                                .accessibilityLabel(field.title)
                                 .disabled(estimating || saving)
                             }
                         }
@@ -1044,12 +1047,15 @@ struct ProductEditorView: View {
                         .frame(maxWidth: .infinity, minHeight: 38)
                 }
                 .buttonStyle(.glassProminent)
+                .tint(.primary)
                 .disabled(draft == nil || saving || estimating)
                 .accessibilityIdentifier("saveNewProduct")
             }
             .padding(18)
         }
         .background(FoodSurface.canvas.ignoresSafeArea())
+        .submitLabel(.return)
+        .onSubmit(save)
         .scrollDismissesKeyboard(.interactively)
         .interactiveDismissDisabled(saving)
     }
@@ -1117,7 +1123,7 @@ struct ProductEditorView: View {
     }
 
     private func save() {
-        guard let draft, !saving else { return }
+        guard let draft, !saving, !estimating else { return }
         saving = true
         failure = nil
         Task {
