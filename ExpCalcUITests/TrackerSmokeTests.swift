@@ -531,9 +531,13 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertLessThan(malformed.frame.width, app.frame.width)
         let title = "фрикассе из кролика в винном соусе с подливой из гуся"
         let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
-        for _ in 0..<5 where !meal.isHittable { app.swipeUp() }
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<6 where !meal.isHittable || meal.frame.minY > app.frame.midY {
+            scroll.swipeUp()
+        }
         XCTAssertTrue(meal.isHittable)
-        meal.tap()
+        XCTAssertLessThan(meal.frame.minY, app.frame.midY)
+        meal.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.2)).tap()
 
         let name = app.staticTexts[title]
         XCTAssertTrue(name.waitForExistence(timeout: 8))

@@ -583,9 +583,15 @@ private struct JournalView<Header: View>: View {
     }
 
     private func entryCard(_ entry: Entry) -> some View {
-        HStack(spacing: 12) {
+        let entryLayout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        let calorieLayout = textSize.isAccessibilitySize
+            ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 5))
+            : AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
+        return HStack(spacing: 12) {
             Button { edit(entry) } label: {
-                HStack(spacing: 12) {
+                entryLayout {
                     VStack(alignment: .leading, spacing: 5) {
                         let brand = Text(ProductLimits.brand(entry.product.brand).map { " · \($0)" } ?? "")
                             .fontWeight(.regular).foregroundStyle(.secondary)
@@ -593,8 +599,8 @@ private struct JournalView<Header: View>: View {
                         Text("\(diaryNumber(entry.grams, digits: 0...3)) г  ·  Б \(portion(\.proteinPer100g, entry))  Ж \(portion(\.fatPer100g, entry))  У \(portion(\.carbsPer100g, entry))")
                             .expFont(.caption).foregroundStyle(.secondary)
                     }
-                    Spacer(minLength: 0)
-                    VStack(alignment: .trailing, spacing: 0) {
+                    if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    calorieLayout {
                         Text(portion(\.caloriesPer100g, entry, digits: 0))
                             .expFont(.title3, weight: .semibold)
                             .lineLimit(1)
@@ -602,6 +608,7 @@ private struct JournalView<Header: View>: View {
                         Text("ккал").expFont(.caption2).foregroundStyle(.secondary)
                     }.monospacedDigit()
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
