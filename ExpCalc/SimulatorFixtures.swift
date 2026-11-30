@@ -41,6 +41,13 @@ private final class FixtureStore: @unchecked Sendable {
         id: "buckwheat-dry", name: "Гречка сухая", caloriesPer100g: 343,
         serving: ProductServing(key: "portion", quantity: 1, grams: 80)
     )
+    private let barcodeProduct = Product(
+        id: "barcode-known", name: "Йогурт по штрихкоду", brand: "QA", barcode: "0012345678901",
+        caloriesPer100g: 100, proteinPer100g: 5, fatPer100g: 4, carbsPer100g: 11
+    )
+    private let shortBarcodeProduct = Product(
+        id: "barcode-short", name: "Короткий штрихкод", barcode: "00123456", caloriesPer100g: 80
+    )
     private var products: [String: Product] = [:]
     private var added: [Entry] = []
     private var edits: [String: Entry] = [:]
@@ -105,6 +112,12 @@ private final class FixtureStore: @unchecked Sendable {
                 return (201, try encoder.encode(["product": created]))
             case ("GET", "/api/products"):
                 return (200, try encoder.encode(["products": [product, catalog]]))
+            case ("POST", "/api/products/barcode"):
+                let code = try JSONDecoder().decode(BarcodeInput.self, from: requestBytes(request)).barcode
+                guard let match = barcodeMatches(code).first else {
+                    return (404, try encoder.encode(["error": "Штрихкод не найден."]))
+                }
+                return (200, try encoder.encode(["product": match]))
             case ("GET", "/api/goals"):
                 let date = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
                 let daily = date.map { date in
@@ -124,6 +137,14 @@ private final class FixtureStore: @unchecked Sendable {
                 return (404, try encoder.encode(["error": "Для этого сценария нет тестовых данных."]))
             }
         }
+    }
+
+    private func barcodeMatches(_ code: String) -> [Product] {
+        [barcodeProduct, shortBarcodeProduct].filter { $0.barcode == code }
+    }
+
+    private struct BarcodeInput: Decodable {
+        let barcode: String
     }
 
     private struct EntryInput: Decodable {

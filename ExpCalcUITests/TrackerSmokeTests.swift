@@ -78,7 +78,91 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(barcode.waitForExistence(timeout: 8))
         // Read the icon's position to avoid the system menu's scroll indicator.
         barcode.images["barcode.viewfinder"].tap()
-        XCTAssertTrue(app.textFields["barcode-input"].waitForExistence(timeout: 8))
+        let manual = app.buttons["barcode.camera.manual"]
+        let back = app.buttons["barcode.camera.back"]
+        XCTAssertTrue(manual.waitForExistence(timeout: 8))
+        XCTAssertTrue(back.exists)
+        XCTAssertGreaterThan(manual.frame.midX, back.frame.midX)
+        XCTAssertGreaterThan(manual.frame.minY, app.frame.height * 0.25)
+        manual.tap()
+        assertSearchAboveKeyboard(app.textFields["barcode-input"], in: app)
+    }
+
+    @MainActor
+    func testBarcodeSearchWaitsForTapAndPreservesLeadingZeros() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+
+        app.buttons["tracker.search"].tap()
+        let search = app.textFields["foodSearch"]
+        assertSearchAboveKeyboard(search, in: app)
+        search.typeText("00123456")
+        XCTAssertTrue(app.buttons["food.result.barcode-short"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.textFields["foodAmount"].exists)
+        search.typeText("78901")
+        let result = app.buttons["food.result.barcode-known"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["food.result.barcode-short"].exists)
+        XCTAssertEqual(search.value as? String, "0012345678901")
+        XCTAssertFalse(app.textFields["foodAmount"].exists)
+        result.tap()
+        XCTAssertTrue(app.textFields["foodAmount"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testBarcodeFromProductDraftReturnsWithoutLosingFields() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+
+        app.buttons["tracker.menu"].tap()
+        app.buttons["Создать продукт"].tap()
+        let name = app.textFields["newProduct.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 8))
+        name.tap()
+        name.typeText("Draft barcode")
+        let brand = app.textFields["Бренд"]
+        brand.tap()
+        brand.typeText("Draft brand")
+        let scan = app.buttons["newProduct.scanBarcode"]
+        if !scan.isHittable { app.swipeUp() }
+        scan.tap()
+        let cameraBack = app.buttons["barcode.camera.back"]
+        XCTAssertTrue(cameraBack.waitForExistence(timeout: 8))
+        cameraBack.tap()
+        XCTAssertTrue(scan.waitForExistence(timeout: 8))
+        XCTAssertEqual(name.value as? String, "Draft barcode")
+
+        scan.tap()
+        app.buttons["barcode.camera.manual"].tap()
+        let manual = app.textFields["barcode-input"]
+        assertSearchAboveKeyboard(manual, in: app)
+        manual.typeText("0012345678901")
+        let result = app.buttons["barcode.lookup.result"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.textFields["foodAmount"].exists)
+        result.tap()
+        XCTAssertTrue(app.staticTexts["Йогурт по штрихкоду"].waitForExistence(timeout: 8))
+        app.buttons["newProduct.portionBack"].tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 8))
+        XCTAssertEqual(name.value as? String, "Draft barcode")
+        XCTAssertEqual(brand.value as? String, "Draft brand")
+
+        scan.tap()
+        app.buttons["barcode.camera.manual"].tap()
+        assertSearchAboveKeyboard(manual, in: app)
+        manual.typeText("00009999")
+        let useCode = app.buttons["barcode.lookup.useCode"]
+        XCTAssertTrue(useCode.waitForExistence(timeout: 8))
+        useCode.tap()
+        let barcodeField = app.textFields["newProduct.barcode"]
+        XCTAssertTrue(barcodeField.waitForExistence(timeout: 8))
+        XCTAssertEqual(barcodeField.value as? String, "00009999")
+        XCTAssertEqual(name.value as? String, "Draft barcode")
+        XCTAssertEqual(brand.value as? String, "Draft brand")
     }
 
     @MainActor
@@ -368,8 +452,9 @@ final class TrackerSmokeTests: XCTestCase {
         app.buttons["Закрыть"].tap()
 
         app.buttons["tracker.openScanner"].tap()
-        XCTAssertTrue(app.textFields["barcode-input"].waitForExistence(timeout: 8))
-        app.navigationBars["Штрихкод"].buttons["Закрыть"].tap()
+        let closeCamera = app.buttons["barcode.camera.back"]
+        XCTAssertTrue(closeCamera.waitForExistence(timeout: 8))
+        closeCamera.tap()
 
         let search = app.textFields["foodSearch"]
         XCTAssertTrue(openSearch.waitForExistence(timeout: 8))
@@ -380,13 +465,9 @@ final class TrackerSmokeTests: XCTestCase {
         searchScreenshot.lifetime = .keepAlways
         add(searchScreenshot)
         app.buttons["food.openScanner"].tap()
-        XCTAssertTrue(app.textFields["barcode-input"].waitForExistence(timeout: 8))
-        let scannerBar = app.navigationBars["Штрихкод"]
-        let scannerClose = scannerBar.buttons["Закрыть"]
-        let scannerBack = scannerBar.buttons["Назад"]
-        XCTAssertTrue(scannerClose.exists)
-        XCTAssertGreaterThan(scannerClose.frame.midX, scannerBack.frame.midX)
-        scannerClose.tap()
+        XCTAssertTrue(closeCamera.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(app.buttons["barcode.camera.manual"].frame.midX, closeCamera.frame.midX)
+        closeCamera.tap()
         search.tap()
         search.typeText("grech")
 

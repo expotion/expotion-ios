@@ -4,69 +4,72 @@ import UIKit
 
 struct BarcodeCaptureView: View {
     let onCode: (String) -> Void
+    let onBack: () -> Void
+    let onManual: () -> Void
+    var resolving = false
+
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @State private var manualCode = ""
     @State private var cameraAllowed = false
     @State private var cameraProblem: String?
     @State private var needsSettings = false
     @State private var scannedCode: String?
     @State private var camera = ScannerControls()
 
-    private var validatedCode: String? {
-        Self.normalize(manualCode)
-    }
-
     var body: some View {
-        Form {
-            Section("Камера") {
-                if cameraAllowed, cameraProblem == nil, scannedCode == nil, scenePhase != .background {
-                    CameraPreview(
-                        controls: camera,
-                        onRead: receiveCode,
-                        onError: { cameraProblem = $0 }
-                    )
-                        .frame(height: 230)
-                        .clipShape(.rect(cornerRadius: 16))
-                        .accessibilityHidden(true)
-                    cameraControls
-                    Text("Наведите камеру на штрихкод. Коснитесь изображения для фокусировки.")
-                        .expFont(.footnote)
-                        .foregroundStyle(.secondary)
-                } else if let scannedCode {
-                    LabeledContent("Распознанный код", value: scannedCode)
-                    Button("Сканировать ещё раз", systemImage: "barcode.viewfinder") {
-                        self.scannedCode = nil
-                    }
-                } else if let cameraProblem {
-                    Label(cameraProblem, systemImage: "camera")
-                    if needsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
-                        Button("Открыть настройки") { openURL(url) }
-                    } else if cameraAllowed {
-                        Button("Подключить камеру снова") { self.cameraProblem = nil }
-                    }
-                } else {
-                    ProgressView("Подключаем камеру")
-                }
+        ZStack {
+            Color.black
+            if cameraAllowed, cameraProblem == nil, scenePhase != .background {
+                CameraPreview(
+                    controls: camera,
+                    onRead: receiveCode,
+                    onError: { cameraProblem = $0 }
+                )
+                .accessibilityHidden(true)
             }
-            Section("Ручной ввод") {
-                TextField("Штрихкод", text: $manualCode)
-                    .keyboardType(.numbersAndPunctuation)
-                    .submitLabel(.return)
-                    .onSubmit(submitManualCode)
-                    .textContentType(nil)
-                    .expInputSurface()
-                    .padding(.bottom, 6)
-                    .listRowInsets(.init())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .accessibilityIdentifier("barcode-input")
-                Button("Найти продукт", systemImage: "magnifyingglass", action: submitManualCode)
-                .disabled(validatedCode == nil)
+            cameraMessage
+        }
+        .overlay(alignment: .top) {
+            HStack(spacing: 12) {
+                ExpIconButton(title: "Назад", icon: "chevron.left", action: onBack)
+                    .accessibilityIdentifier("barcode.camera.back")
+                Spacer(minLength: 0)
+                Button(action: onManual) {
+                    Label("Ручной ввод", systemImage: "pencil")
+                        .expFont(.subheadline, weight: .semibold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .accessibilityIdentifier("barcode.camera.manual")
+            }
+            .padding(12)
+        }
+        .overlay(alignment: .bottom) {
+            if cameraAllowed, cameraProblem == nil {
+                HStack {
+                    zoomMenu
+                    Spacer()
+                    ExpIconButton(
+                        title: camera.status.torchOn ? "Выключить фонарик" : "Включить фонарик",
+                        icon: camera.status.torchOn ? "bolt.fill" : "bolt.slash"
+                    ) {
+                        camera.worker?.toggleTorch()
+                    }
+                    .disabled(!camera.status.hasTorch)
+                    .opacity(camera.status.hasTorch ? 1 : 0.4)
+                    .accessibilityIdentifier("barcode.camera.torch")
+                }
+                .padding(12)
             }
         }
-        .navigationTitle("Штрихкод")
-        .navigationBarTitleDisplayMode(.inline)
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .clipShape(.rect(cornerRadius: 28))
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, needsSettings, AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
                 needsSettings = false
@@ -93,42 +96,70 @@ struct BarcodeCaptureView: View {
         }
     }
 
-    private func submitManualCode() {
-        if let validatedCode { onCode(validatedCode) }
-    }
-
-    private var cameraControls: some View {
-        let zoom = Double(camera.status.zoom).formatted(.number.precision(.fractionLength(0...1)))
-        return HStack {
-            Button { camera.worker?.zoom(by: 0.8) } label: {
-                Label("Уменьшить масштаб", systemImage: "minus.magnifyingglass")
-                    .labelStyle(.iconOnly)
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-            .disabled(!camera.status.canZoomOut)
-            Text(zoom + "×")
-                .monospacedDigit()
-                .accessibilityLabel("Масштаб")
-                .accessibilityValue(zoom)
-            Button { camera.worker?.zoom(by: 1.25) } label: {
-                Label("Увеличить масштаб", systemImage: "plus.magnifyingglass")
-                    .labelStyle(.iconOnly)
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-            .disabled(!camera.status.canZoomIn)
-            Spacer()
-            if camera.status.hasTorch {
-                Button { camera.worker?.toggleTorch() } label: {
-                    Label(
-                        camera.status.torchOn ? "Выключить фонарик" : "Включить фонарик",
-                        systemImage: camera.status.torchOn ? "flashlight.on.fill" : "flashlight.off.fill"
-                    )
-                    .labelStyle(.iconOnly)
-                    .frame(minWidth: 44, minHeight: 44)
+    @ViewBuilder private var cameraMessage: some View {
+        if let cameraProblem {
+            VStack(spacing: 10) {
+                Label(cameraProblem, systemImage: "camera")
+                    .multilineTextAlignment(.center)
+                if needsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Открыть настройки") { openURL(url) }
+                        .buttonStyle(.glass)
+                } else if cameraAllowed {
+                    Button("Подключить камеру снова") { self.cameraProblem = nil }
+                        .buttonStyle(.glass)
                 }
             }
+            .expFont(.subheadline)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 60)
+        } else if resolving {
+            ProgressView("Ищем продукт")
+                .padding(12)
+                .glassEffect(.regular, in: .capsule)
+        } else if scannedCode != nil {
+            Button("Сканировать ещё раз", systemImage: "barcode.viewfinder") {
+                scannedCode = nil
+                camera.worker?.resetCodeDelivery()
+            }
+            .buttonStyle(.glass)
+            .accessibilityIdentifier("barcode.camera.retry")
+        } else if !cameraAllowed {
+            ProgressView("Подключаем камеру")
         }
-        .buttonStyle(.borderless)
+    }
+
+    private var zoomMenu: some View {
+        Menu {
+            ForEach(camera.status.zoomOptions, id: \.self) { level in
+                Button {
+                    camera.worker?.zoom(to: level)
+                } label: {
+                    if abs(level - camera.status.zoom) < 0.06 {
+                        Label(zoomLabel(level), systemImage: "checkmark")
+                    } else {
+                        Text(zoomLabel(level))
+                    }
+                }
+            }
+        } label: {
+            Text(zoomLabel(camera.status.zoom))
+                .expFont(.subheadline, weight: .semibold)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .disabled(camera.status.zoomOptions.count < 2)
+        .accessibilityLabel("Масштаб")
+        .accessibilityValue(zoomLabel(camera.status.zoom))
+        .accessibilityIdentifier("barcode.camera.zoom")
+    }
+
+    private func zoomLabel(_ zoom: CGFloat) -> String {
+        Double(zoom).formatted(.number.precision(.fractionLength(0...1))) + "×"
     }
 
     private func showPermissionMessage() {
@@ -136,14 +167,13 @@ struct BarcodeCaptureView: View {
         needsSettings = true
     }
 
-    private func receiveCode(_ raw: String) {
-        guard scannedCode == nil, let code = Self.normalize(raw) else { return }
+    private func receiveCode(_ code: String) {
+        guard scannedCode == nil, !resolving else { return }
         scannedCode = code
-        manualCode = code
         onCode(code)
     }
 
-    nonisolated fileprivate static func normalize(_ raw: String) -> String? {
+    nonisolated static func normalize(_ raw: String) -> String? {
         let code = raw.filter { !$0.isWhitespace }
         guard (8...14).contains(code.utf8.count),
               code.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
@@ -153,8 +183,7 @@ struct BarcodeCaptureView: View {
 
 private struct ScannerCameraStatus: Sendable {
     var zoom: CGFloat = 1
-    var canZoomOut = false
-    var canZoomIn = false
+    var zoomOptions: [CGFloat] = []
     var hasTorch = false
     var torchOn = false
 }
@@ -344,6 +373,22 @@ private final class BarcodeCamera: NSObject, AVCaptureMetadataOutputObjectsDeleg
         }
     }
 
+    func zoom(to displayFactor: CGFloat) {
+        guard displayFactor.isFinite, displayFactor > 0 else { return }
+        queue.async { [self] in
+            withDevice { device in
+                let bounds = zoomBounds(for: device)
+                let factor = displayFactor / device.displayVideoZoomFactorMultiplier
+                device.videoZoomFactor = min(bounds.upperBound, max(bounds.lowerBound, factor))
+            }
+            publishStatus()
+        }
+    }
+
+    func resetCodeDelivery() {
+        queue.async { [self] in deliveredCode = false }
+    }
+
     func toggleTorch() {
         queue.async { [self] in
             withDevice { device in
@@ -413,11 +458,13 @@ private final class BarcodeCamera: NSObject, AVCaptureMetadataOutputObjectsDeleg
     private func publishStatus() {
         guard let device else { return }
         let bounds = zoomBounds(for: device)
-        let factor = device.videoZoomFactor
+        let multiplier = device.displayVideoZoomFactorMultiplier
+        let minimum = bounds.lowerBound * multiplier
+        let maximum = bounds.upperBound * multiplier
+        let options: [CGFloat] = [0.5, 1, 2, 3, 4]
         let status = ScannerCameraStatus(
-            zoom: factor * device.displayVideoZoomFactorMultiplier,
-            canZoomOut: factor - bounds.lowerBound > 0.01,
-            canZoomIn: bounds.upperBound - factor > 0.01,
+            zoom: device.videoZoomFactor * multiplier,
+            zoomOptions: options.filter { $0 >= minimum - 0.02 && $0 <= maximum + 0.02 },
             hasTorch: device.hasTorch && device.isTorchAvailable,
             torchOn: device.torchMode == .on
         )
