@@ -79,7 +79,13 @@ struct WaterTracker: View {
                 Section {
                     ForEach(entries.reversed().sorted { $0.minutesSinceMidnight > $1.minutesSinceMidnight }) { entry in
                         HStack {
-                            Label("\(entry.milliliters.formatted()) мл", systemImage: "drop")
+                            Label {
+                                Text("\(entry.milliliters.formatted()) мл")
+                            } icon: {
+                                Image(systemName: "drop")
+                                    .foregroundStyle(.blue)
+                                    .accessibilityHidden(true)
+                            }
                             Spacer(minLength: 12)
                             Text(entry.timeLabel).foregroundStyle(.secondary)
                         }
@@ -90,6 +96,7 @@ struct WaterTracker: View {
                         .accessibilityIdentifier("water.entry.\(entry.milliliters)")
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button("Удалить", systemImage: "trash", role: .destructive) { remove(entry) }
+                                .tint(.red)
                         }
                     }
                 }

@@ -77,7 +77,6 @@ final class RecordDeletionUndo {
 private struct RecordDeletionUndoOverlay: ViewModifier {
     @Environment(RecordDeletionUndo.self) private var undo
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
     let bottomPadding: CGFloat
     let isEnabled: Bool
 
@@ -92,9 +91,9 @@ private struct RecordDeletionUndoOverlay: ViewModifier {
                             let remaining = max(0, banner.deadline.timeIntervalSince(context.date))
                             let fraction = banner.interval > 0 ? min(1, remaining / banner.interval) : 0
                             ZStack {
-                                Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 2)
+                                Circle().strokeBorder(.white.opacity(0.22), lineWidth: 2)
                                 Circle().trim(from: 0, to: fraction)
-                                    .stroke(.primary.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                                    .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                                     .rotationEffect(.degrees(-90))
                                 Text(Int(ceil(remaining)).formatted())
                                     .expFont(.caption2, weight: .semibold)
@@ -108,9 +107,9 @@ private struct RecordDeletionUndoOverlay: ViewModifier {
                         Spacer(minLength: 0)
                         Button("Отменить", action: undo.undo)
                             .expFont(.subheadline, weight: .semibold)
-                            .foregroundStyle(ExpCalcStyle.green)
-                            .padding(.horizontal, 4)
+                            .padding(.horizontal, 10)
                             .frame(minHeight: 44)
+                            .background(.white.opacity(0.16), in: .capsule)
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("recordDeletion.undo")
                     }
@@ -120,26 +119,28 @@ private struct RecordDeletionUndoOverlay: ViewModifier {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Не удалось удалить запись").expFont(.subheadline, weight: .semibold)
-                            Text(failure).expFont(.caption).foregroundStyle(.secondary)
+                            Text(failure).expFont(.caption).foregroundStyle(.white.opacity(0.78))
                         }
                         Spacer(minLength: 0)
-                        ExpIconButton(title: "Закрыть", icon: "xmark", action: undo.dismissFailure)
+                        ExpIconButton(title: "Закрыть", icon: "xmark", color: .white, action: undo.dismissFailure)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
                 }
             }
+            .foregroundStyle(.white)
             .frame(maxWidth: 460)
-            .glassEffect(.regular, in: bannerShape)
-            .background(.regularMaterial, in: bannerShape)
+            .background(.black.opacity(0.8), in: bannerShape)
+            .glassEffect(.regular.tint(.black.opacity(0.45)), in: bannerShape)
             .background {
                 bannerShape
-                    .fill(.white.opacity(colorScheme == .dark ? 0.18 : 0.95))
+                    .fill(.black.opacity(0.32))
                     .blur(radius: 13)
                     .offset(y: 7)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
+            .environment(\.colorScheme, .dark)
             .padding(.horizontal, 16)
             .padding(.bottom, bottomPadding)
             .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 12)))

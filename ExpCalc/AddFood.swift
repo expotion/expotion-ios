@@ -175,7 +175,7 @@ struct AddFoodView: View {
                     resolving: resolving
                 )
             } else if resolving, sheet == nil {
-                ProgressView("Открываем продукт").padding().glassEffect()
+                BarcodeLoadingIndicator()
             }
         }
         .animation(.easeInOut(duration: 0.25), value: showsCamera)

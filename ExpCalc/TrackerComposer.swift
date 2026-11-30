@@ -11,6 +11,10 @@ struct TrackerComposer<Field: View>: View {
     let select: (TrackerQuickAction) -> Void
     @ViewBuilder let field: () -> Field
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var isMenuOpen = false
+    @State private var pendingAction: TrackerQuickAction?
+
     private let controlSize = ExpCalcStyle.searchControlSize
     private let backdropHeight: CGFloat = 126
 
@@ -18,24 +22,16 @@ struct TrackerComposer<Field: View>: View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
                 if showsQuickActions {
-                    Menu {
-                        Section {
-                            Button("Записать вес", systemImage: "scalemass") { select(.weight) }
+                    Button { isMenuOpen = true } label: { icon("ellipsis") }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .accessibilityLabel("Действия")
+                        .accessibilityIdentifier("\(identifierPrefix).menu")
+                        .popover(isPresented: $isMenuOpen, arrowEdge: .bottom) {
+                            quickActions
+                                .presentationCompactAdaptation(.popover)
+                                .onDisappear(perform: runPendingAction)
                         }
-                        Section {
-                            Button("Создать блюдо", systemImage: "book.closed") { select(.recipe) }
-                            Button("Создать продукт", systemImage: "carrot") { select(.product) }
-                            Button("Заполнить голосом", systemImage: "mic") { select(.voice) }
-                            Button("Отсканировать штрихкод", systemImage: "barcode.viewfinder") { select(.barcode) }
-                        }
-                    } label: {
-                        icon("ellipsis")
-                    }
-                    .menuOrder(.fixed)
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .circle)
-                    .accessibilityLabel("Действия")
-                    .accessibilityIdentifier("\(identifierPrefix).menu")
                 }
 
                 HStack(spacing: 0) {
@@ -81,6 +77,57 @@ struct TrackerComposer<Field: View>: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+    }
+
+    private var quickActions: some View {
+        ViewThatFits(in: .vertical) {
+            actionRows
+            ScrollView {
+                actionRows
+            }
+        }
+        .frame(width: typeSize.isAccessibilitySize ? 280 : 258)
+    }
+
+    private var actionRows: some View {
+        VStack(spacing: 0) {
+            actionRow("Записать вес", icon: "scalemass", action: .weight)
+            Divider().padding(.horizontal, 14).padding(.vertical, 5)
+            actionRow("Создать блюдо", icon: "book.closed", action: .recipe)
+            actionRow("Создать продукт", icon: "carrot", action: .product)
+            actionRow("Заполнить голосом", icon: "mic", action: .voice)
+            actionRow("Отсканировать штрихкод", icon: "barcode.viewfinder", action: .barcode)
+        }
+        .padding(8)
+    }
+
+    private func actionRow(_ title: String, icon: String, action: TrackerQuickAction) -> some View {
+        Button {
+            pendingAction = action
+            isMenuOpen = false
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .medium))
+                    .frame(width: 26)
+                    .accessibilityIdentifier(icon)
+                Text(title)
+                    .expFont(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 51, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func runPendingAction() {
+        guard let pendingAction else { return }
+        self.pendingAction = nil
+        select(pendingAction)
     }
 
     private var restingBackdrop: some View {
