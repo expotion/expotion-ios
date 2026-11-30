@@ -31,20 +31,21 @@ struct DashboardView<Header: View>: View {
         weights.filter { $0.kg.isFinite && !deletionUndo.isHidden(.weight($0.id)) }.sorted { $0.date < $1.date }
     }
 
-    private var delta: Double? {
+    private func delta(for sorted: [Weight]) -> Double? {
         guard sorted.count > 1, let first = sorted.first, let last = sorted.last else { return nil }
         return last.kg - first.kg
     }
 
     var body: some View {
-        ScrollView {
+        let visibleWeights = sorted
+        return ScrollView {
             VStack(spacing: 8) {
                 header()
                 VStack(alignment: .leading, spacing: 20) {
                     weightHeader
-                    chartCard
-                    stats
-                    if !sorted.isEmpty { history }
+                    chartCard(weights: visibleWeights)
+                    stats(weights: visibleWeights)
+                    if !visibleWeights.isEmpty { history(weights: visibleWeights) }
                 }
                 .frame(maxWidth: 960)
                 .padding(18)
@@ -76,7 +77,8 @@ struct DashboardView<Header: View>: View {
         }
     }
 
-    private var stats: some View {
+    private func stats(weights sorted: [Weight]) -> some View {
+        let delta = delta(for: sorted)
         let count = dynamicTypeSize.isAccessibilitySize ? 1 : horizontalSizeClass == .regular ? 4 : 2
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: count), spacing: 12) {
             WeightStat(label: "Текущий вес", value: sorted.last.map { weightValue($0.kg) } ?? "—")
@@ -87,7 +89,7 @@ struct DashboardView<Header: View>: View {
         }
     }
 
-    private var chartCard: some View {
+    private func chartCard(weights sorted: [Weight]) -> some View {
         let snapshot = WeightSnapshot(weights: sorted, range: range)
         return VStack(alignment: .leading, spacing: 16) {
             rangePicker
@@ -144,35 +146,42 @@ struct DashboardView<Header: View>: View {
         }
     }
 
-    private var history: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func history(weights sorted: [Weight]) -> some View {
+        let newestID = sorted.last?.id
+        return VStack(alignment: .leading, spacing: 10) {
             Text("История").expFont(.headline).accessibilityAddTraits(.isHeader)
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(sorted.reversed())) { weight in
-                    if weight.id != sorted.last?.id { Divider() }
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(weightValue(weight.kg)).expFont(.body, weight: .medium).monospacedDigit()
-                            if let date = DiaryDay.date(weight.date) {
-                                Text(date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "ru_RU"))))
-                                    .expFont(.footnote).foregroundStyle(.secondary)
-                            } else {
-                                Text(weight.date).expFont(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                    }
-                    .padding(.vertical, 5)
-                    .contentShape(Rectangle())
-                    .recordSwipeDelete {
-                        deletionUndo.schedule(.weight(weight.id), title: "Запись веса удалена") {
-                            try await api.deleteWeight(id: weight.id)
-                        }
+                ForEach(sorted.reversed()) { weight in
+                    VStack(alignment: .leading, spacing: 0) {
+                        if weight.id != newestID { Divider() }
+                        historyRow(weight)
                     }
                 }
             }
         }
         .weightCard()
+    }
+
+    private func historyRow(_ weight: Weight) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(weightValue(weight.kg)).expFont(.body, weight: .medium).monospacedDigit()
+                if let date = DiaryDay.date(weight.date) {
+                    Text(date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "ru_RU"))))
+                        .expFont(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Text(weight.date).expFont(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+        }
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+        .recordSwipeDelete {
+            deletionUndo.schedule(.weight(weight.id), title: "Запись веса удалена") {
+                try await api.deleteWeight(id: weight.id)
+            }
+        }
     }
 
     private func load() async {
