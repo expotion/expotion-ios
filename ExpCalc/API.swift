@@ -69,6 +69,45 @@ struct ProductDraft: Codable, Sendable {
     var carbsPer100g: Double
 }
 
+enum ProductLimits {
+    static let maxNameLength = 53
+    static let maxBrandLength = 32
+    static let maxCalories = 900
+    static let maxMacro = 100
+
+    static func name(_ value: String) -> String {
+        limitedText(value, maximumLength: maxNameLength)
+    }
+
+    static func brand(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let result = limitedText(value, maximumLength: maxBrandLength)
+        return result.isEmpty ? nil : result
+    }
+
+    static func calories(_ value: Double?) -> Double? { bounded(value, maximum: maxCalories) }
+
+    static func macro(_ value: Double?) -> Double? { bounded(value, maximum: maxMacro) }
+
+    static func validNutrition(calories: Double?, protein: Double?, fat: Double?, carbs: Double?) -> Bool {
+        Self.calories(calories) != nil && [protein, fat, carbs].allSatisfy { macro($0) != nil }
+    }
+
+    static func limitInput(_ input: String, maximumLength: Int) -> String {
+        input.count <= maximumLength ? input : limitedText(input, maximumLength: maximumLength)
+    }
+
+    private static func limitedText(_ input: String, maximumLength: Int) -> String {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(trimmed.prefix(maximumLength)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func bounded(_ value: Double?, maximum: Int) -> Double? {
+        guard let value, value.isFinite, (0...Double(maximum)).contains(value) else { return nil }
+        return value
+    }
+}
+
 struct ProductEstimate: Decodable, Sendable {
     let name: String
     let brand: String?
@@ -153,6 +192,7 @@ private func normalizedProductSearch(_ text: String) -> String {
 enum APIError: LocalizedError, Equatable, Sendable {
     case invalidRequest
     case invalidResponse
+    case invalidProductNutrition
     case failed(status: Int, message: String)
 
     var errorDescription: String? {
@@ -161,6 +201,8 @@ enum APIError: LocalizedError, Equatable, Sendable {
             "Проверь введённые данные."
         case .invalidResponse:
             "Ответ сервера не удалось прочитать."
+        case .invalidProductNutrition:
+            "На 100 г допустимо до \(ProductLimits.maxCalories) ккал и до \(ProductLimits.maxMacro) г каждого из БЖУ."
         case let .failed(status, message):
             message.isEmpty ? "Сервер вернул ошибку (\(status))." : message
         }
@@ -237,7 +279,15 @@ struct APIClient: Sendable {
     }
 
     func createProduct(_ draft: ProductDraft) async throws -> Product {
-        let result: ProductEnvelope = try await sendJSON("products", method: "POST", body: draft)
+        var normalized = draft
+        normalized.name = ProductLimits.name(draft.name)
+        normalized.brand = ProductLimits.brand(draft.brand)
+        guard !normalized.name.isEmpty else { throw APIError.invalidRequest }
+        guard ProductLimits.validNutrition(
+            calories: draft.caloriesPer100g, protein: draft.proteinPer100g,
+            fat: draft.fatPer100g, carbs: draft.carbsPer100g
+        ) else { throw APIError.invalidProductNutrition }
+        let result: ProductEnvelope = try await sendJSON("products", method: "POST", body: normalized)
         return result.product
     }
 
@@ -298,12 +348,24 @@ struct APIClient: Sendable {
     }
 
     func createRecipe(_ draft: RecipeDraft) async throws -> Recipe {
-        let result: RecipeEnvelope = try await sendJSON("recipes", method: "POST", body: draft)
+        var normalized = draft
+        normalized.name = ProductLimits.name(draft.name)
+        guard normalized.name.count >= 2 else { throw APIError.invalidRequest }
+        let result: RecipeEnvelope = try await sendJSON("recipes", method: "POST", body: normalized)
         return result.recipe
     }
 
     func estimateProduct(name: String, brand: String? = nil) async throws -> ProductEstimate {
-        try await sendJSON("ai-product", method: "POST", body: ["name": name, "brand": brand ?? ""])
+        let name = ProductLimits.name(name)
+        guard name.count >= 2 else { throw APIError.invalidRequest }
+        let result: ProductEstimate = try await sendJSON(
+            "ai-product", method: "POST", body: ["name": name, "brand": ProductLimits.brand(brand) ?? ""]
+        )
+        guard ProductLimits.validNutrition(
+            calories: result.caloriesPer100g, protein: result.proteinPer100g,
+            fat: result.fatPer100g, carbs: result.carbsPer100g
+        ) else { throw APIError.invalidProductNutrition }
+        return result
     }
 
     func parseVoiceMeal(

@@ -77,8 +77,11 @@ final class RecordDeletionUndo {
 private struct RecordDeletionUndoOverlay: ViewModifier {
     @Environment(RecordDeletionUndo.self) private var undo
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     let bottomPadding: CGFloat
     let isEnabled: Bool
+
+    private let bannerShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
@@ -127,7 +130,16 @@ private struct RecordDeletionUndoOverlay: ViewModifier {
                 }
             }
             .frame(maxWidth: 460)
-            .glassEffect(.regular, in: .rect(cornerRadius: 20))
+            .glassEffect(.regular, in: bannerShape)
+            .background(.regularMaterial, in: bannerShape)
+            .background {
+                bannerShape
+                    .fill(.white.opacity(colorScheme == .dark ? 0.18 : 0.95))
+                    .blur(radius: 13)
+                    .offset(y: 7)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .padding(.horizontal, 16)
             .padding(.bottom, bottomPadding)
             .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 12)))

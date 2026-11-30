@@ -28,7 +28,7 @@ final class TrackerSmokeTests: XCTestCase {
         amount.tap()
         amount.typeText("5")
         XCTAssertTrue(app.buttons["saveFoodAmount"].isEnabled)
-        submitFromKeyboard(amount, in: app)
+        saveFromNumberPad(app.buttons["saveFoodAmount"], in: app)
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 8))
     }
 
@@ -102,7 +102,11 @@ final class TrackerSmokeTests: XCTestCase {
         calories.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previousValue.count))
         calories.typeText("2345")
         XCTAssertEqual(calories.value as? String, "2345")
-        submitFromKeyboard(calories, in: app)
+        let enter = app.keyboards.buttons.matching(NSPredicate(
+            format: "identifier =[c] %@ OR label IN %@", "Return", ["Return", "return", "Ввод", "Ввод строки"]
+        )).firstMatch
+        XCTAssertTrue(enter.waitForExistence(timeout: 5))
+        calories.typeText("\n")
 
         // The day keeps its midnight snapshot, while the editor shows the newly saved goal.
         let todayGoal = NSPredicate(format: "label MATCHES %@", ".*2[^0-9]?000.*")
@@ -120,7 +124,7 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
-    func testSaveWaterFromKeyboardWithoutUndoBanner() {
+    func testSaveWaterWithNumberPadWithoutUndoBanner() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-expcalcSmokeTest"]
@@ -139,7 +143,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(amount.waitForExistence(timeout: 8))
         amount.tap()
         amount.typeText("137")
-        submitFromKeyboard(amount, in: app)
+        saveFromNumberPad(app.buttons["water.save"], in: app)
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: amount)
         waitForExpectations(timeout: 8)
         XCTAssertNotEqual(summary.value as? String, afterPreset)
@@ -427,7 +431,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["сейчас"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["осталось"].exists)
         let save = app.buttons["saveFoodAmount"]
-        submitFromKeyboard(grams, in: app)
+        saveFromNumberPad(save, in: app)
 
         XCTAssertTrue(trackerNavigation.waitForExistence(timeout: 8))
         let addedPortion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "125")).firstMatch
@@ -502,12 +506,49 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
-    private func submitFromKeyboard(_ field: XCUIElement, in app: XCUIApplication) {
-        let enter = app.keyboards.buttons.matching(NSPredicate(
-            format: "identifier =[c] %@ OR label IN %@", "Return", ["Return", "return", "Ввод", "Ввод строки"]
-        )).firstMatch
-        XCTAssertTrue(enter.waitForExistence(timeout: 5))
-        field.typeText("\n")
+    private func saveFromNumberPad(_ save: XCUIElement, in app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertTrue(keyboard.keys["1"].exists || keyboard.buttons["1"].exists)
+        XCTAssertFalse(keyboard.keys["ABC"].exists || keyboard.buttons["ABC"].exists)
+        if !save.isHittable { app.swipeUp() }
+        XCTAssertTrue(save.isHittable)
+        save.tap()
+    }
+
+    @MainActor
+    func testLegacyProductFitsPortionAtLargestTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-expcalcSmokeTest", "-expcalcLegacyProduct",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ]
+        app.launch()
+
+        let malformed = app.staticTexts["Некорректные значения КБЖУ исключены из итогов"]
+        XCTAssertTrue(malformed.waitForExistence(timeout: 8))
+        XCTAssertLessThan(malformed.frame.width, app.frame.width)
+        let title = "фрикассе из кролика в винном соусе с подливой из гуся"
+        let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<6 where !meal.isHittable || meal.frame.minY > app.frame.midY {
+            scroll.swipeUp()
+        }
+        XCTAssertTrue(meal.isHittable)
+        XCTAssertLessThan(meal.frame.minY, app.frame.midY)
+        meal.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.2)).tap()
+
+        let name = app.staticTexts[title]
+        XCTAssertTrue(name.waitForExistence(timeout: 8))
+        XCTAssertGreaterThanOrEqual(name.frame.minX, app.frame.minX)
+        XCTAssertLessThanOrEqual(name.frame.maxX, app.frame.maxX)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "лишний текст")).firstMatch.exists)
+        XCTAssertTrue(app.buttons["food.close"].isHittable)
+        let amount = app.textFields["foodAmount"]
+        for _ in 0..<3 where !amount.isHittable { app.swipeUp() }
+        XCTAssertTrue(amount.isHittable)
+        XCTAssertLessThan(amount.frame.width, app.frame.width)
     }
 
     @MainActor
