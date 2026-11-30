@@ -836,17 +836,17 @@ private struct FoodAmountForm: View {
         return VStack(spacing: 0) {
             if let goal = dayGoals?.cal, goal.isFinite, goal > 0,
                let current = energy.current, let added = energy.added {
-                let progress = min(1, max(0, (current + added) / goal))
+                let progress = CalorieProgress(calories: current + added, goal: goal)
                 HStack(spacing: 10) {
-                    DiaryProgressBar(fraction: progress, color: ExpCalcStyle.greenGradient)
-                    Text(progress, format: .percent.precision(.fractionLength(0)))
+                    DiaryProgressBar(fraction: progress.base, color: ExpCalcStyle.greenGradient, overflow: progress.overflow)
+                    Text(progress.ratio, format: .percent.precision(.fractionLength(0)))
                         .fontWeight(.semibold)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.bottom, 8)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Дневная цель по калориям с этой порцией")
-                .accessibilityValue(progress.formatted(.percent.precision(.fractionLength(0))))
+                .accessibilityValue(progress.ratio.formatted(.percent.precision(.fractionLength(0))))
             }
             HStack(spacing: 6) {
                 Color.clear.frame(width: 18, height: 1).accessibilityHidden(true)

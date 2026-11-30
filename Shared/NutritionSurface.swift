@@ -19,12 +19,22 @@ struct NutritionSnapshot: Codable, Hashable, Sendable {
              fat: 0, fatGoal: 0, carbs: 0, carbGoal: 0)
     }
 
-    var calorieFraction: Double { Self.fraction(calories, calorieGoal) }
+    var calorieProgress: CalorieProgress { CalorieProgress(calories: calories, goal: calorieGoal) }
+}
 
-    static func fraction(_ value: Double, _ goal: Double) -> Double {
-        guard value.isFinite, goal.isFinite, goal > 0 else { return 0 }
-        return min(1, max(0, value / goal))
+struct CalorieProgress {
+    let ratio: Double
+
+    init(calories: Double, goal: Double) {
+        guard calories.isFinite, goal.isFinite, calories > 0, goal > 0 else {
+            ratio = 0
+            return
+        }
+        ratio = min(calories / goal, Double.greatestFiniteMagnitude)
     }
+
+    var base: Double { min(ratio, 1) }
+    var overflow: Double { min(max(ratio - 1, 0), 1) }
 }
 
 struct NutritionActivityAttributes: ActivityAttributes {

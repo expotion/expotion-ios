@@ -933,7 +933,7 @@ private struct SummaryView: View {
 
     var body: some View {
         let calories = total(\.caloriesPer100g)
-        let progress = fraction(calories, goals.cal)
+        let progress = CalorieProgress(calories: calories, goal: goals.cal)
         VStack(alignment: .leading, spacing: 18) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 10) {
@@ -977,22 +977,25 @@ private struct SummaryView: View {
         }
     }
 
-    private func ring(_ value: Double) -> some View {
+    private func ring(_ progress: CalorieProgress) -> some View {
         ZStack {
-            Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 11)
-            if value > 0 {
-                Circle().trim(from: 0, to: value)
-                    .stroke(ExpCalcStyle.greenGradient, style: StrokeStyle(lineWidth: 11, lineCap: .round))
-                    .rotationEffect(.degrees(-90)).padding(5.5)
-            }
-            Text(value, format: .percent.precision(.fractionLength(0)))
+            CalorieProgressRing(
+                progress: progress,
+                width: 11,
+                track: .primary.opacity(0.08),
+                baseStyle: ExpCalcStyle.greenGradient
+            )
+            Text(progress.ratio, format: .percent.precision(.fractionLength(0)))
                 .expFont(.headline).monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+                .padding(.horizontal, 14)
         }
         .frame(width: 110, height: 110)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Дневная цель по калориям")
         .accessibilityIdentifier("diary.calorieRing")
-        .accessibilityValue(value.formatted(.percent.precision(.fractionLength(0))))
+        .accessibilityValue(progress.ratio.formatted(.percent.precision(.fractionLength(0))))
     }
 
     @ViewBuilder private var macros: some View {

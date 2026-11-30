@@ -161,17 +161,16 @@ private struct CalorieRing: View {
     private var strokeWidth: CGFloat { compact ? 3 : 5 }
 
     var body: some View {
+        let progress = nutrition.calorieProgress
         ZStack {
-            Circle().strokeBorder(.primary.opacity(0.16), lineWidth: strokeWidth)
-            if nutrition.calorieFraction > 0 {
-                Circle()
-                    .trim(from: 0, to: nutrition.calorieFraction)
-                    .stroke(compact ? Color.primary : .green, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .padding(strokeWidth / 2)
-            }
+            CalorieProgressRing(
+                progress: progress,
+                width: strokeWidth,
+                track: .primary.opacity(0.16),
+                baseStyle: compact ? Color.primary.opacity(progress.overflow > 0 ? 0.55 : 1) : .green
+            )
             VStack(spacing: compact ? 1 : 3) {
-                Text(nutrition.calorieFraction, format: .percent.precision(.fractionLength(0)))
+                Text(progress.ratio, format: .percent.precision(.fractionLength(0)))
                     .font(.system(size: compact ? 11 : 21, weight: .semibold))
                 Text(nutrition.calories, format: .number.precision(.fractionLength(0)))
                     .font(.system(size: compact ? 9 : 14, weight: .medium))
@@ -184,7 +183,7 @@ private struct CalorieRing: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Калории")
         .accessibilityValue(
-            "\(nutrition.calories.formatted(.number.precision(.fractionLength(0)))) из \(nutrition.calorieGoal.formatted(.number.precision(.fractionLength(0)))) ккал"
+            "\(progress.ratio.formatted(.percent.precision(.fractionLength(0)))) от дневной цели, \(nutrition.calories.formatted(.number.precision(.fractionLength(0)))) из \(nutrition.calorieGoal.formatted(.number.precision(.fractionLength(0)))) ккал"
         )
     }
 }
