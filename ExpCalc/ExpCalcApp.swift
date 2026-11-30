@@ -1,11 +1,77 @@
 import SwiftUI
+import UIKit
 
 @main
 struct ExpCalcApp: App {
+    @UIApplicationDelegateAdaptor(ExpCalcAppDelegate.self) private var appDelegate
+    @State private var shortcuts = NutritionShortcutRouter.shared
+
+
     var body: some Scene {
         WindowGroup {
             ExpCalcRootView()
+                .environment(shortcuts)
+                .onOpenURL { url in
+                    if let shortcut = NutritionShortcut(url: url) { shortcuts.open(shortcut) }
+                }
         }
+    }
+}
+
+@MainActor
+@Observable
+final class NutritionShortcutRouter {
+    struct Request: Equatable {
+        let shortcut: NutritionShortcut
+        let id = UUID()
+    }
+
+    static let shared = NutritionShortcutRouter()
+    private(set) var pending: Request?
+
+    func open(_ shortcut: NutritionShortcut) {
+        pending = Request(shortcut: shortcut)
+    }
+
+    @discardableResult
+    func open(_ item: UIApplicationShortcutItem) -> Bool {
+        switch item.type {
+        case "ru.expcalc.meal": open(.meal)
+        case "ru.expcalc.barcode": open(.barcode)
+        default: return false
+        }
+        return true
+    }
+
+    func takePendingRequest() -> Request? {
+        let request = pending
+        pending = nil
+        return request
+    }
+}
+
+final class ExpCalcAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting session: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        if session.role == .windowApplication { configuration.delegateClass = ExpCalcSceneDelegate.self }
+        return configuration
+    }
+}
+
+final class ExpCalcSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        if let shortcutItem = options.shortcutItem { NutritionShortcutRouter.shared.open(shortcutItem) }
+    }
+
+    func windowScene(
+        _ windowScene: UIWindowScene,
+        performActionFor shortcutItem: UIApplicationShortcutItem
+    ) async -> Bool {
+        NutritionShortcutRouter.shared.open(shortcutItem)
     }
 }
 

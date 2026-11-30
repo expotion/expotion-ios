@@ -109,7 +109,8 @@ private struct RecordDeletionUndoOverlay: ViewModifier {
                             .expFont(.subheadline, weight: .semibold)
                             .padding(.horizontal, 10)
                             .frame(minHeight: 44)
-                            .background(.white.opacity(0.16), in: .capsule)
+                            .foregroundStyle(.black)
+                            .background(ExpCalcStyle.green, in: .capsule)
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("recordDeletion.undo")
                     }

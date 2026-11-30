@@ -19,8 +19,11 @@ struct BarcodeLoadingIndicator: View {
     var body: some View {
         ProgressView()
             .controlSize(.large)
+            .tint(.white)
             .padding(14)
-            .glassEffect(.regular, in: .circle)
+            .background(.black.opacity(0.8), in: .circle)
+            .glassEffect(.regular.tint(.black.opacity(0.45)), in: .circle)
+            .environment(\.colorScheme, .dark)
             .accessibilityLabel("Поиск продукта по штрихкоду")
     }
 }
