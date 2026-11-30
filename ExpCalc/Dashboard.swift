@@ -5,24 +5,31 @@ struct DashboardView<Header: View>: View {
     let api: APIClient
     let revision: Int
     let isProMode: Bool
+    let back: () -> Void
     let addWeight: () -> Void
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(RecordDeletionUndo.self) private var deletionUndo
     @State private var weights: [Weight] = []
     @State private var selectedRange: WeightRange = .month
     @State private var issue: String?
     @State private var loaded = false
     @State private var pendingRemoval: Weight?
-    @State private var todayCalories: Double?
+    @State private var todayEntries: [Entry]?
+
+    private var todayCalories: Double? {
+        todayEntries?.filter { !deletionUndo.isHidden(.meal($0.id)) }
+            .reduce(0) { $0 + ($1.product.caloriesPer100g ?? 0) * $1.grams / 100 }
+    }
 
     private var range: WeightRange {
         !isProMode && selectedRange == .day ? .month : selectedRange
     }
 
     private var sorted: [Weight] {
-        weights.filter { $0.kg.isFinite }.sorted { $0.date < $1.date }
+        weights.filter { $0.kg.isFinite && !deletionUndo.isHidden(.weight($0.id)) }.sorted { $0.date < $1.date }
     }
 
     private var delta: Double? {
@@ -35,7 +42,7 @@ struct DashboardView<Header: View>: View {
             VStack(spacing: 8) {
                 header()
                 VStack(alignment: .leading, spacing: 20) {
-                    heading
+                    weightHeader
                     chartCard
                     stats
                     if !sorted.isEmpty { history }
@@ -47,17 +54,14 @@ struct DashboardView<Header: View>: View {
         }
         .contentMargins(.bottom, bottomInset, for: .scrollContent)
         .background(weightCanvas.ignoresSafeArea())
-        .navigationTitle("Дашборд")
-        .navigationBarTitleDisplayMode(.inline)
         .task(id: revision) { await load() }
         .refreshable { await load() }
         .confirmationDialog("Удалить измерение?", isPresented: Binding(
             get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }
         ), presenting: pendingRemoval) { weight in
             Button("Удалить", role: .destructive) {
-                Task {
-                    do { try await api.deleteWeight(id: weight.id); await load() }
-                    catch { issue = error.localizedDescription }
+                deletionUndo.schedule(.weight(weight.id), title: "Запись веса удалена") {
+                    try await api.deleteWeight(id: weight.id)
                 }
             }
         }
@@ -68,9 +72,17 @@ struct DashboardView<Header: View>: View {
         } message: { Text(issue ?? "") }
     }
 
-    private var heading: some View {
-        Text("Прогресс веса").expFont(.largeTitle, weight: .semibold)
-            .accessibilityAddTraits(.isHeader)
+    private var weightHeader: some View {
+        HStack(spacing: 12) {
+            ExpIconButton(title: "Назад", icon: "chevron.left", action: back)
+                .accessibilityIdentifier("dashboard.back")
+            Text("Вес")
+                .expFont(.headline, weight: .semibold)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+            ExpIconButton(title: "Добавить вес", icon: "plus", action: addWeight)
+                .accessibilityIdentifier("dashboard.addWeight")
+        }
     }
 
     private var stats: some View {
@@ -87,10 +99,6 @@ struct DashboardView<Header: View>: View {
     private var chartCard: some View {
         let snapshot = WeightSnapshot(weights: sorted, range: range)
         return VStack(alignment: .leading, spacing: 16) {
-            ViewThatFits(in: .horizontal) {
-                HStack { chartTitle; Spacer(); chartAction }
-                VStack(alignment: .leading, spacing: 8) { chartTitle; chartAction }
-            }
             rangePicker
             if !loaded {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 180)
@@ -110,21 +118,6 @@ struct DashboardView<Header: View>: View {
             }
         }
         .weightCard()
-    }
-
-    private var chartTitle: some View {
-        Text("График веса")
-            .expFont(.headline)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("Динамика веса")
-    }
-
-    private var chartAction: some View {
-        Button("Добавить", systemImage: "plus", action: addWeight)
-            .buttonStyle(.glass)
-            .tint(.primary)
-            .controlSize(.small)
-            .accessibilityLabel("Добавить вес")
     }
 
     private func chartSummary(average: Double, period: DateInterval) -> some View {
@@ -198,7 +191,7 @@ struct DashboardView<Header: View>: View {
             if !Task.isCancelled { issue = error.localizedDescription }
         }
         if let entries = try? await daily, !Task.isCancelled {
-            todayCalories = entries.reduce(0) { $0 + ($1.product.caloriesPer100g ?? 0) * $1.grams / 100 }
+            todayEntries = entries
         }
         if !Task.isCancelled { loaded = true }
     }

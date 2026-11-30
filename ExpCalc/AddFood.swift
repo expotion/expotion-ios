@@ -14,6 +14,7 @@ struct FoodDiarySnapshot {
 }
 
 struct AddFoodView: View {
+    @Environment(RecordDeletionUndo.self) private var deletionUndo
     let api: APIClient
     let day: String
     let onSaved: () -> Void
@@ -24,7 +25,7 @@ struct AddFoodView: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var searching: Bool
     @State private var query = ""
-    @State private var recent: [Product] = []
+    @State private var recentEntries: [Entry] = []
     @State private var catalog: [Product] = []
     @State private var catalogQuery: String?
     @State private var searchError: String?
@@ -65,7 +66,7 @@ struct AddFoodView: View {
         self.diarySnapshot = diarySnapshot
         self.onSaved = onSaved
         if day == DiaryDay.key(.now), let entries = diarySnapshot?.entries {
-            _recent = State(initialValue: Self.uniqueProducts(in: entries))
+            _recentEntries = State(initialValue: entries)
         }
         _path = State(initialValue: initialProduct.map { [FoodSelection(product: $0)] } ?? [])
         _focusOnEntry = State(initialValue: focusesSearchOnEntry && initialProduct == nil && !opensScanner)
@@ -75,6 +76,7 @@ struct AddFoodView: View {
     private var term: String { query.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
 
     private var results: [Product] {
+        let recent = Self.uniqueProducts(in: recentEntries.filter { !deletionUndo.isHidden(.meal($0.id)) })
         guard !term.isEmpty else { return recent }
         let matchingCatalog = catalogQuery == term ? catalog : []
         let catalogByID = Dictionary(matchingCatalog.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -356,7 +358,7 @@ struct AddFoodView: View {
         do {
             let entries = try await api.entries(from: DiaryDay.key(from), to: DiaryDay.key(today))
             try Task.checkCancellation()
-            recent = Self.uniqueProducts(in: entries)
+            recentEntries = entries
         } catch where !Task.isCancelled {
             recentError = "История недоступна. Можно искать по каталогу."
         } catch {}
@@ -494,6 +496,7 @@ private struct FoodSelection: Hashable {
 }
 
 struct EditFoodEntryView: View {
+    @Environment(RecordDeletionUndo.self) private var deletionUndo
     let api: APIClient
     let entry: Entry
     let onSaved: () -> Void
@@ -515,8 +518,9 @@ struct EditFoodEntryView: View {
                 onBack: { choosingProduct = true },
                 onClose: { dismiss() },
                 onDelete: {
-                    try await api.deleteEntry(id: entry.id)
-                    onSaved()
+                    deletionUndo.schedule(.meal(entry.id), title: "Запись питания удалена") {
+                        try await api.deleteEntry(id: entry.id)
+                    }
                     dismiss()
                 }
             ) { grams in
@@ -551,6 +555,7 @@ private struct PortionDiary {
 }
 
 private struct FoodAmountForm: View {
+    @Environment(RecordDeletionUndo.self) private var deletionUndo
     let product: Product
     let title: String
     let buttonTitle: String
@@ -855,10 +860,11 @@ private struct FoodAmountForm: View {
 
     private func preview(_ kind: NutritionInput, amount: Double) -> PortionPreviewRow {
         let nutrient = kind.nutrient
-        let portions = dayEntries.compactMap { entry in
+        let visibleEntries = dayEntries.filter { !deletionUndo.isHidden(.meal($0.id)) }
+        let portions = visibleEntries.compactMap { entry in
             finiteValue(entry.product[keyPath: nutrient].map { $0 * (entry.grams / 100) })
         }
-        let current = dayGoals != nil && portions.count == dayEntries.count ? finiteValue(portions.reduce(0, +)) : nil
+        let current = dayGoals != nil && portions.count == visibleEntries.count ? finiteValue(portions.reduce(0, +)) : nil
         let added = finiteValue(product[keyPath: nutrient].map { $0 * (amount / 100) })
         let remaining: Double?
         if let current, let added, let goal = dayGoals?[keyPath: kind.goal] {

@@ -15,26 +15,31 @@ private struct WaterEntry: Codable, Identifiable {
 
 struct WaterTracker: View {
     let day: Date
+    private let entriesKey: String
     @AppStorage private var storedEntries: Data
     @AppStorage private var goal: Int
     @State private var showWater = false
     @State private var editor: WaterEditor?
     @State private var diaryEditor: WaterEditor?
+    @Environment(RecordDeletionUndo.self) private var undo
     @Environment(\.dynamicTypeSize) private var textSize
 
     init(day: Date, userID: String?) {
         self.day = day
         let account = userID ?? "local"
         let key = "expcalc.water.\(account)"
+        let entriesKey = "\(key).entries.\(DiaryDay.key(day))"
+        self.entriesKey = entriesKey
         _goal = AppStorage(wrappedValue: 2_000, "\(key).goal")
-        _storedEntries = AppStorage(wrappedValue: Data(), "\(key).entries.\(DiaryDay.key(day))")
+        _storedEntries = AppStorage(wrappedValue: Data(), entriesKey, store: .standard)
     }
 
-    private var entries: [WaterEntry] {
-        (try? JSONDecoder().decode([WaterEntry].self, from: storedEntries)) ?? []
+    private var visibleEntries: [WaterEntry] {
+        let entries = (try? JSONDecoder().decode([WaterEntry].self, from: storedEntries)) ?? []
+        return entries.filter { !undo.isHidden(.water($0.id)) }
     }
 
-    private var total: Int { entries.reduce(0) { $0 + $1.milliliters } }
+    private var total: Int { visibleEntries.reduce(0) { $0 + $1.milliliters } }
 
     var body: some View {
         waterCard(title: "Вода", openDetails: { showWater = true }) { diaryEditor = .entry }
@@ -47,7 +52,8 @@ struct WaterTracker: View {
     }
 
     private var detail: some View {
-        List {
+        let entries = visibleEntries
+        return List {
             waterCard(title: "Выпито воды") { editor = .entry }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
@@ -118,6 +124,7 @@ struct WaterTracker: View {
             .padding(.bottom, 8)
             .background(ExpCalcStyle.canvas)
         }
+        .recordDeletionUndoBanner()
         .sheet(item: $editor, content: editorSheet)
     }
 
@@ -175,7 +182,15 @@ struct WaterTracker: View {
     }
 
     private func remove(_ entry: WaterEntry) {
-        saveEntries(entries.filter { $0.id != entry.id })
+        let key = entriesKey
+        let id = entry.id
+        undo.schedule(.water(id), title: "Запись о воде удалена") {
+            let storage = UserDefaults.standard
+            guard let data = storage.data(forKey: key) else { return }
+            let entries = try JSONDecoder().decode([WaterEntry].self, from: data)
+            let updated = try JSONEncoder().encode(entries.filter { $0.id != id })
+            storage.set(updated, forKey: key)
+        }
     }
 
     @discardableResult
@@ -183,6 +198,8 @@ struct WaterTracker: View {
         let components = Calendar.current.dateComponents([.hour, .minute], from: time)
         guard let hour = components.hour, let minute = components.minute else { return false }
         let entry = WaterEntry(milliliters: milliliters, hour: hour, minute: minute)
+        let data = UserDefaults.standard.data(forKey: entriesKey) ?? Data()
+        let entries = (try? JSONDecoder().decode([WaterEntry].self, from: data)) ?? []
         return saveEntries(entries + [entry])
     }
 
