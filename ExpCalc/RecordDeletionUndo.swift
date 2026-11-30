@@ -105,14 +105,22 @@ private struct RecordDeletionUndoOverlay: ViewModifier {
                         Text(banner.title)
                             .expFont(.subheadline, weight: .semibold)
                         Spacer(minLength: 0)
-                        Button("Отменить", action: undo.undo)
-                            .expFont(.subheadline, weight: .semibold)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 44)
-                            .foregroundStyle(.black)
-                            .background(ExpCalcStyle.green, in: .capsule)
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("recordDeletion.undo")
+                        Button(action: undo.undo) {
+                            Text("Отменить")
+                                .expFont(.caption, weight: .semibold)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .overlay {
+                                    Capsule().strokeBorder(ExpCalcStyle.green, lineWidth: 1.5)
+                                }
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("recordDeletion.undo")
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
