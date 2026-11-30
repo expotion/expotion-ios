@@ -37,26 +37,7 @@ struct WaterTracker: View {
     private var total: Int { entries.reduce(0) { $0 + $1.milliliters } }
 
     var body: some View {
-        VStack(spacing: 12) {
-            Button { showWater = true } label: {
-                HStack(spacing: 14) {
-                    progressCard(title: "Вода", icon: "drop.fill")
-                    Image(systemName: "chevron.right")
-                        .expFont(.footnote, weight: .semibold)
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Вода")
-            .accessibilityValue("\(total.formatted()) мл из \(goal.formatted()) мл")
-            .accessibilityIdentifier("water.summary")
-
-            vesselControls { diaryEditor = .entry }
-        }
-        .expCard(padding: ExpCalcStyle.diaryCardContentInset)
+        waterCard(title: "Вода", openDetails: { showWater = true }) { diaryEditor = .entry }
         .sheet(isPresented: $showWater) {
             detail
                 .presentationBackground(ExpCalcStyle.canvas)
@@ -67,11 +48,10 @@ struct WaterTracker: View {
 
     private var detail: some View {
         List {
-            VStack(spacing: 12) {
-                progressCard(title: "Выпито воды", icon: "drop.fill")
-                vesselControls { editor = .entry }
-            }
-            .listRowSeparator(.hidden)
+            waterCard(title: "Выпито воды") { editor = .entry }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
             if entries.isEmpty {
                 VStack(spacing: 14) {
@@ -126,14 +106,16 @@ struct WaterTracker: View {
                 } label: {
                     Image(systemName: "slider.horizontal.3")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(.secondary)
                         .frame(width: 44, height: 44)
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
+                .tint(.secondary)
                 .accessibilityLabel("Настройки воды")
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.top, 18)
+            .padding(.bottom, 8)
             .background(ExpCalcStyle.canvas)
         }
         .sheet(item: $editor, content: editorSheet)
@@ -211,18 +193,63 @@ struct WaterTracker: View {
         return true
     }
 
-    private func progressCard(title: String, icon: String) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label(title, systemImage: icon)
-                .expFont(.subheadline, weight: .semibold)
-                .foregroundStyle(.blue)
-            Text("\(total.formatted()) мл")
-                .expFont(.title3, weight: .semibold)
-                .monospacedDigit()
+    private func waterCard(title: String, openDetails: (() -> Void)? = nil, onCustom: @escaping () -> Void) -> some View {
+        let volumeSummary = "\(total.formatted()) мл из \(goal.formatted()) мл"
+        return VStack(spacing: 12) {
+            if let openDetails {
+                Button(action: openDetails) {
+                    progressCard(title: title, showsChevron: true)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(title)
+                .accessibilityValue(volumeSummary)
+                .accessibilityIdentifier("water.summary")
+            } else {
+                progressCard(title: title, showsChevron: false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(title)
+                    .accessibilityValue(volumeSummary)
+            }
+            vesselControls(onCustom: onCustom)
+        }
+        .expCard(padding: ExpCalcStyle.diaryCardContentInset)
+    }
+
+    private func progressCard(title: String, showsChevron: Bool) -> some View {
+        let volume = Text("\(total.formatted()) мл")
+            .expFont(.title3, weight: .semibold)
+            .monospacedDigit()
+        let goalLabel = Text("из \(goal.formatted()) мл")
+            .expFont(.caption)
+            .foregroundStyle(.secondary)
+
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Label(title, systemImage: "drop.fill")
+                    .expFont(.subheadline, weight: .semibold)
+                    .foregroundStyle(.blue)
+                if showsChevron {
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .expFont(.footnote, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    volume
+                    goalLabel
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 3) {
+                    volume
+                    goalLabel
+                }
+            }
             DiaryProgressBar(fraction: goal > 0 ? Double(total) / Double(goal) : 0, color: .blue)
-            Text("из \(goal.formatted()) мл")
-                .expFont(.caption)
-                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
