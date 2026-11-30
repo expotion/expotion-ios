@@ -571,6 +571,22 @@ struct GoalsEditorView: View {
                         saveButton(expanded: true)
                     }
                 }
+                .overlayPreferenceValue(GoalModeAnchor.self) { anchor in
+                    if showsModeOptions, let anchor {
+                        GeometryReader { geometry in
+                            let row = geometry[anchor]
+                            let width = min(250, row.width - 14)
+                            ZStack(alignment: .topLeading) {
+                                Color.clear.contentShape(Rectangle())
+                                    .onTapGesture { showsModeOptions = false }
+                                modeOptions
+                                    .frame(width: width)
+                                    .frame(height: max(0, row.maxY - 8), alignment: .bottom)
+                                    .offset(x: row.maxX - width - 14)
+                            }
+                        }
+                    }
+                }
                 .weightEditorLayout()
             }
             .scrollDismissesKeyboard(.interactively)
@@ -629,16 +645,8 @@ struct GoalsEditorView: View {
             .accessibilityValue(modeTitle(mode))
             .accessibilityIdentifier("goals.mode")
 
-            if showsModeOptions {
-                VStack(spacing: 0) {
-                    modeOption(.lose)
-                    Divider()
-                    modeOption(.maintain)
-                    Divider()
-                    modeOption(.gain)
-                }
-                .background(ExpCalcStyle.surface, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
-            }
+            .anchorPreference(key: GoalModeAnchor.self, value: .bounds) { $0 }
+
             Text(mode == .gain
                  ? "Сверх нормы появится более толстая линия того же цвета."
                  : "Превышение нормы КБЖУ отмечается красным.")
@@ -648,17 +656,36 @@ struct GoalsEditorView: View {
         .disabled(saving)
     }
 
+    private var modeOptions: some View {
+        VStack(spacing: 0) {
+            modeOption(.lose)
+            modeOption(.maintain)
+            modeOption(.gain)
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(ExpCalcStyle.surface, in: .rect(cornerRadius: 32))
+        .overlay {
+            RoundedRectangle(cornerRadius: 32)
+                .strokeBorder(Color.primary.opacity(0.12))
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+        .accessibilityAction(.escape) { showsModeOptions = false }
+    }
+
     private func modeOption(_ option: NutritionGoalMode) -> some View {
         Button {
             mode = option
             showsModeOptions = false
         } label: {
             HStack {
+                Image(systemName: "checkmark")
+                    .opacity(mode == option ? 1 : 0)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
                 Text(modeTitle(option))
-                Spacer()
-                if mode == option {
-                    Image(systemName: "checkmark").accessibilityHidden(true)
-                }
+                Spacer(minLength: 0)
             }
             .expFont(.body)
             .padding(.horizontal, 16)
@@ -696,6 +723,14 @@ struct GoalsEditorView: View {
             do { onSaved(try await api.saveGoals(draft)) }
             catch { issue = error.localizedDescription }
         }
+    }
+}
+
+private struct GoalModeAnchor: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
     }
 }
 
