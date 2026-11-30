@@ -279,10 +279,22 @@ final class TrackerSmokeTests: XCTestCase {
         let result = app.buttons["food.result.buckwheat"]
         XCTAssertTrue(result.waitForExistence(timeout: 8))
         XCTAssertLessThan(result.frame.midY, search.frame.midY)
+        let close = app.buttons["food.close"]
+        XCTAssertTrue(close.exists)
+        let searchCloseFrame = close.frame
+        let searchActionFrame = app.buttons["food.newProduct"].frame
         result.tap()
 
         let grams = app.textFields["foodAmount"]
         XCTAssertTrue(grams.waitForExistence(timeout: 5))
+        let change = app.buttons["food.changeProduct"]
+        XCTAssertTrue(change.exists)
+        XCTAssertEqual(change.frame.midX, searchActionFrame.midX, accuracy: 1)
+        XCTAssertEqual(change.frame.midY, searchActionFrame.midY, accuracy: 1)
+        XCTAssertEqual(change.frame.size, searchActionFrame.size)
+        XCTAssertEqual(close.frame.midX, searchCloseFrame.midX, accuracy: 1)
+        XCTAssertEqual(close.frame.midY, searchCloseFrame.midY, accuracy: 1)
+        XCTAssertEqual(close.frame.size, searchCloseFrame.size)
         XCTAssertEqual(grams.value as? String, "0")
         XCTAssertFalse(app.buttons["100 г"].exists)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
@@ -317,9 +329,11 @@ final class TrackerSmokeTests: XCTestCase {
         diaryScreenshot.lifetime = .keepAlways
         add(diaryScreenshot)
         addedPortion.tap()
-        let change = app.buttons["food.changeProduct"]
         XCTAssertTrue(change.waitForExistence(timeout: 8))
-        XCTAssertEqual(change.frame.width, change.frame.height, accuracy: 1)
+        XCTAssertTrue(close.exists)
+        XCTAssertEqual(change.frame.midY, close.frame.midY, accuracy: 1)
+        XCTAssertEqual(change.frame.size, close.frame.size)
+        XCTAssertLessThan(change.frame.midY, grams.frame.minY)
         XCTAssertFalse(app.buttons["200 г"].exists)
         change.tap()
         assertSearchAboveKeyboard(search, in: app)

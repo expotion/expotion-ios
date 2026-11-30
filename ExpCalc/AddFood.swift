@@ -205,14 +205,7 @@ struct AddFoodView: View {
             .scrollBounceBehavior(.always)
             .contentMargins(.bottom, ExpCalcStyle.composerScrollInset, for: .scrollContent)
             .safeAreaInset(edge: .top, spacing: 8) {
-                HStack(alignment: .top) {
-                    if !hasScrolledSearch {
-                        Text("Поиск продуктов")
-                            .expFont(.title2, weight: .semibold)
-                            .frame(minHeight: ExpCalcStyle.searchControlSize)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-                    Spacer()
+                FoodPageHeader(title: hasScrolledSearch ? nil : "Поиск продуктов") {
                     FoodIconButton(title: "Новый продукт", icon: "plus") {
                         searching = false
                         sheet = .editor(name: term, barcode: "")
@@ -220,9 +213,8 @@ struct AddFoodView: View {
                     .accessibilityIdentifier("food.newProduct")
                     .disabled(resolving)
                     FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
+                        .accessibilityIdentifier("food.close")
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 8)
             }
             .overlay(alignment: .bottom) {
                 TrackerComposer(
@@ -626,21 +618,7 @@ private struct FoodAmountForm: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .center, spacing: 8) {
-                        FoodProductTitle(product: product)
-                        Spacer(minLength: 0)
-                        if let onBack {
-                            ExpIconButton(title: onDelete == nil ? "Изменить" : "Заменить", icon: "arrow.left.arrow.right", size: ExpCalcStyle.dayControlSize, color: .primary) {
-                                draftGrams = selectedServing == nil ? grams : amount.map(formatServingNumber)
-                                amountFocused = false
-                                onBack()
-                            }
-                            .disabled(saving)
-                            .accessibilityIdentifier("food.changeProduct")
-                        }
-                        ExpIconButton(title: "Закрыть", icon: "xmark", size: ExpCalcStyle.dayControlSize, color: .primary, action: onClose)
-                            .disabled(saving)
-                    }
+                    FoodProductTitle(product: product)
                     FoodProductNutrients(product: product, serving: defaultServing)
                 }
                 .padding(12)
@@ -691,6 +669,22 @@ private struct FoodAmountForm: View {
                 }
             }
             .padding(18)
+        }
+        .safeAreaInset(edge: .top, spacing: 8) {
+            FoodPageHeader(title: title) {
+                if let onBack {
+                    FoodIconButton(title: "Заменить", icon: "arrow.left.arrow.right") {
+                        draftGrams = selectedServing == nil ? grams : amount.map(formatServingNumber)
+                        amountFocused = false
+                        onBack()
+                    }
+                    .accessibilityIdentifier("food.changeProduct")
+                    .disabled(saving)
+                }
+                FoodIconButton(title: "Закрыть", icon: "xmark", action: onClose)
+                    .accessibilityIdentifier("food.close")
+                    .disabled(saving)
+            }
         }
         .background(FoodSurface.canvas.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
@@ -1313,6 +1307,26 @@ private extension ProductServing {
 private enum FoodSurface {
     static let field = Color(.secondarySystemGroupedBackground)
     static let canvas = Color(.systemGroupedBackground)
+}
+
+private struct FoodPageHeader<Actions: View>: View {
+    let title: String?
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        HStack(alignment: .top) {
+            if let title {
+                Text(title)
+                    .expFont(.title2, weight: .semibold)
+                    .frame(minHeight: ExpCalcStyle.searchControlSize)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: 0)
+            actions()
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+    }
 }
 
 private struct FoodIconButton: View {
