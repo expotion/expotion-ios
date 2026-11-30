@@ -14,6 +14,8 @@ struct TrackerView: View {
     @State private var profilePath: [ProfileRoute] = []
     @State private var isWaterDetailOpen = false
     @State private var isFoodSearchOpen = false
+    @State private var opensScannerOnSearchEntry = false
+    @State private var isEntryScannerVisible = false
     @State private var foodDiarySnapshot: FoodDiarySnapshot?
     @State private var addButtonCenterY: CGFloat?
     @State private var sheet: TrackerSheet?
@@ -42,7 +44,7 @@ struct TrackerView: View {
         ZStack {
             mainScreen
                 .ignoresSafeArea(.keyboard, edges: isFoodSearchOpen ? .bottom : [])
-                .opacity(isFoodSearchOpen ? 0 : 1)
+                .opacity(isFoodSearchOpen && !isEntryScannerVisible ? 0 : 1)
                 .accessibilityHidden(isFoodSearchOpen)
                 .allowsHitTesting(!isFoodSearchOpen)
 
@@ -50,13 +52,18 @@ struct TrackerView: View {
                 AddFoodView(
                     api: api,
                     day: DiaryDay.key(day),
+                    opensScanner: opensScannerOnSearchEntry,
                     trackerSearch: TrackerSearchContext(select: selectAction, close: closeFoodSearch),
                     diarySnapshot: foodDiarySnapshot,
                     focusesSearchOnEntry: foodDiarySnapshot == nil,
+                    onScannerVisibility: { isEntryScannerVisible = $0 },
                     onSaved: refresh
                 )
                 .recordDeletionUndoBanner(bottomPadding: ExpCalcStyle.composerScrollInset)
-                .background(ExpCalcStyle.canvas.ignoresSafeArea())
+                .background {
+                    if !isEntryScannerVisible { ExpCalcStyle.canvas.ignoresSafeArea() }
+                }
+                .transition(opensScannerOnSearchEntry ? .opacity : .identity)
             }
         }
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
@@ -180,18 +187,27 @@ struct TrackerView: View {
     }
 
     private func selectAction(_ action: TrackerQuickAction) {
-        let route: TrackerSheet = switch action {
-        case .weight: .weight
-        case .recipe: .recipe
-        case .product: .product
-        case .voice: .voice
-        case .barcode: .barcode
+        switch action {
+        case .weight: sheet = .weight
+        case .recipe: sheet = .recipe
+        case .product: sheet = .product
+        case .voice: sheet = .voice
+        case .barcode:
+            opensScannerOnSearchEntry = true
+            foodDiarySnapshot = nil
+            if sheet == nil {
+                showFoodSearch()
+            } else {
+                opensFoodSearchAfterSheet = true
+                sheet = nil
+            }
         }
-        sheet = route
     }
 
     private func closeFoodSearch() {
         isFoodSearchOpen = false
+        opensScannerOnSearchEntry = false
+        isEntryScannerVisible = false
         foodDiarySnapshot = nil
     }
 
@@ -258,14 +274,12 @@ struct TrackerView: View {
                 opensFoodSearchAfterSheet = true
                 sheet = nil
             }, close: { sheet = nil })
-        case .barcode:
-            AddFoodView(api: api, day: DiaryDay.key(day), opensScanner: true, onSaved: refresh)
         case .portion(let product):
             AddFoodView(api: api, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
         case .edit(let entry):
             EditFoodEntryView(api: api, entry: entry, onSaved: refresh)
         case .product:
-            ProductCreationSheet(api: api) { product in
+            ProductCreationSheet(api: api, day: selectedDay, onPortionSaved: refresh) { product in
                 AddFoodView(api: api, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
             }
         case .weight:
@@ -311,7 +325,14 @@ struct TrackerView: View {
     private func showPendingPresentation() {
         guard opensFoodSearchAfterSheet else { return }
         opensFoodSearchAfterSheet = false
-        isFoodSearchOpen = true
+        showFoodSearch()
+    }
+
+    private func showFoodSearch() {
+        withAnimation(opensScannerOnSearchEntry ? .easeInOut(duration: 0.25) : nil) {
+            isEntryScannerVisible = opensScannerOnSearchEntry
+            isFoodSearchOpen = true
+        }
     }
 }
 
@@ -436,7 +457,7 @@ private enum TrackerTab: String, CaseIterable {
 }
 
 private enum TrackerSheet {
-    case chooser, barcode, portion(Product), edit(Entry), product, weight, voice, recipe
+    case chooser, portion(Product), edit(Entry), product, weight, voice, recipe
 
     var detents: Set<PresentationDetent> {
         switch self {
