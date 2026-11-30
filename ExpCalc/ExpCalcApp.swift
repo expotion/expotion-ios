@@ -4,16 +4,12 @@ import UIKit
 @main
 struct ExpCalcApp: App {
     @UIApplicationDelegateAdaptor(ExpCalcAppDelegate.self) private var appDelegate
-    @State private var shortcuts = NutritionShortcutRouter.shared
-
 
     var body: some Scene {
         WindowGroup {
             ExpCalcRootView()
-                .environment(shortcuts)
-                .onOpenURL { url in
-                    if let shortcut = NutritionShortcut(url: url) { shortcuts.open(shortcut) }
-                }
+                .environment(NutritionShortcutRouter.shared)
+
         }
     }
 }
@@ -64,7 +60,13 @@ final class ExpCalcAppDelegate: NSObject, UIApplicationDelegate {
 
 final class ExpCalcSceneDelegate: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
-        if let shortcutItem = options.shortcutItem { NutritionShortcutRouter.shared.open(shortcutItem) }
+        if let shortcutItem = options.shortcutItem, NutritionShortcutRouter.shared.open(shortcutItem) { return }
+        self.scene(scene, openURLContexts: options.urlContexts)
+    }
+
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        guard let shortcut = contexts.compactMap({ NutritionShortcut(url: $0.url) }).first else { return }
+        NutritionShortcutRouter.shared.open(shortcut)
     }
 
     func windowScene(
