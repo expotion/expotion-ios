@@ -78,11 +78,12 @@ private struct RecordDeletionUndoOverlay: ViewModifier {
     @Environment(RecordDeletionUndo.self) private var undo
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let bottomPadding: CGFloat
+    let isEnabled: Bool
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
             Group {
-                if let banner = undo.banner {
+                if isEnabled, let banner = undo.banner {
                     HStack(spacing: 12) {
                         TimelineView(.periodic(from: .now, by: reduceMotion ? 1 : 1.0 / 30)) { context in
                             let remaining = max(0, banner.deadline.timeIntervalSince(context.date))
@@ -112,8 +113,7 @@ private struct RecordDeletionUndoOverlay: ViewModifier {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
-                    .accessibilityIdentifier("recordDeletion.banner")
-                } else if let failure = undo.failure {
+                } else if isEnabled, let failure = undo.failure {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Не удалось удалить запись").expFont(.subheadline, weight: .semibold)
@@ -137,7 +137,7 @@ private struct RecordDeletionUndoOverlay: ViewModifier {
 }
 
 extension View {
-    func recordDeletionUndoBanner(bottomPadding: CGFloat = 8) -> some View {
-        modifier(RecordDeletionUndoOverlay(bottomPadding: bottomPadding))
+    func recordDeletionUndoBanner(bottomPadding: CGFloat = 8, isEnabled: Bool = true) -> some View {
+        modifier(RecordDeletionUndoOverlay(bottomPadding: bottomPadding, isEnabled: isEnabled))
     }
 }

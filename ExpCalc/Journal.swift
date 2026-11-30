@@ -12,6 +12,7 @@ struct TrackerView: View {
     @State private var day = Date.now
     @State private var activeTab: TrackerTab = .diary
     @State private var profilePath: [ProfileRoute] = []
+    @State private var isWaterDetailOpen = false
     @State private var isFoodSearchOpen = false
     @State private var foodDiarySnapshot: FoodDiarySnapshot?
     @State private var addButtonCenterY: CGFloat?
@@ -89,7 +90,7 @@ struct TrackerView: View {
         TabView(selection: $activeTab) {
             Tab(TrackerTab.diary.title, systemImage: TrackerTab.diary.icon, value: .diary) {
                 JournalView(
-                    api: api, day: $day, goals: goalDay == selectedDay ? dailyGoals : nil,
+                    api: api, day: $day, isWaterDetailOpen: $isWaterDetailOpen, goals: goalDay == selectedDay ? dailyGoals : nil,
                     goalsError: goalsError, retryGoals: { Task { await loadGoals() } }, revision: revision,
                     addMeal: { entries in
                         foodDiarySnapshot = FoodDiarySnapshot(
@@ -101,7 +102,7 @@ struct TrackerView: View {
                     bottomInset: contentInset,
                     header: { if isProMode { tabControl } }
                 )
-                .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
+                .recordDeletionUndoBanner(bottomPadding: undoBottomPadding, isEnabled: !isWaterDetailOpen)
                 .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
@@ -451,6 +452,7 @@ private struct JournalView<Header: View>: View {
     @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
     let api: APIClient
     @Binding var day: Date
+    @Binding var isWaterDetailOpen: Bool
     let goals: Goals?
     let goalsError: String?
     let retryGoals: () -> Void
@@ -536,7 +538,7 @@ private struct JournalView<Header: View>: View {
             ProgressView().frame(maxWidth: .infinity).expCard()
         }
 
-        WaterTracker(day: day, userID: api.userID)
+        WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen)
             .id(key)
 
         VStack(alignment: .leading, spacing: 12) {

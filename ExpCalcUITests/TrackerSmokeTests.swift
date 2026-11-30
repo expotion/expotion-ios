@@ -147,6 +147,90 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testUndoWaterDeletion() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest"]
+        app.launch()
+
+        let summary = app.descendants(matching: .any)["water.summary"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+        app.buttons["water.quick.500"].tap()
+        let volumeAfterAdding = summary.value as? String
+        XCTAssertFalse(app.buttons["recordDeletion.undo"].exists)
+        summary.tap()
+
+        let waterRows = app.descendants(matching: .any).matching(identifier: "water.entry.500")
+        let row = waterRows.firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        let count = waterRows.count
+
+        row.swipeLeft()
+        app.buttons["Удалить"].tap()
+        let undo = app.buttons["recordDeletion.undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 2))
+        XCTAssertEqual(waterRows.count, count - 1)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "Отмена удаления воды"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        undo.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 2))
+        XCTAssertEqual(waterRows.count, count)
+
+        app.buttons["Назад"].tap()
+        XCTAssertEqual(summary.value as? String, volumeAfterAdding)
+    }
+
+    @MainActor
+    func testUndoMealDeletionFromEditor() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+
+        let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
+        XCTAssertTrue(meal.waitForExistence(timeout: 8))
+        meal.tap()
+        let delete = app.buttons["Удалить"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 8))
+        if !delete.isHittable { app.swipeUp() }
+        delete.tap()
+        let confirmation = app.sheets.buttons["Удалить"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.tap()
+
+        let undo = app.buttons["recordDeletion.undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 2))
+        XCTAssertFalse(meal.exists)
+        undo.tap()
+        XCTAssertTrue(meal.waitForExistence(timeout: 2))
+    }
+
+    @MainActor
+    func testUndoWeightDeletion() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+
+        app.buttons["tracker.tab.dashboard"].tap()
+        let remove = app.buttons["Удалить запись веса"]
+        for _ in 0..<3 where !remove.isHittable { app.swipeUp() }
+        XCTAssertTrue(remove.isHittable)
+        remove.tap()
+        let confirmation = app.sheets.buttons["Удалить"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.tap()
+
+        let undo = app.buttons["recordDeletion.undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 2))
+        XCTAssertFalse(remove.exists)
+        undo.tap()
+        XCTAssertTrue(remove.waitForExistence(timeout: 2))
+    }
+
+    @MainActor
     func testStandardModeSearchAndProPreference() {
         continueAfterFailure = false
         let app = XCUIApplication()
