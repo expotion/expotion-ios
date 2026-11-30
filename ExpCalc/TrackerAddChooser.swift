@@ -45,12 +45,12 @@ struct TrackerAddChooser: View {
             Button(action: search) {
                 Label("Добавить продукт", systemImage: "plus")
                     .expFont(.headline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(maxWidth: .infinity, minHeight: actionHeight)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.tint(ExpCalcStyle.green).interactive(), in: .capsule)
+            .glassEffect(.regular.interactive(), in: .capsule)
             .accessibilityIdentifier("tracker.addProduct")
             .padding(.bottom, actionBottomPadding)
         }

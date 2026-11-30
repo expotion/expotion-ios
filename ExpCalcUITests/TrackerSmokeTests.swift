@@ -27,9 +27,8 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(amount.waitForExistence(timeout: 8))
         amount.tap()
         amount.typeText("5")
-        let save = app.buttons["saveFoodAmount"]
-        XCTAssertTrue(save.isEnabled)
-        save.tap()
+        XCTAssertTrue(app.buttons["saveFoodAmount"].isEnabled)
+        submitFromKeyboard(in: app)
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 8))
     }
 
@@ -103,7 +102,7 @@ final class TrackerSmokeTests: XCTestCase {
         calories.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previousValue.count))
         calories.typeText("2345")
         XCTAssertEqual(calories.value as? String, "2345")
-        app.buttons["Сохранить"].tap()
+        submitFromKeyboard(in: app)
 
         // The day keeps its midnight snapshot, while the editor shows the newly saved goal.
         let todayGoal = NSPredicate(format: "label MATCHES %@", ".*2[^0-9]?000.*")
@@ -118,6 +117,33 @@ final class TrackerSmokeTests: XCTestCase {
         let historicalGoal = NSPredicate(format: "label MATCHES %@", ".*1[^0-9]?800.*")
         expectation(for: historicalGoal, evaluatedWith: goals)
         waitForExpectations(timeout: 8)
+    }
+
+    @MainActor
+    func testSaveWaterFromKeyboardWithoutUndoBanner() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest"]
+        app.launch()
+
+        let summary = app.descendants(matching: .any)["water.summary"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+        let initialValue = summary.value as? String
+        app.buttons["water.quick.50"].tap()
+        XCTAssertNotEqual(summary.value as? String, initialValue)
+        XCTAssertFalse(app.buttons["Отменить"].exists)
+
+        let afterPreset = summary.value as? String
+        app.buttons["Другой объём воды"].tap()
+        let amount = app.textFields["water.amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 8))
+        amount.tap()
+        amount.typeText("137")
+        submitFromKeyboard(in: app)
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: amount)
+        waitForExpectations(timeout: 8)
+        XCTAssertNotEqual(summary.value as? String, afterPreset)
+        XCTAssertFalse(app.buttons["Отменить"].exists)
     }
 
     @MainActor
@@ -313,13 +339,11 @@ final class TrackerSmokeTests: XCTestCase {
         result.tap()
         XCTAssertTrue(grams.waitForExistence(timeout: 8))
         XCTAssertEqual(grams.value as? String, "125")
-        let done = app.buttons["Готово"]
-        if done.exists && done.isHittable { done.tap() }
+        XCTAssertFalse(app.buttons["Готово"].exists)
         XCTAssertTrue(app.staticTexts["сейчас"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["осталось"].exists)
         let save = app.buttons["saveFoodAmount"]
-        if !save.isHittable { app.swipeUp() }
-        save.tap()
+        submitFromKeyboard(in: app)
 
         XCTAssertTrue(trackerNavigation.waitForExistence(timeout: 8))
         let addedPortion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "125")).firstMatch
@@ -383,6 +407,15 @@ final class TrackerSmokeTests: XCTestCase {
         }
         app.buttons["Цели"].tap()
         XCTAssertTrue(app.textFields["goals.calories"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func submitFromKeyboard(in app: XCUIApplication) {
+        let enter = app.keyboards.buttons.matching(NSPredicate(
+            format: "identifier =[c] %@ OR label IN %@", "Return", ["Return", "return", "Ввод", "Ввод строки"]
+        )).firstMatch
+        XCTAssertTrue(enter.waitForExistence(timeout: 5))
+        enter.tap()
     }
 
     @MainActor

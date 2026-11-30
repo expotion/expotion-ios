@@ -137,13 +137,13 @@ struct TrackerView: View {
             Image(systemName: "plus")
                 .font(.title2.weight(.semibold))
                 .frame(width: ExpCalcStyle.addButtonSize, height: ExpCalcStyle.addButtonSize)
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
         }
         .background {
             ScreenFrameReader { addButtonCenterY = $0.midY }
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.tint(ExpCalcStyle.green).interactive(), in: .circle)
+        .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel("Добавить")
         .accessibilityIdentifier("tracker.add")
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -512,7 +512,7 @@ private struct JournalView<Header: View>: View {
                         .frame(minHeight: dateControlHeight)
                 }
                 .expFont(.caption, weight: .medium)
-                .foregroundStyle(ExpCalcStyle.green)
+                .foregroundStyle(.primary)
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .capsule)
                 .accessibilityIdentifier("diary.calendar")
@@ -527,7 +527,9 @@ private struct JournalView<Header: View>: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Не удалось загрузить цели").expFont(.headline)
                 Text(goalsError).foregroundStyle(.secondary)
-                Button("Повторить", action: retryGoals).buttonStyle(.glass)
+                Button("Повторить", action: retryGoals)
+                    .buttonStyle(.glass)
+                    .tint(.primary)
             }.expCard()
         } else {
             ProgressView().frame(maxWidth: .infinity).expCard()
@@ -543,12 +545,15 @@ private struct JournalView<Header: View>: View {
                 Button("Добавить", systemImage: "plus") { addMeal(loadedDay == key && issue == nil ? entries : nil) }
                     .expFont(.subheadline)
                     .buttonStyle(.glass)
+                    .tint(.primary)
             }
             if let issue {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Не удалось загрузить дневник").expFont(.headline)
                     Text(issue).foregroundStyle(.secondary)
-                    Button("Повторить") { Task { await load() } }.buttonStyle(.glass)
+                    Button("Повторить") { Task { await load() } }
+                        .buttonStyle(.glass)
+                        .tint(.primary)
                 }.expCard()
             } else if loadedDay != key {
                 ProgressView().frame(maxWidth: .infinity).expCard()
@@ -558,7 +563,9 @@ private struct JournalView<Header: View>: View {
                     Text("Тут пока пусто").expFont(.headline)
                     Text("Добавь первый приём пищи, чтобы увидеть калории за день.")
                         .expFont(.subheadline).foregroundStyle(.secondary)
-                    Button("Добавить приём") { addMeal(entries) }.buttonStyle(.glassProminent)
+                    Button("Добавить приём") { addMeal(entries) }
+                        .buttonStyle(.glassProminent)
+                        .tint(.primary)
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity).expCard(padding: 26)
@@ -687,6 +694,7 @@ private struct SummaryView: View {
                     .expFont(.caption, weight: .medium)
             }
             .buttonStyle(.glass)
+            .tint(.primary)
             .accessibilityIdentifier("diary.calorieGoal")
             Text(format(calories, 0)).expFont(.calorieTotal, weight: .semibold)
                 .monospacedDigit().tracking(-1.5).lineLimit(1).minimumScaleFactor(0.55)
@@ -696,15 +704,19 @@ private struct SummaryView: View {
     }
 
     private func ring(_ value: Double) -> some View {
-        ZStack {
-            Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 11)
+        let lineWidth: CGFloat = 22
+        return ZStack {
+            Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: lineWidth)
             if value > 0 {
                 Circle().trim(from: 0, to: value)
-                    .stroke(ExpCalcStyle.greenGradient, style: StrokeStyle(lineWidth: 11, lineCap: .round))
-                    .rotationEffect(.degrees(-90)).padding(5.5)
+                    .stroke(ExpCalcStyle.greenGradient, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).padding(lineWidth / 2)
             }
             Text(value, format: .percent.precision(.fractionLength(0)))
                 .expFont(.headline).monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .padding(.horizontal, lineWidth + 3)
         }
         .frame(width: 110, height: 110)
         .accessibilityElement(children: .ignore)
@@ -733,7 +745,7 @@ private struct SummaryView: View {
                     Capsule().fill(color).frame(width: geometry.size.width * fraction(value, goal))
                 }
             }
-            .frame(height: 5).accessibilityHidden(true)
+            .frame(height: 10).accessibilityHidden(true)
             Text("из \(format(goal, 0)) г").expFont(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

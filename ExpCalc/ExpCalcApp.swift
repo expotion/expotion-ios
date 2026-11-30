@@ -107,7 +107,7 @@ private struct SessionView: View {
                     .textContentType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .submitLabel(.go)
+                    .submitLabel(.return)
                     .focused($emailFocused)
                     .onSubmit(signIn)
                     .padding(.horizontal, 16)
@@ -129,6 +129,7 @@ private struct SessionView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent)
+                .tint(.primary)
                 .controlSize(.large)
                 .disabled(signingIn || !address.contains("@"))
                 .accessibilityIdentifier("login.submit")

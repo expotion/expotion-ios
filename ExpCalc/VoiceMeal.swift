@@ -55,6 +55,8 @@ struct VoiceMealEditorView: View {
                     if !saving { close() }
                 }) {
                     review
+                        .submitLabel(.return)
+                        .onSubmit { Task { await save() } }
                 }
             } else {
                 VStack(spacing: 10) {
@@ -112,7 +114,7 @@ struct VoiceMealEditorView: View {
                             }
                         HStack(spacing: 4) {
                             TextField("0", text: $row.grams)
-                                .keyboardType(.decimalPad)
+                                .keyboardType(.numbersAndPunctuation)
                                 .multilineTextAlignment(.trailing)
                                 .accessibilityLabel("Вес в граммах")
                                 .frame(width: 38)
@@ -190,6 +192,7 @@ struct VoiceMealEditorView: View {
             Text("Записать ещё раз").frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.glass)
+        .tint(.primary)
         .disabled(saving || rows.contains { $0.saved })
         Button {
             Task { await save() }
@@ -199,7 +202,7 @@ struct VoiceMealEditorView: View {
                 .frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.glassProminent)
-        .tint(ExpCalcStyle.green)
+        .tint(.primary)
         .disabled(!canSave)
     }
 

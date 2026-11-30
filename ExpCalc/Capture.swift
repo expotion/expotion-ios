@@ -51,7 +51,9 @@ struct BarcodeCaptureView: View {
             }
             Section("Ручной ввод") {
                 TextField("Штрихкод", text: $manualCode)
-                    .keyboardType(.numberPad)
+                    .keyboardType(.numbersAndPunctuation)
+                    .submitLabel(.return)
+                    .onSubmit(submitManualCode)
                     .textContentType(nil)
                     .expInputSurface()
                     .padding(.bottom, 6)
@@ -59,9 +61,7 @@ struct BarcodeCaptureView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .accessibilityIdentifier("barcode-input")
-                Button("Найти продукт", systemImage: "magnifyingglass") {
-                    if let validatedCode { onCode(validatedCode) }
-                }
+                Button("Найти продукт", systemImage: "magnifyingglass", action: submitManualCode)
                 .disabled(validatedCode == nil)
             }
         }
@@ -91,6 +91,10 @@ struct BarcodeCaptureView: View {
                 cameraProblem = "Камера недоступна. Введите код вручную."
             }
         }
+    }
+
+    private func submitManualCode() {
+        if let validatedCode { onCode(validatedCode) }
     }
 
     private var cameraControls: some View {
@@ -490,7 +494,7 @@ struct VoiceCaptureView: View {
                             .expFont(.subheadline)
                             .foregroundStyle(.red)
                         if needsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
-                            Button("Открыть настройки") { openURL(url) }.buttonStyle(.glass)
+                            Button("Открыть настройки") { openURL(url) }.buttonStyle(.glass).tint(.primary)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -564,7 +568,7 @@ struct VoiceCaptureView: View {
                             HStack(spacing: 8) {
                                 Image(systemName: playback == nil ? "play.fill" : "pause.fill")
                                     .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(ExpCalcStyle.green)
+                                    .foregroundStyle(.primary)
                                 VoiceWaveform(levels: previewSamples, tint: ExpCalcStyle.green)
                                 duration(recordedDuration)
                             }
@@ -575,7 +579,7 @@ struct VoiceCaptureView: View {
                         .accessibilityLabel(playback == nil ? "Прослушать запись" : "Приостановить воспроизведение")
                         .accessibilityValue(Duration.seconds(Int(recordedDuration)).formatted(.time(pattern: .minuteSecond)))
                     }
-                    roundButton("Распознать запись", icon: "arrow.up", tint: ExpCalcStyle.green, action: sendRecording)
+                    roundButton("Распознать запись", icon: "arrow.up", action: sendRecording)
                 } else {
                     capsule {
                         Button(action: requestRecording) {
@@ -588,7 +592,7 @@ struct VoiceCaptureView: View {
                         .buttonStyle(.plain)
                         .disabled(isRequestingPermission)
                     }
-                    roundButton("Начать запись", icon: "mic.fill", tint: ExpCalcStyle.green, action: requestRecording)
+                    roundButton("Начать запись", icon: "mic.fill", action: requestRecording)
                         .disabled(isRequestingPermission)
                 }
             }

@@ -18,6 +18,7 @@ struct DiaryCalendarSheet: View {
                 .accessibilityIdentifier("diary.datePicker")
             Button("Сегодня") { day = .now; close() }
                 .buttonStyle(.glass)
+                .tint(.primary)
         }
         .padding(20)
         .presentationDetents([.height(470), .large])
@@ -29,7 +30,7 @@ struct ExpIconButton: View {
     let title: String
     let icon: String
     var size: CGFloat = 44
-    var color: Color = ExpCalcStyle.green
+    var color: Color = .primary
     var role: ButtonRole?
     let action: () -> Void
 
