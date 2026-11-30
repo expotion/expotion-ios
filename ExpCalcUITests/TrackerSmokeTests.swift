@@ -68,7 +68,7 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
-    func testOpenBarcodeFromNativeMenu() {
+    func testOpenBarcodeFromProMenu() {
         let app = XCUIApplication()
         app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
         app.launch()
@@ -76,8 +76,8 @@ final class TrackerSmokeTests: XCTestCase {
         app.buttons["tracker.menu"].tap()
         let barcode = app.buttons["Отсканировать штрихкод"]
         XCTAssertTrue(barcode.waitForExistence(timeout: 8))
-        // Read the icon's position to avoid the system menu's scroll indicator.
-        barcode.images["barcode.viewfinder"].tap()
+        XCTAssertGreaterThanOrEqual(barcode.frame.height, 50)
+        barcode.tap()
         let manual = app.buttons["barcode.camera.manual"]
         let back = app.buttons["barcode.camera.back"]
         XCTAssertTrue(manual.waitForExistence(timeout: 8))
@@ -163,6 +163,41 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertEqual(barcodeField.value as? String, "00009999")
         XCTAssertEqual(name.value as? String, "Draft barcode")
         XCTAssertEqual(brand.value as? String, "Draft brand")
+    }
+
+    @MainActor
+    func testDiaryCalendarAndSwipeSummaryToChangeDays() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+
+        let calendar = app.buttons["diary.calendar"]
+        XCTAssertTrue(calendar.waitForExistence(timeout: 8))
+        calendar.tap()
+        let close = app.buttons["Закрыть календарь"]
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        XCTAssertTrue(close.isHittable)
+        XCTAssertTrue(app.staticTexts["Дата"].exists)
+        close.tap()
+
+        let ring = app.descendants(matching: .any)["diary.calorieRing"].firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 8))
+        let y = (ring.frame.midY - app.frame.minY) / app.frame.height
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.24, dy: y))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: y))
+        let next = app.buttons["Следующий день"]
+        XCTAssertFalse(next.isEnabled)
+        left.press(forDuration: 0.05, thenDragTo: right)
+        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: next)
+        waitForExpectations(timeout: 8)
+
+        let goal = app.buttons["diary.calorieGoal"]
+        expectation(for: NSPredicate(format: "label MATCHES %@", ".*1[^0-9]?800.*"), evaluatedWith: goal)
+        waitForExpectations(timeout: 8)
+        right.press(forDuration: 0.05, thenDragTo: left)
+        expectation(for: NSPredicate(format: "enabled == false"), evaluatedWith: next)
+        waitForExpectations(timeout: 8)
     }
 
     @MainActor

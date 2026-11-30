@@ -15,6 +15,16 @@ enum BarcodeQuery {
     }
 }
 
+struct BarcodeLoadingIndicator: View {
+    var body: some View {
+        ProgressView()
+            .controlSize(.large)
+            .padding(14)
+            .glassEffect(.regular, in: .circle)
+            .accessibilityLabel("Поиск продукта по штрихкоду")
+    }
+}
+
 struct BarcodeCameraOverlay: View {
     let onCode: (String) -> Void
     let onBack: () -> Void

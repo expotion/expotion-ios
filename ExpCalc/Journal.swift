@@ -470,6 +470,11 @@ private enum TrackerSheet {
 
 private struct JournalView<Header: View>: View {
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var summaryDrag = SummaryDrag()
+    @State private var summaryWidth: CGFloat = 0
+    @State private var summaryHeight: CGFloat = 0
+    @State private var summarySlide: CGFloat?
     @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
     let api: APIClient
     @Binding var day: Date
@@ -545,19 +550,7 @@ private struct JournalView<Header: View>: View {
             }
         }
 
-        if let goals {
-            SummaryView(entries: shownEntries, goals: goals, editGoals: editGoals)
-        } else if let goalsError {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Не удалось загрузить цели").expFont(.headline)
-                Text(goalsError).foregroundStyle(.secondary)
-                Button("Повторить", action: retryGoals)
-                    .buttonStyle(.glass)
-                    .tint(.primary)
-            }.expCard()
-        } else {
-            ProgressView().frame(maxWidth: .infinity).expCard()
-        }
+        summaryPager
 
         WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen)
             .id(key)
@@ -601,6 +594,103 @@ private struct JournalView<Header: View>: View {
     }
     .frame(maxWidth: 680).padding(.horizontal, 16).padding(.bottom, 12)
     .frame(maxWidth: .infinity)
+    }
+
+    private var summaryPager: some View {
+        summaryContent
+            .frame(minHeight: goalsError == nil && (loadedDay != key || goals == nil) ? summaryHeight : nil)
+            .contentShape(Rectangle())
+            .offset(x: summarySlide ?? summaryDrag.offset)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                summaryWidth = size.width
+                if loadedDay == key, goals != nil { summaryHeight = size.height }
+            }
+            .simultaneousGesture(summaryGesture)
+    }
+
+    @ViewBuilder
+    private var summaryContent: some View {
+        if let goals, loadedDay == key {
+            SummaryView(entries: shownEntries, goals: goals, editGoals: editGoals)
+        } else if let goalsError {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Не удалось загрузить цели").expFont(.headline)
+                Text(goalsError).foregroundStyle(.secondary)
+                Button("Повторить", action: retryGoals)
+                    .buttonStyle(.glass)
+                    .tint(.primary)
+            }
+            .expCard()
+        } else if issue != nil {
+            Text("Итоги дня недоступны")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .expCard()
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: max(0, summaryHeight - 2 * ExpCalcStyle.diaryCardContentInset))
+                .expCard(padding: ExpCalcStyle.diaryCardContentInset)
+        }
+    }
+
+    private var summaryGesture: some Gesture {
+        DragGesture(minimumDistance: 15)
+            .updating($summaryDrag) { value, state, _ in
+                guard summarySlide == nil else { return }
+                if state.axis == nil {
+                    state.axis = abs(value.translation.width) > abs(value.translation.height) * 1.2
+                        ? .horizontal : .vertical
+                }
+                if state.axis == .horizontal {
+                    let x = value.translation.width
+                    state.offset = reduceMotion ? 0 : (x < 0 && isToday ? x * 0.15 : x)
+                }
+            }
+            .onEnded { value in
+                guard summarySlide == nil else { return }
+                let x = value.translation.width
+                guard summaryDrag.axis != .vertical, abs(x) > abs(value.translation.height) * 1.2 else { return }
+                let projected = value.predictedEndTranslation.width
+                let pastThreshold = abs(x) > 52 || (abs(x) > 24 && abs(projected) > 95 && x * projected > 0)
+                guard pastThreshold, x > 0 || !isToday else { return }
+                slideDay(x > 0 ? -1 : 1, startingOffset: x)
+            }
+    }
+
+    private func slideDay(_ amount: Int, startingOffset: CGFloat) {
+        guard let next = adjacentDay(amount) else { return }
+        guard !reduceMotion, summaryWidth > 0 else {
+            day = next
+            return
+        }
+        let startingDay = key
+        let edge = amount < 0 ? summaryWidth : -summaryWidth
+        summarySlide = startingOffset
+        withAnimation(.easeOut(duration: 0.16), completionCriteria: .logicallyComplete) {
+            summarySlide = edge
+        } completion: {
+            guard key == startingDay else {
+                summarySlide = nil
+                return
+            }
+            day = next
+            summarySlide = -edge
+            Task { @MainActor in
+                await Task.yield()
+                withAnimation(.easeOut(duration: 0.22), completionCriteria: .logicallyComplete) {
+                    summarySlide = 0
+                } completion: {
+                    summarySlide = nil
+                }
+            }
+        }
+    }
+
+    private struct SummaryDrag {
+        var axis: Axis?
+        var offset: CGFloat = 0
     }
 
     private func entryCard(_ entry: Entry) -> some View {
@@ -649,7 +739,15 @@ private struct JournalView<Header: View>: View {
     }
 
     private func move(_ amount: Int) {
-        if let next = Calendar.current.date(byAdding: .day, value: amount, to: day) { day = next }
+        guard summarySlide == nil, let next = adjacentDay(amount) else { return }
+        day = next
+    }
+
+    private func adjacentDay(_ amount: Int) -> Date? {
+        guard let next = Calendar.current.date(byAdding: .day, value: amount, to: day),
+              Calendar.current.startOfDay(for: next) <= Calendar.current.startOfDay(for: .now)
+        else { return nil }
+        return next
     }
 
     private func load() async {
@@ -754,6 +852,7 @@ private struct SummaryView: View {
         .frame(width: 110, height: 110)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Дневная цель по калориям")
+        .accessibilityIdentifier("diary.calorieRing")
         .accessibilityValue(value.formatted(.percent.precision(.fractionLength(0))))
     }
 

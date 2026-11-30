@@ -113,9 +113,7 @@ struct BarcodeCaptureView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 60)
         } else if resolving {
-            ProgressView("Ищем продукт")
-                .padding(12)
-                .glassEffect(.regular, in: .capsule)
+            BarcodeLoadingIndicator()
         } else if scannedCode != nil {
             Button("Сканировать ещё раз", systemImage: "barcode.viewfinder") {
                 scannedCode = nil
