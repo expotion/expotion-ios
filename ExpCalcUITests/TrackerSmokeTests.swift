@@ -385,9 +385,15 @@ final class TrackerSmokeTests: XCTestCase {
         let dashboard = app.buttons["tracker.tab.dashboard"]
         XCTAssertTrue(dashboard.exists)
         dashboard.tap()
-        XCTAssertTrue(app.staticTexts["Прогресс веса"].waitForExistence(timeout: 8))
-        menu.tap()
-        app.buttons["Записать вес"].tap()
+        let weightTitle = app.staticTexts["Вес"]
+        let dashboardBack = app.buttons["dashboard.back"]
+        let dashboardAddWeight = app.buttons["dashboard.addWeight"]
+        XCTAssertTrue(weightTitle.waitForExistence(timeout: 8))
+        XCTAssertTrue(dashboardBack.exists)
+        XCTAssertTrue(dashboardAddWeight.exists)
+        XCTAssertEqual(dashboardBack.frame.size, dashboardAddWeight.frame.size)
+        XCTAssertEqual(weightTitle.frame.midX, (dashboardBack.frame.midX + dashboardAddWeight.frame.midX) / 2, accuracy: 1)
+        dashboardAddWeight.tap()
         let weightDate = app.buttons["weight.openCalendar"]
         XCTAssertTrue(weightDate.waitForExistence(timeout: 8))
         weightDate.tap()
@@ -395,6 +401,8 @@ final class TrackerSmokeTests: XCTestCase {
         closeCalendar.tap()
         app.buttons["Закрыть"].tap()
         XCTAssertFalse(app.buttons["Выйти"].exists)
+        dashboardBack.tap()
+        XCTAssertTrue(app.staticTexts["Приёмы пищи"].waitForExistence(timeout: 8))
         app.buttons["tracker.tab.profile"].tap()
         XCTAssertTrue(app.staticTexts["ExpCalc"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Выйти"].exists)

@@ -1,0 +1,143 @@
+import SwiftUI
+
+@MainActor
+@Observable
+final class RecordDeletionUndo {
+    enum ID: Hashable {
+        case meal(String)
+        case weight(String)
+        case water(UUID)
+    }
+
+    struct Banner {
+        let title: String
+        let deadline: Date
+        let interval: TimeInterval
+    }
+
+    private var pending: [ID: () async throws -> Void] = [:]
+    // Keep saved deletions hidden from diary and chart snapshots until the session ends.
+    private var hidden: Set<ID> = []
+    private var timer: Task<Void, Never>?
+    private let duration: Duration
+    private(set) var banner: Banner?
+    private(set) var failure: String?
+
+    init(duration: Duration = .seconds(5)) {
+        self.duration = duration
+    }
+
+    func isHidden(_ id: ID) -> Bool {
+        hidden.contains(id)
+    }
+
+    func schedule(_ id: ID, title: String, commit: @escaping () async throws -> Void) {
+        guard hidden.insert(id).inserted else { return }
+        pending[id] = commit
+        let seconds = duration.components
+        let interval = Double(seconds.seconds) + Double(seconds.attoseconds) / 1e18
+        let deadline = Date.now.addingTimeInterval(interval)
+        banner = Banner(title: pending.count == 1 ? title : "Удалено записей: \(pending.count)", deadline: deadline, interval: interval)
+        timer?.cancel()
+        timer = Task {
+            do { try await Task.sleep(for: duration) }
+            catch { return }
+            await commitPending()
+        }
+    }
+
+    func undo() {
+        timer?.cancel()
+        timer = nil
+        hidden.subtract(pending.keys)
+        pending.removeAll()
+        banner = nil
+    }
+
+    func dismissFailure() {
+        failure = nil
+    }
+
+    private func commitPending() async {
+        let deletions = pending
+        pending.removeAll()
+        banner = nil
+        timer = nil
+        for (id, commit) in deletions {
+            do {
+                try await commit()
+            } catch {
+                hidden.remove(id)
+                failure = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct RecordDeletionUndoOverlay: ViewModifier {
+    @Environment(RecordDeletionUndo.self) private var undo
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let bottomPadding: CGFloat
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            Group {
+                if let banner = undo.banner {
+                    HStack(spacing: 12) {
+                        TimelineView(.periodic(from: .now, by: reduceMotion ? 1 : 1.0 / 30)) { context in
+                            let remaining = max(0, banner.deadline.timeIntervalSince(context.date))
+                            let fraction = banner.interval > 0 ? min(1, remaining / banner.interval) : 0
+                            ZStack {
+                                Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 2)
+                                Circle().trim(from: 0, to: fraction)
+                                    .stroke(.primary.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                                Text(Int(ceil(remaining)).formatted())
+                                    .expFont(.caption2, weight: .semibold)
+                                    .monospacedDigit()
+                            }
+                            .frame(width: 32, height: 32)
+                            .accessibilityHidden(true)
+                        }
+                        Text(banner.title)
+                            .expFont(.subheadline, weight: .semibold)
+                        Spacer(minLength: 0)
+                        Button("Отменить", action: undo.undo)
+                            .expFont(.subheadline, weight: .semibold)
+                            .foregroundStyle(ExpCalcStyle.green)
+                            .padding(.horizontal, 4)
+                            .frame(minHeight: 44)
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("recordDeletion.undo")
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .accessibilityIdentifier("recordDeletion.banner")
+                } else if let failure = undo.failure {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Не удалось удалить запись").expFont(.subheadline, weight: .semibold)
+                            Text(failure).expFont(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        ExpIconButton(title: "Закрыть", icon: "xmark", action: undo.dismissFailure)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                }
+            }
+            .frame(maxWidth: 460)
+            .glassEffect(.regular, in: .rect(cornerRadius: 20))
+            .padding(.horizontal, 16)
+            .padding(.bottom, bottomPadding)
+            .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 12)))
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: undo.banner != nil || undo.failure != nil)
+    }
+}
+
+extension View {
+    func recordDeletionUndoBanner(bottomPadding: CGFloat = 8) -> some View {
+        modifier(RecordDeletionUndoOverlay(bottomPadding: bottomPadding))
+    }
+}

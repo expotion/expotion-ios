@@ -8,6 +8,7 @@ struct TrackerView: View {
 
     @AppStorage("expcalc.proMode") private var isProMode = false
     @Environment(\.scenePhase) private var scenePhase
+    @State private var deletionUndo = RecordDeletionUndo()
     @State private var day = Date.now
     @State private var activeTab: TrackerTab = .diary
     @State private var profilePath: [ProfileRoute] = []
@@ -53,6 +54,7 @@ struct TrackerView: View {
                     focusesSearchOnEntry: foodDiarySnapshot == nil,
                     onSaved: refresh
                 )
+                .recordDeletionUndoBanner(bottomPadding: ExpCalcStyle.composerScrollInset)
                 .background(ExpCalcStyle.canvas.ignoresSafeArea())
             }
         }
@@ -80,6 +82,7 @@ struct TrackerView: View {
                 .presentationBackground(ExpCalcStyle.canvas)
             }
         }
+        .environment(deletionUndo)
     }
 
     private var mainScreen: some View {
@@ -98,18 +101,22 @@ struct TrackerView: View {
                     bottomInset: contentInset,
                     header: { if isProMode { tabControl } }
                 )
+                .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
                 .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
             Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
-                DashboardView(api: api, revision: revision, isProMode: isProMode, addWeight: { sheet = .weight }, bottomInset: contentInset) {
+                DashboardView(api: api, revision: revision, isProMode: isProMode, back: { activeTab = .diary }, addWeight: { sheet = .weight }, bottomInset: contentInset) {
                     if isProMode { tabControl }
                 }
+                .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
                 .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
             Tab(TrackerTab.profile.title, systemImage: TrackerTab.profile.icon, value: .profile) {
-                profileTab.toolbar(tabBarVisibility, for: .tabBar)
+                profileTab
+                    .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
+                    .toolbar(tabBarVisibility, for: .tabBar)
             }
         }
         .overlay(alignment: .bottom) {
@@ -130,6 +137,7 @@ struct TrackerView: View {
     }
 
     private var tabBarVisibility: Visibility { isProMode ? .hidden : .visible }
+    private var undoBottomPadding: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 8 }
     private var contentInset: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 0 }
 
     private var addControl: some View {
@@ -453,13 +461,14 @@ private struct JournalView<Header: View>: View {
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @State private var entries: [Entry] = []
+    @Environment(RecordDeletionUndo.self) private var deletionUndo
     @State private var loadedDay: String?
     @State private var issue: String?
     @State private var showCalendar = false
 
     private var key: String { DiaryDay.key(day) }
     private var dateControlHeight: CGFloat { max(ExpCalcStyle.dayControlSize, dateTextHeight) }
-    private var shownEntries: [Entry] { loadedDay == key ? entries : [] }
+    private var shownEntries: [Entry] { loadedDay == key ? entries.filter { !deletionUndo.isHidden(.meal($0.id)) } : [] }
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
 
     var body: some View {
@@ -594,9 +603,8 @@ private struct JournalView<Header: View>: View {
         }
         .expCard(padding: 14, horizontalPadding: ExpCalcStyle.diaryCardContentInset, radius: ExpCalcStyle.mediumCardRadius)
         .diarySwipeDelete {
-            Task {
-                do { try await api.deleteEntry(id: entry.id); await load() }
-                catch { issue = error.localizedDescription }
+            deletionUndo.schedule(.meal(entry.id), title: "Запись питания удалена") {
+                try await api.deleteEntry(id: entry.id)
             }
         }
     }
