@@ -126,11 +126,11 @@ private struct NutritionCard: View {
 
             VStack(spacing: compact ? 3 : 6) {
                 MacroBar(label: "Б", name: "Белки", value: nutrition.protein, goal: nutrition.proteinGoal,
-                         color: compact ? .primary : .blue, compact: compact)
+                         mode: nutrition.goalMode, color: compact ? .primary : .blue, compact: compact)
                 MacroBar(label: "Ж", name: "Жиры", value: nutrition.fat, goal: nutrition.fatGoal,
-                         color: compact ? .primary : .orange, compact: compact)
+                         mode: nutrition.goalMode, color: compact ? .primary : .orange, compact: compact)
                 MacroBar(label: "У", name: "Углеводы", value: nutrition.carbs, goal: nutrition.carbGoal,
-                         color: compact ? .primary : .purple, compact: compact)
+                         mode: nutrition.goalMode, color: compact ? .primary : .purple, compact: compact)
             }
             .frame(maxWidth: .infinity)
 
@@ -162,12 +162,13 @@ private struct CalorieRing: View {
 
     var body: some View {
         let progress = nutrition.calorieProgress
+        let dimsBase = compact && progress.mode != .gain && progress.overflow > 0
         ZStack {
             CalorieProgressRing(
                 progress: progress,
                 width: strokeWidth,
                 track: .primary.opacity(0.16),
-                baseStyle: compact ? Color.primary.opacity(progress.overflow > 0 ? 0.55 : 1) : .green
+                baseStyle: compact ? Color.primary.opacity(dimsBase ? 0.55 : 1) : .green
             )
             VStack(spacing: compact ? 1 : 3) {
                 Text(progress.ratio, format: .percent.precision(.fractionLength(0)))
@@ -193,12 +194,13 @@ private struct MacroBar: View {
     let name: String
     let value: Double
     let goal: Double
+    let mode: NutritionGoalMode
     let color: Color
     let compact: Bool
 
-    private var fraction: Double { goal > 0 ? min(1, max(0, value / goal)) : 0 }
-
     var body: some View {
+        let progress = NutritionProgress(value: value, goal: goal, mode: mode)
+        let dimsBase = compact && progress.mode != .gain && progress.overflow > 0
         VStack(spacing: compact ? 1 : 3) {
             HStack(spacing: 2) {
                 Text(label)
@@ -210,16 +212,12 @@ private struct MacroBar: View {
             .font(.system(size: compact ? 9 : 12))
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.primary.opacity(0.14))
-                    if fraction > 0 {
-                        Capsule().fill(color)
-                            .frame(width: geometry.size.width * fraction)
-                    }
-                }
-            }
-            .frame(height: compact ? 2 : 4)
+            NutritionProgressBar(
+                progress: progress,
+                color: color.opacity(dimsBase ? 0.55 : 1),
+                track: .primary.opacity(0.14),
+                height: compact ? 2 : 4
+            )
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
