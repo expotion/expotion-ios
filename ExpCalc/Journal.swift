@@ -579,7 +579,7 @@ private struct JournalView<Header: View>: View {
             }
         }
         .contentMargins(.bottom, bottomInset, for: .scrollContent)
-        .diarySwipeContainer()
+        .recordSwipeContainer()
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .task(id: "\(key):\(revision)") { await load() }
         .task(id: "\(key):\(revision)") { await prefetchSummaries() }
@@ -863,7 +863,7 @@ private struct JournalView<Header: View>: View {
             .buttonStyle(.plain)
         }
         .expCard(padding: 14, horizontalPadding: ExpCalcStyle.diaryCardContentInset, radius: ExpCalcStyle.mediumCardRadius)
-        .diarySwipeDelete {
+        .recordSwipeDelete {
             deletionUndo.schedule(.meal(entry.id), title: "Запись питания удалена") {
                 try await api.deleteEntry(id: entry.id)
                 onMealDeleted()
@@ -900,27 +900,6 @@ private struct JournalView<Header: View>: View {
         } catch {
             guard !Task.isCancelled, requestedDay == key else { return }
             issue = error.localizedDescription
-        }
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func diarySwipeContainer() -> some View {
-        if #available(iOS 27, *) { swipeActionsContainer() }
-        else { self }
-    }
-
-    @ViewBuilder
-    func diarySwipeDelete(_ action: @escaping () -> Void) -> some View {
-        if #available(iOS 27, *) {
-            swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button("Удалить", systemImage: "trash", role: .destructive, action: action)
-            }
-        } else {
-            contextMenu {
-                Button("Удалить", systemImage: "trash", role: .destructive, action: action)
-            }
         }
     }
 }

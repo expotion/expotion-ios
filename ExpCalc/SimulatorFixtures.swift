@@ -52,6 +52,7 @@ private final class FixtureStore: @unchecked Sendable {
     private var added: [Entry] = []
     private var edits: [String: Entry] = [:]
     private var deletedEntryIDs: Set<String> = []
+    private var sampleWeightDeleted = false
     private let fixtureGoalDay = DiaryDay.key(.now)
     private let historicalGoals = Goals(cal: 1800, prot: 135, fat: 60, carb: 225)
     private var goalHistory: [String: Goals] = [:]
@@ -132,7 +133,13 @@ private final class FixtureStore: @unchecked Sendable {
                 }
                 return (200, try encoder.encode(["goals": currentGoals]))
             case ("GET", "/api/weights"):
-                return (200, try encoder.encode(["weights": [Weight(id: "sample", kg: 72.5, date: today)]]))
+                let weights = sampleWeightDeleted ? [] : [Weight(id: "sample", kg: 72.5, date: today)]
+                return (200, try encoder.encode(["weights": weights]))
+            case ("DELETE", "/api/weights"):
+                let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value
+                guard id == "sample" else { return (404, try encoder.encode(["error": "Запись веса не найдена."])) }
+                sampleWeightDeleted = true
+                return (200, try encoder.encode(["success": true]))
             default:
                 return (404, try encoder.encode(["error": "Для этого сценария нет тестовых данных."]))
             }

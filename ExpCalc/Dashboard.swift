@@ -16,7 +16,6 @@ struct DashboardView<Header: View>: View {
     @State private var selectedRange: WeightRange = .month
     @State private var issue: String?
     @State private var loaded = false
-    @State private var pendingRemoval: Weight?
     @State private var todayEntries: [Entry]?
 
     private var todayCalories: Double? {
@@ -52,19 +51,11 @@ struct DashboardView<Header: View>: View {
                 .frame(maxWidth: .infinity)
             }
         }
+        .recordSwipeContainer()
         .contentMargins(.bottom, bottomInset, for: .scrollContent)
         .background(weightCanvas.ignoresSafeArea())
         .task(id: revision) { await load() }
         .refreshable { await load() }
-        .confirmationDialog("Удалить измерение?", isPresented: Binding(
-            get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }
-        ), presenting: pendingRemoval) { weight in
-            Button("Удалить", role: .destructive) {
-                deletionUndo.schedule(.weight(weight.id), title: "Запись веса удалена") {
-                    try await api.deleteWeight(id: weight.id)
-                }
-            }
-        }
         .alert("Не удалось обновить вес", isPresented: Binding(
             get: { issue != nil }, set: { if !$0 { issue = nil } }
         )) {
@@ -170,11 +161,14 @@ struct DashboardView<Header: View>: View {
                             }
                         }
                         Spacer()
-                        ExpIconButton(title: "Удалить запись веса", icon: "xmark", color: .secondary, role: .destructive) {
-                            pendingRemoval = weight
-                        }
                     }
                     .padding(.vertical, 5)
+                    .contentShape(Rectangle())
+                    .recordSwipeDelete {
+                        deletionUndo.schedule(.weight(weight.id), title: "Запись веса удалена") {
+                            try await api.deleteWeight(id: weight.id)
+                        }
+                    }
                 }
             }
         }
