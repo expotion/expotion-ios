@@ -54,12 +54,20 @@ private final class FixtureStore: @unchecked Sendable {
         try lock.withLock {
             let today = DiaryDay.key(.now)
             let original = Entry(id: "recent", grams: 150, date: today, product: product)
+            let invalid = Product(
+                id: "legacy", name: "фрикассе из кролика в винном соусе с подливой из гуся лишний текст",
+                brand: "Кабардинобалкарская птицефабрика лишний текст",
+                caloriesPer100g: 1e60, proteinPer100g: 1e60, fatPer100g: 1e60, carbsPer100g: 1e60
+            )
+            let diary = ProcessInfo.processInfo.arguments.contains("-expcalcLegacyProduct")
+                ? [Entry(id: "legacy-entry", grams: 150, date: today, product: invalid)]
+                : [original]
             let encoder = JSONEncoder()
 
             switch (request.httpMethod, url.path) {
             case ("GET", "/api/entries"):
                 let date = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
-                let entries = (added.reversed() + [original]).map { edits[$0.id] ?? $0 }
+                let entries = (added.reversed() + diary).map { edits[$0.id] ?? $0 }
                 return (200, try encoder.encode(["entries": entries.filter {
                     !deletedEntryIDs.contains($0.id) && (date == nil || $0.date == date)
                 }]))

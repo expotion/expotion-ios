@@ -114,7 +114,7 @@ struct VoiceMealEditorView: View {
                             }
                         HStack(spacing: 4) {
                             TextField("0", text: $row.grams)
-                                .keyboardType(.numbersAndPunctuation)
+                                .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .accessibilityLabel("Вес в граммах")
                                 .frame(width: 38)

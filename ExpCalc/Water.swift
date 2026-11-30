@@ -376,7 +376,7 @@ private struct WaterInput: View {
                     Text("Объём, мл").expFont(.subheadline).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                     TextField("Объём, мл", text: $amount, prompt: Text("0"))
-                        .keyboardType(.numbersAndPunctuation)
+                        .keyboardType(.numberPad)
                         .expInputSurface()
                         .accessibilityIdentifier("water.amount")
                 }

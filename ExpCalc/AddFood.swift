@@ -641,7 +641,7 @@ private struct FoodAmountForm: View {
                     }
                     HStack(spacing: 8) {
                         TextField(selectedServing == nil ? "Граммы" : "Количество", text: $grams, prompt: Text("0"))
-                            .keyboardType(.numbersAndPunctuation)
+                            .keyboardType(.decimalPad)
                             .focused($amountFocused)
                             .multilineTextAlignment(.center)
                             .expFont(.title2, weight: .semibold).monospacedDigit()
@@ -862,10 +862,10 @@ private struct FoodAmountForm: View {
         let nutrient = kind.nutrient
         let visibleEntries = dayEntries.filter { !deletionUndo.isHidden(.meal($0.id)) }
         let portions = visibleEntries.compactMap { entry in
-            finiteValue(entry.product[keyPath: nutrient].map { $0 * (entry.grams / 100) })
+            entry.product.diaryNutrient(nutrient, grams: entry.grams)
         }
         let current = dayGoals != nil && portions.count == visibleEntries.count ? finiteValue(portions.reduce(0, +)) : nil
-        let added = finiteValue(product[keyPath: nutrient].map { $0 * (amount / 100) })
+        let added = product.diaryNutrient(nutrient, grams: amount)
         let remaining: Double?
         if let current, let added, let goal = dayGoals?[keyPath: kind.goal] {
             remaining = finiteValue(goal - current - added).map { max(0, $0) }
@@ -900,7 +900,7 @@ private struct PortionPreviewRow {
     let remaining: Double?
 
     func formatted(_ value: Double?) -> String {
-        value?.formatted(.number.precision(.fractionLength(0...(kind == .energy ? 0 : 1)))) ?? "—"
+        value.map { diaryNumber($0, digits: 0...(kind == .energy ? 0 : 1)) } ?? "—"
     }
 }
 
@@ -936,6 +936,7 @@ struct ProductEditorView: View {
     @State private var barcode: String
     @State private var brand = ""
     @State private var nutrition: [NutritionInput: String] = [:]
+    @State private var overlongNutritionFields: Set<NutritionInput> = []
     @State private var inferredField: NutritionInput?
     @State private var saving = false
     @State private var estimating = false
@@ -945,19 +946,19 @@ struct ProductEditorView: View {
     init(api: APIClient, name: String = "", barcode: String = "", onSaved: @escaping (Product) -> Void) {
         self.api = api
         self.onSaved = onSaved
-        _name = State(initialValue: name)
+        _name = State(initialValue: ProductLimits.name(name))
         _barcode = State(initialValue: barcode)
     }
 
-    private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var cleanBrand: String? { nonemptyFoodText(brand) }
+    private var cleanName: String { ProductLimits.name(name) }
+    private var cleanBrand: String? { ProductLimits.brand(brand) }
 
     private var draft: ProductDraft? {
         guard !cleanName.isEmpty,
-              let kcal = foodNumber(nutrition[.energy] ?? ""),
-              let protein = foodNumber(nutrition[.protein] ?? ""),
-              let fat = foodNumber(nutrition[.fat] ?? ""),
-              let carbs = foodNumber(nutrition[.carbs] ?? "")
+              let kcal = nutritionValue(.energy),
+              let protein = nutritionValue(.protein),
+              let fat = nutritionValue(.fat),
+              let carbs = nutritionValue(.carbs)
         else { return nil }
 
         return ProductDraft(
@@ -979,12 +980,18 @@ struct ProductEditorView: View {
                         .disabled(saving)
                 }
                 labeledField("Название") {
-                    TextField("Название", text: $name, prompt: Text("Гречка варёная"))
+                    TextField("Название", text: Binding(
+                        get: { name },
+                        set: { name = ProductLimits.limitInput($0, maximumLength: ProductLimits.maxNameLength) }
+                    ), prompt: Text("Гречка варёная"))
                         .textInputAutocapitalization(.sentences)
                         .accessibilityIdentifier("newProduct.name")
                 }
                 labeledField("Бренд / производитель") {
-                    TextField("Бренд", text: $brand, prompt: Text("Необязательно"))
+                    TextField("Бренд", text: Binding(
+                        get: { brand },
+                        set: { brand = ProductLimits.limitInput($0, maximumLength: ProductLimits.maxBrandLength) }
+                    ), prompt: Text("Необязательно"))
                         .accessibilityLabel("Бренд")
                 }
                 labeledField("Штрихкод") {
@@ -1019,7 +1026,7 @@ struct ProductEditorView: View {
                                     get: { nutrition[field] ?? "" },
                                     set: { updateNutrition(field, text: $0) }
                                 ), prompt: Text("0"))
-                                .keyboardType(.numbersAndPunctuation).monospacedDigit()
+                                .keyboardType(.decimalPad).monospacedDigit()
                                 .accessibilityLabel(field.title)
                                 .disabled(estimating || saving)
                             }
@@ -1028,6 +1035,9 @@ struct ProductEditorView: View {
                     Text(inferredField.map { "Рассчитано автоматически: \($0.title)" }
                          ?? "Введи любые три значения, и четвёртое рассчитается автоматически.")
                         .expFont(.footnote).foregroundStyle(.secondary)
+                    if let validation = nutritionValidationMessage {
+                        Text(validation).expFont(.footnote).foregroundStyle(.red)
+                    }
                 }
                 if let failure { Text(failure).expFont(.footnote).foregroundStyle(.red) }
                 ExpPrimaryButton(title: saving ? "Сохраняем…" : "Создать продукт", action: save)
@@ -1051,24 +1061,43 @@ struct ProductEditorView: View {
         }
     }
 
+    private var nutritionValidationMessage: String? {
+        if let invalid = NutritionInput.allCases.first(where: {
+            nonemptyFoodText(nutrition[$0] ?? "") != nil && nutritionValue($0) == nil
+        }) {
+            return "\(invalid.title): укажи число от 0 до \(invalid.maximum)."
+        }
+        if let target = inferredField, let inferred = inferredNutritionValue(target), target.bounded(inferred) == nil {
+            return "Не удалось рассчитать допустимое значение. Проверь остальные поля КБЖУ."
+        }
+        return nil
+    }
+
+    private func nutritionValue(_ field: NutritionInput) -> Double? {
+        guard !overlongNutritionFields.contains(field) else { return nil }
+        return field.bounded(foodNumber(nutrition[field] ?? ""))
+    }
+
+    private func inferredNutritionValue(_ target: NutritionInput) -> Double? {
+        let known = NutritionInput.allCases.filter { $0 != target }
+        let values = known.compactMap { field in nutritionValue(field).map { $0 * field.energyFactor } }
+        guard values.count == known.count else { return nil }
+        return -values.reduce(0, +) / target.energyFactor
+    }
+
     private func updateNutrition(_ field: NutritionInput, text: String) {
-        nutrition[field] = text
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let input = String(trimmed.prefix(24))
+        nutrition[field] = input
+        if trimmed.count > input.count { overlongNutritionFields.insert(field) }
+        else { overlongNutritionFields.remove(field) }
         if inferredField == field { inferredField = nil }
         if inferredField == nil {
             let empty = NutritionInput.allCases.filter { nonemptyFoodText(nutrition[$0] ?? "") == nil }
             if empty.count == 1 { inferredField = empty.first }
         }
         guard let target = inferredField else { return }
-        let known = NutritionInput.allCases.filter { $0 != target }
-        guard known.allSatisfy({ foodNumber(nutrition[$0] ?? "") != nil }) else {
-            nutrition[target] = ""
-            return
-        }
-        let balance = known.reduce(0.0) { result, item in
-            result - (foodNumber(nutrition[item] ?? "") ?? 0) * item.energyFactor
-        }
-        let value = balance / target.energyFactor
-        guard value.isFinite, value >= 0 else {
+        guard let value = target.bounded(inferredNutritionValue(target)) else {
             nutrition[target] = ""
             return
         }
@@ -1085,13 +1114,14 @@ struct ProductEditorView: View {
             do {
                 let result = try await api.estimateProduct(name: requestedName, brand: requestedBrand)
                 guard requestedName == cleanName, requestedBrand == cleanBrand else { return }
-                if let suggestedBrand = result.brand, cleanBrand == nil { brand = suggestedBrand }
+                if let suggestedBrand = ProductLimits.brand(result.brand), cleanBrand == nil { brand = suggestedBrand }
                 nutrition = [
                     .energy: String(result.caloriesPer100g),
                     .protein: String(result.proteinPer100g),
                     .fat: String(result.fatPer100g),
                     .carbs: String(result.carbsPer100g)
                 ]
+                overlongNutritionFields.removeAll()
                 inferredField = nil
                 let confidence = switch result.confidence {
                 case "high": "Высокая уверенность оценки"
@@ -1138,6 +1168,12 @@ private enum NutritionInput: String, CaseIterable, Identifiable {
         case .protein, .carbs: 4
         case .fat: 9
         }
+    }
+
+    var maximum: Int { self == .energy ? ProductLimits.maxCalories : ProductLimits.maxMacro }
+
+    func bounded(_ value: Double?) -> Double? {
+        self == .energy ? ProductLimits.calories(value) : ProductLimits.macro(value)
     }
 
     var abbreviation: String {
@@ -1196,9 +1232,14 @@ private struct FoodProductTitle: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(product.name).expFont(.headline)
-            if let brand = nonemptyFoodText(product.brand ?? "") {
-                Text(brand).expFont(.subheadline).foregroundStyle(.secondary)
+            Text(ProductLimits.name(product.name))
+                .expFont(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+            if let brand = ProductLimits.brand(product.brand) {
+                Text(brand)
+                    .expFont(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -1213,34 +1254,36 @@ private struct FoodProductNutrients: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                unit
-                nutrition
+                unit(inline: true)
+                nutrients(inline: true)
             }
             VStack(alignment: .leading, spacing: 4) {
-                unit
-                HStack(spacing: 6) { nutrition }
+                unit(inline: true)
+                HStack(spacing: 6) { nutrients(inline: true) }
             }
             VStack(alignment: .leading, spacing: 4) {
-                unit
-                nutrition
+                unit(inline: false)
+                nutrients(inline: false)
             }
         }
         .expFont(.footnote).monospacedDigit()
     }
 
-    private var unit: some View {
+    private func unit(inline: Bool) -> some View {
         Text(serving?.defaultLabel ?? "100 г")
-            .fixedSize()
+            .fixedSize(horizontal: inline, vertical: true)
             .foregroundStyle(.secondary)
     }
 
-    private var nutrition: some View {
+    private func nutrients(inline: Bool) -> some View {
         ForEach(NutritionInput.allCases) { kind in
-            let value = foodValue(product[keyPath: kind.nutrient], amount: grams, unit: kind == .energy ? "ккал" : "")
+            let value = product.diaryNutrient(kind.nutrient, grams: grams).map { value in
+                "\(diaryNumber(value))\(kind == .energy ? " ккал" : "")"
+            } ?? "—"
             Text(kind == .energy ? value : "\(kind.abbreviation) \(value)")
                 .fontWeight(kind == .energy ? .semibold : .regular)
                 .foregroundStyle(kind == .energy ? Color.primary : Color.secondary)
-                .fixedSize()
+                .fixedSize(horizontal: inline, vertical: true)
                 .accessibilityLabel("\(kind.title) \(value)")
         }
     }
@@ -1350,14 +1393,6 @@ private func foodNumber(_ text: String) -> Double? {
     return value
 }
 
-private func foodValue(_ value: Double?, amount: Double = 100, unit: String = "г") -> String {
-    guard let value else { return "—" }
-    let scaled = value * (amount / 100)
-    guard scaled.isFinite else { return "—" }
-    let number = scaled.formatted(.number.precision(.fractionLength(0...1)))
-    return unit.isEmpty ? number : "\(number) \(unit)"
-}
-
 private func formatServingNumber(_ number: Double) -> String {
-    number.formatted(.number.grouping(.never).precision(.fractionLength(0...3)))
+    diaryNumber(number, digits: 0...3)
 }

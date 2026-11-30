@@ -587,15 +587,18 @@ private struct JournalView<Header: View>: View {
             Button { edit(entry) } label: {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 5) {
-                        let brand = Text(entry.product.brand.map { " · \($0)" } ?? "")
+                        let brand = Text(ProductLimits.brand(entry.product.brand).map { " · \($0)" } ?? "")
                             .fontWeight(.regular).foregroundStyle(.secondary)
-                        Text("\(entry.product.name)\(brand)").expFont(.headline)
-                        Text("\(entry.grams.formatted()) г  ·  Б \(portion(entry.product.proteinPer100g, entry))  Ж \(portion(entry.product.fatPer100g, entry))  У \(portion(entry.product.carbsPer100g, entry))")
+                        Text("\(ProductLimits.name(entry.product.name))\(brand)").expFont(.headline)
+                        Text("\(diaryNumber(entry.grams, digits: 0...3)) г  ·  Б \(portion(\.proteinPer100g, entry))  Ж \(portion(\.fatPer100g, entry))  У \(portion(\.carbsPer100g, entry))")
                             .expFont(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
                     VStack(alignment: .trailing, spacing: 0) {
-                        Text(portion(entry.product.caloriesPer100g, entry, digits: 0)).expFont(.title3, weight: .semibold)
+                        Text(portion(\.caloriesPer100g, entry, digits: 0))
+                            .expFont(.title3, weight: .semibold)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Text("ккал").expFont(.caption2).foregroundStyle(.secondary)
                     }.monospacedDigit()
                 }
@@ -611,9 +614,10 @@ private struct JournalView<Header: View>: View {
         }
     }
 
-    private func portion(_ value: Double?, _ entry: Entry, digits: Int = 1) -> String {
-        guard let value else { return "—" }
-        return (value * entry.grams / 100).formatted(.number.precision(.fractionLength(digits)))
+    private func portion(_ field: KeyPath<Product, Double?>, _ entry: Entry, digits: Int = 1) -> String {
+        entry.product.diaryNutrient(field, grams: entry.grams).map {
+            diaryNumber($0, digits: digits...digits)
+        } ?? "—"
     }
 
     private func move(_ amount: Int) {
@@ -683,6 +687,11 @@ private struct SummaryView: View {
             } else {
                 HStack(alignment: .top, spacing: 10) { macros }
             }
+            if entries.contains(where: { $0.product.hasInvalidDiaryNutrition }) {
+                Text("Некорректные значения КБЖУ исключены из итогов")
+                    .expFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .expCard(padding: ExpCalcStyle.diaryCardContentInset)
     }
@@ -733,7 +742,11 @@ private struct SummaryView: View {
                 Text(name).expFont(.caption).foregroundStyle(.secondary)
             }
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(format(value, 1)).expFont(.title3, weight: .semibold).monospacedDigit()
+                Text(format(value, 1))
+                    .expFont(.title3, weight: .semibold)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text("г").expFont(.caption).foregroundStyle(.secondary)
             }
             DiaryProgressBar(fraction: fraction(value, goal), color: color)
@@ -744,7 +757,7 @@ private struct SummaryView: View {
     }
 
     private func total(_ field: KeyPath<Product, Double?>) -> Double {
-        entries.reduce(0) { $0 + ($1.product[keyPath: field] ?? 0) * $1.grams / 100 }
+        entries.reduce(0) { $0 + ($1.product.diaryNutrient(field, grams: $1.grams) ?? 0) }
     }
 
     private func fraction(_ value: Double, _ goal: Double) -> Double {
@@ -753,6 +766,6 @@ private struct SummaryView: View {
     }
 
     private func format(_ value: Double, _ digits: Int) -> String {
-        value.formatted(.number.precision(.fractionLength(digits)))
+        diaryNumber(value, digits: digits...digits)
     }
 }

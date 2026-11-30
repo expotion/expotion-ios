@@ -21,7 +21,7 @@ struct DashboardView<Header: View>: View {
 
     private var todayCalories: Double? {
         todayEntries?.filter { !deletionUndo.isHidden(.meal($0.id)) }
-            .reduce(0) { $0 + ($1.product.caloriesPer100g ?? 0) * $1.grams / 100 }
+            .reduce(0) { $0 + ($1.product.diaryNutrient(\.caloriesPer100g, grams: $1.grams) ?? 0) }
     }
 
     private var range: WeightRange {
@@ -92,7 +92,7 @@ struct DashboardView<Header: View>: View {
             WeightStat(label: "Изменение", value: delta.map { weightValue($0, signed: true) } ?? "—",
                        color: delta.map { $0 < 0 ? .green : $0 > 0 ? .orange : .primary } ?? .primary)
             WeightStat(label: "Записей", value: loaded ? sorted.count.formatted() : "—")
-            WeightStat(label: "Калорий сегодня", value: todayCalories?.formatted(.number.precision(.fractionLength(0))) ?? "—")
+            WeightStat(label: "Калорий сегодня", value: todayCalories.map { diaryNumber($0, digits: 0...0) } ?? "—")
         }
     }
 
@@ -453,7 +453,7 @@ struct WeightEditorView: View {
                             get: { kilograms },
                             set: { draftByDate[DiaryDay.key(date)] = $0 }
                         ))
-                            .keyboardType(.numbersAndPunctuation)
+                            .keyboardType(.decimalPad)
                             .focused($focused)
                             .disabled(saving)
                             .accessibilityLabel("Вес в килограммах")
