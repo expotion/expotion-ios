@@ -48,6 +48,23 @@ struct ExpIconButton: View {
     }
 }
 
+struct DiaryProgressBar: View {
+    let fraction: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geometry in
+            Capsule().fill(Color.primary.opacity(0.06))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(color)
+                        .frame(width: geometry.size.width * min(1, max(0, fraction)))
+                }
+        }
+        .frame(height: 8.5)
+        .accessibilityHidden(true)
+    }
+}
+
 enum ExpCalcStyle {
     static let searchControlSize: CGFloat = 48
     static let addButtonSize: CGFloat = 52

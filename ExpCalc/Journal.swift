@@ -704,19 +704,15 @@ private struct SummaryView: View {
     }
 
     private func ring(_ value: Double) -> some View {
-        let lineWidth: CGFloat = 22
-        return ZStack {
-            Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: lineWidth)
+        ZStack {
+            Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 11)
             if value > 0 {
                 Circle().trim(from: 0, to: value)
-                    .stroke(ExpCalcStyle.greenGradient, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                    .rotationEffect(.degrees(-90)).padding(lineWidth / 2)
+                    .stroke(ExpCalcStyle.greenGradient, style: StrokeStyle(lineWidth: 11, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).padding(5.5)
             }
             Text(value, format: .percent.precision(.fractionLength(0)))
                 .expFont(.headline).monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .padding(.horizontal, lineWidth + 3)
         }
         .frame(width: 110, height: 110)
         .accessibilityElement(children: .ignore)
@@ -740,12 +736,7 @@ private struct SummaryView: View {
                 Text(format(value, 1)).expFont(.title3, weight: .semibold).monospacedDigit()
                 Text("г").expFont(.caption).foregroundStyle(.secondary)
             }
-            GeometryReader { geometry in
-                Capsule().fill(Color.primary.opacity(0.06)).overlay(alignment: .leading) {
-                    Capsule().fill(color).frame(width: geometry.size.width * fraction(value, goal))
-                }
-            }
-            .frame(height: 10).accessibilityHidden(true)
+            DiaryProgressBar(fraction: fraction(value, goal), color: color)
             Text("из \(format(goal, 0)) г").expFont(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
