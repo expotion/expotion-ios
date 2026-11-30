@@ -100,7 +100,6 @@ struct ExpPrimaryButton: View {
 struct DiaryProgressBar<Fill: ShapeStyle>: View {
     let fraction: Double
     let color: Fill
-    var overflow: Double = 0
 
     var body: some View {
         GeometryReader { geometry in
@@ -108,12 +107,6 @@ struct DiaryProgressBar<Fill: ShapeStyle>: View {
                 .overlay(alignment: .leading) {
                     Capsule().fill(color)
                         .frame(width: geometry.size.width * min(1, max(0, fraction)))
-                }
-                .overlay(alignment: .leading) {
-                    if overflow > 0 {
-                        Capsule().fill(.red)
-                            .frame(width: geometry.size.width * overflow)
-                    }
                 }
         }
         .frame(height: 6.8)

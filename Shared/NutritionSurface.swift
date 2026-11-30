@@ -11,6 +11,7 @@ struct NutritionSnapshot: Codable, Hashable, Sendable {
     let fatGoal: Double
     let carbs: Double
     let carbGoal: Double
+    var mode: NutritionGoalMode? = nil
 
     static let preview = Self(day: .now, calories: 1500, calorieGoal: 2000,
                               protein: 100, proteinGoal: 150, fat: 48, fatGoal: 67, carbs: 165, carbGoal: 250)
@@ -19,18 +20,25 @@ struct NutritionSnapshot: Codable, Hashable, Sendable {
              fat: 0, fatGoal: 0, carbs: 0, carbGoal: 0)
     }
 
-    var calorieProgress: CalorieProgress { CalorieProgress(calories: calories, goal: calorieGoal) }
+    var goalMode: NutritionGoalMode { mode ?? .maintain }
+    var calorieProgress: NutritionProgress { NutritionProgress(value: calories, goal: calorieGoal, mode: goalMode) }
 }
 
-struct CalorieProgress {
-    let ratio: Double
+enum NutritionGoalMode: String, Codable, CaseIterable, Hashable, Sendable {
+    case lose, maintain, gain
+}
 
-    init(calories: Double, goal: Double) {
-        guard calories.isFinite, goal.isFinite, calories > 0, goal > 0 else {
+struct NutritionProgress {
+    let ratio: Double
+    let mode: NutritionGoalMode
+
+    init(value: Double, goal: Double, mode: NutritionGoalMode) {
+        self.mode = mode
+        guard value.isFinite, goal.isFinite, value > 0, goal > 0 else {
             ratio = 0
             return
         }
-        ratio = min(calories / goal, Double.greatestFiniteMagnitude)
+        ratio = min(value / goal, Double.greatestFiniteMagnitude)
     }
 
     var base: Double { min(ratio, 1) }

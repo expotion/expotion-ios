@@ -834,11 +834,14 @@ private struct FoodAmountForm: View {
         let energy = preview(.energy, amount: amount)
         let rows = [energy, preview(.protein, amount: amount), preview(.fat, amount: amount), preview(.carbs, amount: amount)]
         return VStack(spacing: 0) {
-            if let goal = dayGoals?.cal, goal.isFinite, goal > 0,
+            if let goals = dayGoals, goals.cal.isFinite, goals.cal > 0,
                let current = energy.current, let added = energy.added {
-                let progress = CalorieProgress(calories: current + added, goal: goal)
+                let progress = NutritionProgress(value: current + added, goal: goals.cal, mode: goals.goalMode)
                 HStack(spacing: 10) {
-                    DiaryProgressBar(fraction: progress.base, color: ExpCalcStyle.greenGradient, overflow: progress.overflow)
+                    NutritionProgressBar(
+                        progress: progress, color: ExpCalcStyle.greenGradient,
+                        track: Color.primary.opacity(0.06), height: 6.8
+                    )
                     Text(progress.ratio, format: .percent.precision(.fractionLength(0)))
                         .fontWeight(.semibold)
                         .foregroundStyle(.secondary)
@@ -866,12 +869,21 @@ private struct FoodAmountForm: View {
                     previewColumn(row.added.map { "+\(row.formatted($0))" } ?? "—")
                         .fontWeight(.semibold)
                     previewColumn(row.formatted(row.remaining))
-                        .foregroundStyle(row.remaining == 0 ? Color.red : Color.secondary)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 6)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.kind.title)
                 .accessibilityValue("Сейчас \(row.formatted(row.current)), в порции \(row.formatted(row.added)), осталось \(row.formatted(row.remaining))")
+                if row.kind != .energy, let goals = dayGoals,
+                   let current = row.current, let added = row.added, goals[keyPath: row.kind.goal] > 0 {
+                    NutritionProgressBar(
+                        progress: NutritionProgress(value: current + added, goal: goals[keyPath: row.kind.goal], mode: goals.goalMode),
+                        color: row.kind.color, track: Color.primary.opacity(0.06), height: 4
+                    )
+                    .padding(.leading, 24)
+                    .padding(.bottom, 6)
+                }
                 if row.kind != .carbs { Divider() }
             }
         }

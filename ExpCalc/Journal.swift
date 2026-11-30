@@ -933,7 +933,7 @@ private struct SummaryView: View {
 
     var body: some View {
         let calories = total(\.caloriesPer100g)
-        let progress = CalorieProgress(calories: calories, goal: goals.cal)
+        let progress = NutritionProgress(value: calories, goal: goals.cal, mode: goals.goalMode)
         VStack(alignment: .leading, spacing: 18) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 10) {
@@ -977,7 +977,7 @@ private struct SummaryView: View {
         }
     }
 
-    private func ring(_ progress: CalorieProgress) -> some View {
+    private func ring(_ progress: NutritionProgress) -> some View {
         ZStack {
             CalorieProgressRing(
                 progress: progress,
@@ -1018,7 +1018,10 @@ private struct SummaryView: View {
                     .minimumScaleFactor(0.75)
                 Text("г").expFont(.caption).foregroundStyle(.secondary)
             }
-            DiaryProgressBar(fraction: fraction(value, goal), color: color)
+            NutritionProgressBar(
+                progress: NutritionProgress(value: value, goal: goal, mode: goals.goalMode),
+                color: color, track: Color.primary.opacity(0.06), height: 6.8
+            )
             Text("из \(format(goal, 0)) г").expFont(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1027,11 +1030,6 @@ private struct SummaryView: View {
 
     private func total(_ field: KeyPath<Product, Double?>) -> Double {
         entries.reduce(0) { $0 + ($1.product.diaryNutrient(field, grams: $1.grams) ?? 0) }
-    }
-
-    private func fraction(_ value: Double, _ goal: Double) -> Double {
-        guard value.isFinite, goal.isFinite, goal > 0 else { return 0 }
-        return min(max(value / goal, 0), 1)
     }
 
     private func format(_ value: Double, _ digits: Int) -> String {

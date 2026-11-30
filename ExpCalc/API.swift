@@ -50,8 +50,10 @@ struct Goals: Codable, Hashable, Sendable {
     var prot: Double
     var fat: Double
     var carb: Double
+    var mode: NutritionGoalMode? = nil
 
     static let standard = Goals(cal: 2_000, prot: 150, fat: 67, carb: 250)
+    var goalMode: NutritionGoalMode { mode ?? .maintain }
 }
 
 struct GoalSnapshot: Sendable {
@@ -336,6 +338,7 @@ struct APIClient: Sendable {
     func saveGoals(_ goals: Goals) async throws -> Goals {
         let update = GoalUpdate(
             cal: goals.cal, prot: goals.prot, fat: goals.fat, carb: goals.carb,
+            mode: goals.mode,
             timeZone: TimeZone.autoupdatingCurrent.identifier
         )
         let result: GoalsEnvelope = try await sendJSON("goals", method: "PUT", body: update)
@@ -460,6 +463,7 @@ private struct GoalUpdate: Encodable {
     let prot: Double
     let fat: Double
     let carb: Double
+    let mode: NutritionGoalMode?
     let timeZone: String
 }
 private struct RecipesEnvelope: Decodable { let recipes: [Recipe] }

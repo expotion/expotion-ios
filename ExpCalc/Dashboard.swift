@@ -530,6 +530,7 @@ struct GoalsEditorView: View {
     @State private var protein: String
     @State private var fat: String
     @State private var carbs: String
+    @State private var mode: NutritionGoalMode
     @State private var saving = false
     @State private var issue: String?
     @FocusState private var focusedField: GoalField?
@@ -543,6 +544,7 @@ struct GoalsEditorView: View {
         _protein = State(initialValue: String(goals.prot))
         _fat = State(initialValue: String(goals.fat))
         _carbs = State(initialValue: String(goals.carb))
+        _mode = State(initialValue: goals.goalMode)
     }
 
     private var draft: Goals? {
@@ -550,18 +552,19 @@ struct GoalsEditorView: View {
               let prot = DiaryDay.number(protein), prot >= 0,
               let fat = DiaryDay.number(fat), fat >= 0,
               let carb = DiaryDay.number(carbs), carb >= 0 else { return nil }
-        return Goals(cal: Double(cal), prot: prot, fat: fat, carb: carb)
+        return Goals(cal: Double(cal), prot: prot, fat: fat, carb: carb, mode: mode)
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    EditorHeading(title: "Цели", subtitle: "Новые нормы КБЖУ действуют со следующего дня.")
+                    EditorHeading(title: "Цели", subtitle: "Новые нормы КБЖУ и режим действуют со следующего дня.")
                     field("Калории", unit: "ккал", value: $calories, focus: .calories, identifier: "goals.calories")
                     field("Белки", value: $protein, focus: .protein)
                     field("Жиры", value: $fat, focus: .fat)
                     field("Углеводы", value: $carbs, focus: .carbs)
+                    modePicker
                     if let issue { Text(issue).foregroundStyle(.red) }
                     if focusedField == nil {
                         saveButton
@@ -595,6 +598,34 @@ struct GoalsEditorView: View {
         Button("Сохранить", action: save)
             .tint(.primary)
             .disabled(saving || draft == nil)
+    }
+
+    private var modePicker: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("Режим")
+                    .expFont(.body, weight: .medium)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 8)
+                Picker("Режим", selection: $mode) {
+                    Text("Похудение").tag(NutritionGoalMode.lose)
+                    Text("Поддержание").tag(NutritionGoalMode.maintain)
+                    Text("Набор").tag(NutritionGoalMode.gain)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .tint(.primary)
+                .accessibilityLabel("Режим цели")
+                .accessibilityIdentifier("goals.mode")
+            }
+            .expInputSurface()
+            Text(mode == .gain
+                 ? "Сверх нормы появится более толстая линия того же цвета."
+                 : "Превышение нормы КБЖУ отмечается красным.")
+                .expFont(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .disabled(saving)
     }
 
     private func field(_ name: String, unit: String = "г", value: Binding<String>, focus: GoalField, identifier: String? = nil) -> some View {

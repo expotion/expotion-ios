@@ -98,7 +98,7 @@ final class NutritionSurfaces {
             day: day, calories: total(\.caloriesPer100g), calorieGoal: goals.cal,
             protein: total(\.proteinPer100g), proteinGoal: goals.prot,
             fat: total(\.fatPer100g), fatGoal: goals.fat,
-            carbs: total(\.carbsPer100g), carbGoal: goals.carb
+            carbs: total(\.carbsPer100g), carbGoal: goals.carb, mode: goals.goalMode
         )
     }
 }
