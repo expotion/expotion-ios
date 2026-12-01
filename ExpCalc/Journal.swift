@@ -121,8 +121,9 @@ struct TrackerView: View {
             Tab(TrackerTab.diary.title, systemImage: TrackerTab.diary.icon, value: .diary) {
                 JournalView(
                     api: api, day: $day, isWaterDetailOpen: $isWaterDetailOpen, showCalendar: $isDiaryCalendarOpen,
-                    goals: goalDay == selectedDay ? dailyGoals : nil, currentGoals: currentGoals,
-                    goalsError: goalsError, retryGoals: { Task { await loadGoals() } }, revision: revision,
+                    goals: goalDay == selectedDay ? dailyGoals : nil,
+                    goalsError: goalsError, retryGoals: { Task { await loadGoals() } },
+                    revision: revision, goalsRevision: goalsRevision,
                     addMeal: { entries in
                         foodDiarySnapshot = FoodDiarySnapshot(
                             entries: entries, goals: goalDay == selectedDay ? dailyGoals : nil
@@ -359,6 +360,10 @@ struct TrackerView: View {
         if let currentGoals {
             GoalsEditorView(api: api, goals: currentGoals) { updated in
                 self.currentGoals = updated
+                if selectedDay == DiaryDay.key(.now) {
+                    goalDay = selectedDay
+                    dailyGoals = updated
+                }
                 isGoalsEditorOpen = false
                 goalsRevision += 1
             }
@@ -565,10 +570,10 @@ private struct JournalView<Header: View>: View {
     @Binding var isWaterDetailOpen: Bool
     @Binding var showCalendar: Bool
     let goals: Goals?
-    let currentGoals: Goals?
     let goalsError: String?
     let retryGoals: () -> Void
     let revision: Int
+    let goalsRevision: Int
     let addMeal: ([Entry]?) -> Void
     let editGoals: () -> Void
     let edit: (Entry) -> Void
@@ -596,7 +601,7 @@ private struct JournalView<Header: View>: View {
         .recordSwipeContainer()
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .task(id: "\(key):\(revision)") { await load() }
-        .task(id: "\(key):\(revision)") { await prefetchSummaries() }
+        .task(id: "\(key):\(revision):\(goalsRevision)") { await prefetchSummaries() }
         .onChange(of: loadedSummary, initial: true) { _, summary in
             if let summary { summaryCache[summary.key] = summary }
         }
@@ -751,10 +756,8 @@ private struct JournalView<Header: View>: View {
     }
 
     private func summaryCard(_ summary: DaySummary) -> some View {
-        let hasPendingGoal = isToday && summary.key == key
-            && currentGoals.map { !summary.goals.hasSameTargets(as: $0) } == true
-        return SummaryView(entries: summary.entries.filter { !deletionUndo.isHidden(.meal($0.id)) },
-                           goals: summary.goals, hasPendingGoal: hasPendingGoal, editGoals: editGoals)
+        SummaryView(entries: summary.entries.filter { !deletionUndo.isHidden(.meal($0.id)) },
+                    goals: summary.goals, editGoals: editGoals)
     }
 
     private var loadingSummary: some View {
@@ -923,7 +926,6 @@ private struct JournalView<Header: View>: View {
 private struct SummaryView: View {
     let entries: [Entry]
     let goals: Goals
-    let hasPendingGoal: Bool
     let editGoals: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -947,12 +949,6 @@ private struct SummaryView: View {
                 VStack(alignment: .leading, spacing: 12) { macros }
             } else {
                 HStack(alignment: .top, spacing: 10) { macros }
-            }
-            if hasPendingGoal {
-                Label("Новая цель сохранена и начнёт действовать завтра", systemImage: "calendar.badge.clock")
-                    .expFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("diary.pendingNutritionGoal")
             }
             if entries.contains(where: { $0.product.hasInvalidDiaryNutrition }) {
                 Text("Некорректные значения КБЖУ исключены из итогов")
