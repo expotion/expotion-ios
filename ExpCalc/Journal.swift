@@ -17,6 +17,7 @@ struct TrackerView: View {
     @State private var isDiaryCalendarOpen = false
     @State private var deletionUndo = RecordDeletionUndo()
     @State private var day = Date.now
+    @State private var todayKey = DiaryDay.key(.now)
     @State private var activeTab: TrackerTab = .diary
     @State private var profilePath: [ProfileRoute] = []
     @State private var isWaterDetailOpen = false
@@ -84,10 +85,14 @@ struct TrackerView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            refreshDiaryDate()
             nutritionDateRevision += 1
         }
         .onChange(of: shortcuts.pending, initial: true) { _, _ in openPendingShortcut() }
-        .onChange(of: scenePhase, initial: true) { _, _ in openPendingShortcut() }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { refreshDiaryDate() }
+            openPendingShortcut()
+        }
         .fullScreenCover(isPresented: $isGoalsEditorOpen, onDismiss: showPendingPresentation) {
             goalsEditor
         }
@@ -116,7 +121,7 @@ struct TrackerView: View {
             Tab(TrackerTab.diary.title, systemImage: TrackerTab.diary.icon, value: .diary) {
                 JournalView(
                     api: api, day: $day, isWaterDetailOpen: $isWaterDetailOpen, showCalendar: $isDiaryCalendarOpen,
-                    goals: goalDay == selectedDay ? dailyGoals : nil,
+                    goals: goalDay == selectedDay ? dailyGoals : nil, currentGoals: currentGoals,
                     goalsError: goalsError, retryGoals: { Task { await loadGoals() } }, revision: revision,
                     addMeal: { entries in
                         foodDiarySnapshot = FoodDiarySnapshot(
@@ -360,6 +365,14 @@ struct TrackerView: View {
         }
     }
 
+    private func refreshDiaryDate() {
+        let now = Date.now
+        let dateKey = DiaryDay.key(now)
+        guard todayKey != dateKey else { return }
+        if selectedDay == todayKey { day = now }
+        todayKey = dateKey
+    }
+
     private func loadGoals() async {
         let requestedDay = selectedDay
         let requestedRevision = goalsRevision
@@ -552,6 +565,7 @@ private struct JournalView<Header: View>: View {
     @Binding var isWaterDetailOpen: Bool
     @Binding var showCalendar: Bool
     let goals: Goals?
+    let currentGoals: Goals?
     let goalsError: String?
     let retryGoals: () -> Void
     let revision: Int
@@ -737,8 +751,10 @@ private struct JournalView<Header: View>: View {
     }
 
     private func summaryCard(_ summary: DaySummary) -> some View {
-        SummaryView(entries: summary.entries.filter { !deletionUndo.isHidden(.meal($0.id)) },
-                    goals: summary.goals, editGoals: editGoals)
+        let hasPendingGoal = isToday && summary.key == key
+            && currentGoals.map { !summary.goals.hasSameTargets(as: $0) } == true
+        return SummaryView(entries: summary.entries.filter { !deletionUndo.isHidden(.meal($0.id)) },
+                           goals: summary.goals, hasPendingGoal: hasPendingGoal, editGoals: editGoals)
     }
 
     private var loadingSummary: some View {
@@ -907,6 +923,7 @@ private struct JournalView<Header: View>: View {
 private struct SummaryView: View {
     let entries: [Entry]
     let goals: Goals
+    let hasPendingGoal: Bool
     let editGoals: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -930,6 +947,12 @@ private struct SummaryView: View {
                 VStack(alignment: .leading, spacing: 12) { macros }
             } else {
                 HStack(alignment: .top, spacing: 10) { macros }
+            }
+            if hasPendingGoal {
+                Label("Новая цель сохранена и начнёт действовать завтра", systemImage: "calendar.badge.clock")
+                    .expFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("diary.pendingNutritionGoal")
             }
             if entries.contains(where: { $0.product.hasInvalidDiaryNutrition }) {
                 Text("Некорректные значения КБЖУ исключены из итогов")

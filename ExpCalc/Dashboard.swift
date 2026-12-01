@@ -571,7 +571,6 @@ struct GoalsEditorView: View {
                     field("Жиры", value: $fat, focus: .fat)
                     field("Углеводы", value: $carbs, focus: .carbs)
                     modePicker
-                    if let issue { Text(issue).foregroundStyle(.red) }
                     if focusedField == nil {
                         ExpPrimaryButton(title: "Сохранить", action: save)
                             .disabled(!canSave)
@@ -612,6 +611,14 @@ struct GoalsEditorView: View {
             .onSubmit(save)
         }
         .interactiveDismissDisabled(saving)
+        .alert("Не удалось сохранить цель", isPresented: Binding(
+            get: { issue != nil },
+            set: { if !$0 { issue = nil } }
+        )) {
+            Button("Закрыть", role: .cancel) {}
+        } message: {
+            Text(issue ?? "")
+        }
     }
 
     private var canSave: Bool { !saving && draft != nil }
