@@ -228,18 +228,36 @@ final class TrackerSmokeTests: XCTestCase {
         calories.typeText("\n")
 
         // The day keeps its midnight snapshot, while the editor shows the newly saved goal.
+        let pending = app.descendants(matching: .any)["diary.pendingNutritionGoal"].firstMatch
+        XCTAssertTrue(pending.waitForExistence(timeout: 8))
         let todayGoal = NSPredicate(format: "label MATCHES %@", ".*2[^0-9]?000.*")
         expectation(for: todayGoal, evaluatedWith: goals)
         waitForExpectations(timeout: 8)
         goals.tap()
         XCTAssertTrue(calories.waitForExistence(timeout: 5))
         XCTAssertEqual(calories.value as? String, "2345")
+        let mode = app.buttons["goals.mode"]
+        if !mode.isHittable { app.swipeUp() }
+        mode.tap()
+        let gain = app.buttons["Набор"]
+        XCTAssertTrue(gain.waitForExistence(timeout: 5))
+        gain.tap()
+        XCTAssertEqual(mode.value as? String, "Набор")
+        let save = app.buttons["Сохранить"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+
+        XCTAssertTrue(goals.waitForExistence(timeout: 8))
+        goals.tap()
+        XCTAssertTrue(mode.waitForExistence(timeout: 5))
+        XCTAssertEqual(mode.value as? String, "Набор")
         app.buttons["Закрыть"].tap()
 
         app.buttons["Предыдущий день"].tap()
         let historicalGoal = NSPredicate(format: "label MATCHES %@", ".*1[^0-9]?800.*")
         expectation(for: historicalGoal, evaluatedWith: goals)
         waitForExpectations(timeout: 8)
+        XCTAssertFalse(pending.exists)
     }
 
     @MainActor

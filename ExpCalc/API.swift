@@ -54,6 +54,11 @@ struct Goals: Codable, Hashable, Sendable {
 
     static let standard = Goals(cal: 2_000, prot: 150, fat: 67, carb: 250)
     var goalMode: NutritionGoalMode { mode ?? .maintain }
+
+    func hasSameTargets(as other: Goals) -> Bool {
+        cal == other.cal && prot == other.prot && fat == other.fat && carb == other.carb
+            && goalMode == other.goalMode
+    }
 }
 
 struct GoalSnapshot: Sendable {
@@ -195,6 +200,7 @@ enum APIError: LocalizedError, Equatable, Sendable {
     case invalidRequest
     case invalidResponse
     case invalidProductNutrition
+    case goalsNotSaved
     case failed(status: Int, message: String)
 
     var errorDescription: String? {
@@ -205,6 +211,8 @@ enum APIError: LocalizedError, Equatable, Sendable {
             "Ответ сервера не удалось прочитать."
         case .invalidProductNutrition:
             "На 100 г допустимо до \(ProductLimits.maxCalories) ккал и до \(ProductLimits.maxMacro) г каждого из БЖУ."
+        case .goalsNotSaved:
+            "Сервер не подтвердил новые значения. Попробуй сохранить ещё раз."
         case let .failed(status, message):
             message.isEmpty ? "Сервер вернул ошибку (\(status))." : message
         }
@@ -342,6 +350,7 @@ struct APIClient: Sendable {
             timeZone: TimeZone.autoupdatingCurrent.identifier
         )
         let result: GoalsEnvelope = try await sendJSON("goals", method: "PUT", body: update)
+        guard result.goals.hasSameTargets(as: goals) else { throw APIError.goalsNotSaved }
         return result.goals
     }
 
