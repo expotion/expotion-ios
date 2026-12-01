@@ -565,7 +565,7 @@ struct GoalsEditorView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    EditorHeading(title: "Цели", subtitle: "Новые нормы КБЖУ и режим действуют со следующего дня.")
+                    EditorHeading(title: "Цели", subtitle: "Новые нормы КБЖУ и режим применяются сразу к сегодняшнему дню.")
                     field("Калории", unit: "ккал", value: $calories, focus: .calories, identifier: "goals.calories")
                     field("Белки", value: $protein, focus: .protein)
                     field("Жиры", value: $fat, focus: .fat)

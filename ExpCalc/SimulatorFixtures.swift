@@ -128,9 +128,7 @@ private final class FixtureStore: @unchecked Sendable {
                 return (200, try encoder.encode(["goals": daily, "currentGoals": currentGoals]))
             case ("PUT", "/api/goals"):
                 currentGoals = try JSONDecoder().decode(Goals.self, from: requestBytes(request))
-                if let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now) {
-                    goalHistory[DiaryDay.key(tomorrow)] = currentGoals
-                }
+                goalHistory[DiaryDay.key(.now)] = currentGoals
                 return (200, try encoder.encode(["goals": currentGoals]))
             case ("GET", "/api/weights"):
                 let weights = sampleWeightDeleted ? [] : [Weight(id: "sample", kg: 72.5, date: today)]
