@@ -163,24 +163,3 @@ extension View {
         modifier(RecordDeletionUndoOverlay(bottomPadding: bottomPadding, isEnabled: isEnabled))
     }
 }
-
-extension View {
-    @ViewBuilder
-    func recordSwipeContainer() -> some View {
-        if #available(iOS 27, *) { swipeActionsContainer() }
-        else { self }
-    }
-
-    @ViewBuilder
-    func recordSwipeDelete(_ action: @escaping () -> Void) -> some View {
-        if #available(iOS 27, *) {
-            swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button("Удалить", systemImage: "trash", role: .destructive, action: action)
-            }
-        } else {
-            contextMenu {
-                Button("Удалить", systemImage: "trash", role: .destructive, action: action)
-            }
-        }
-    }
-}

@@ -177,7 +177,9 @@ struct DashboardView<Header: View>: View {
         }
         .padding(.vertical, 5)
         .contentShape(Rectangle())
-        .recordSwipeDelete {
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("weight.history.\(weight.id)")
+        .recordSwipeDelete(.weight(weight.id), radius: ExpCalcStyle.smallCardRadius) {
             deletionUndo.schedule(.weight(weight.id), title: "Запись веса удалена") {
                 try await api.deleteWeight(id: weight.id)
             }

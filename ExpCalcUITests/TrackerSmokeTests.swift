@@ -338,19 +338,20 @@ final class TrackerSmokeTests: XCTestCase {
         app.launch()
 
         app.buttons["tracker.tab.dashboard"].tap()
-        let remove = app.buttons["Удалить запись веса"]
-        for _ in 0..<3 where !remove.isHittable { app.swipeUp() }
-        XCTAssertTrue(remove.isHittable)
-        remove.tap()
-        let confirmation = app.sheets.buttons["Удалить"]
-        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
-        confirmation.tap()
+        let row = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "weight.history.")).firstMatch
+        for _ in 0..<3 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable)
+        row.swipeLeft()
+        let delete = app.buttons["Удалить"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
 
         let undo = app.buttons["recordDeletion.undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 2))
-        XCTAssertFalse(remove.exists)
+        XCTAssertFalse(row.exists)
         undo.tap()
-        XCTAssertTrue(remove.waitForExistence(timeout: 2))
+        XCTAssertTrue(row.waitForExistence(timeout: 2))
     }
 
     @MainActor
@@ -556,6 +557,7 @@ final class TrackerSmokeTests: XCTestCase {
         diaryScreenshot.name = "Сетка карточек дневника"
         diaryScreenshot.lifetime = .keepAlways
         add(diaryScreenshot)
+        app.swipeUp() // Bring the row above the floating search bar on compact screens.
         addedPortion.tap()
         XCTAssertTrue(change.waitForExistence(timeout: 8))
         XCTAssertTrue(close.exists)

@@ -863,7 +863,7 @@ private struct JournalView<Header: View>: View {
             .buttonStyle(.plain)
         }
         .expCard(padding: 14, horizontalPadding: ExpCalcStyle.diaryCardContentInset, radius: ExpCalcStyle.mediumCardRadius)
-        .recordSwipeDelete {
+        .recordSwipeDelete(.meal(entry.id), radius: ExpCalcStyle.mediumCardRadius) {
             deletionUndo.schedule(.meal(entry.id), title: "Запись питания удалена") {
                 try await api.deleteEntry(id: entry.id)
                 onMealDeleted()
