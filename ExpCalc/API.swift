@@ -199,6 +199,7 @@ private func normalizedProductSearch(_ text: String) -> String {
 enum APIError: LocalizedError, Equatable, Sendable {
     case invalidRequest
     case invalidResponse
+    case noReadyRoute
     case invalidProductNutrition
     case goalsNotSaved
     case failed(status: Int, message: String)
@@ -209,6 +210,8 @@ enum APIError: LocalizedError, Equatable, Sendable {
             "Проверь введённые данные."
         case .invalidResponse:
             "Ответ сервера не удалось прочитать."
+        case .noReadyRoute:
+            "Сервер Expotion недоступен. Попробуй ещё раз."
         case .invalidProductNutrition:
             "На 100 г допустимо до \(ProductLimits.maxCalories) ккал и до \(ProductLimits.maxMacro) г каждого из БЖУ."
         case .goalsNotSaved:
@@ -220,18 +223,24 @@ enum APIError: LocalizedError, Equatable, Sendable {
 }
 
 struct APIClient: Sendable {
-    let baseURL: URL
+    static let usesProductionRoutes =
+        Bundle.main.object(forInfoDictionaryKey: "ExpotionAPIEnvironment") as? String == "production"
+
     let userID: String?
+    private let baseURL: URL
     private let session: URLSession
+    private let routes: APIRoutes?
 
     init(
-        baseURL: URL = URL(string: "https://1337.expotion.tech")!,
+        baseURL: URL? = nil,
         userID: String? = nil,
-        session: URLSession = .shared
+        session: URLSession = .shared,
+        routes: APIRoutes? = nil
     ) {
-        self.baseURL = baseURL
+        self.baseURL = baseURL ?? URL(string: "https://1337.expotion.tech")!
         self.userID = userID
         self.session = session
+        self.routes = routes ?? (baseURL == nil && Self.usesProductionRoutes ? .production : nil)
     }
 
     func login(email: String) async throws -> User {
@@ -423,7 +432,37 @@ struct APIClient: Sendable {
         body: Data? = nil,
         timeout: TimeInterval = 60
     ) async throws -> Response {
-        let endpoint = baseURL.appendingPathComponent("api").appendingPathComponent(path)
+        guard let routes else {
+            return try await perform(path, origin: baseURL, method: method, query: query,
+                                     contentType: contentType, body: body, timeout: timeout)
+        }
+
+        let first = try await routes.origin()
+        do {
+            return try await perform(path, origin: first, method: method, query: query,
+                                     contentType: contentType, body: body, timeout: timeout)
+        } catch {
+            guard APIRoutes.shouldSwitch(after: error), !Task.isCancelled else { throw error }
+            await routes.failed(first)
+            // A write may have reached the server even when its response was lost.
+            guard method == "GET", let second = try? await routes.origin(), second != first else {
+                throw error
+            }
+            do {
+                return try await perform(path, origin: second, method: method, query: query,
+                                         contentType: contentType, body: body, timeout: timeout)
+            } catch {
+                if APIRoutes.shouldSwitch(after: error), !Task.isCancelled { await routes.failed(second) }
+                throw error
+            }
+        }
+    }
+
+    private func perform<Response: Decodable>(
+        _ path: String, origin: URL, method: String, query: [URLQueryItem],
+        contentType: String?, body: Data?, timeout: TimeInterval
+    ) async throws -> Response {
+        let endpoint = origin.appendingPathComponent("api").appendingPathComponent(path)
         guard var address = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
             throw APIError.invalidRequest
         }
@@ -431,12 +470,15 @@ struct APIClient: Sendable {
         guard let url = address.url else { throw APIError.invalidRequest }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = method
+        if routes != nil { request.httpShouldHandleCookies = false }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(userID, forHTTPHeaderField: "x-user-id")
         if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         request.httpBody = body
 
-        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        let delegate = routes == nil ? nil : APIRequestRedirectDelegate.shared
+        let (data, response) = try await session.data(for: request, delegate: delegate)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         let decoder = JSONDecoder()
         guard (200..<300).contains(http.statusCode) else {

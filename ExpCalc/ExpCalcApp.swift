@@ -96,8 +96,8 @@ private struct ExpCalcRootView: View {
 }
 
 private struct SessionView: View {
-    @AppStorage("expcalc.userID") private var userID = ""
-    @AppStorage("expcalc.email") private var email = ""
+    @AppStorage(APIClient.usesProductionRoutes ? "expcalc.production.userID" : "expcalc.userID") private var userID = ""
+    @AppStorage(APIClient.usesProductionRoutes ? "expcalc.production.email" : "expcalc.email") private var email = ""
     @State private var address = ""
     @State private var signingIn = false
     @State private var error: String?
