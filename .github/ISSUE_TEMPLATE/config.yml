@@ -1,0 +1,4 @@
+contact_links:
+  - name: Сообщить об уязвимости приватно
+    url: https://github.com/expotion/expotion-ios/security/advisories/new
+    about: Используй для отчётов об уязвимостях.
