@@ -8,7 +8,8 @@ struct VoiceTranscriptText: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
-    @State private var words: [TranscriptWord] = []
+    @State private var stableText = ""
+    @State private var changingWord: TranscriptWord?
     @State private var deadline = Date.distantPast
     @State private var animating = false
 
@@ -21,13 +22,15 @@ struct VoiceTranscriptText: View {
     }
 
     var body: some View {
-        let label = words.reduce(Text(verbatim: "")) { label, word in
-            Text("\(label)\(Text(verbatim: word.text).foregroundColor(.white).customAttribute(word))")
-        }
+        let stable = Text(verbatim: stableText).foregroundColor(.secondary)
+        let changing = changingWord.map { word in
+            Text(verbatim: word.text).foregroundColor(accent).customAttribute(word)
+        } ?? Text(verbatim: "")
+        let label = Text("\(stable)\(changing)")
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !animating || reduceMotion)) { context in
             let rendered = label
                 .textRenderer(TranscriptRenderer(
-                    now: animating ? context.date : .now, accent: accent, reduceMotion: reduceMotion
+                    now: animating ? context.date : .now, reduceMotion: reduceMotion
                 ))
                 .expFont(.body)
                 .textSelection(.enabled)
@@ -43,7 +46,7 @@ struct VoiceTranscriptText: View {
             .frame(maxHeight: maxHeight)
         }
         .onChange(of: snapshot, initial: true) { _, value in
-            updateWords(value, now: .now)
+            updateText(value, now: .now)
         }
         .task(id: deadline) {
             let delay = deadline.timeIntervalSinceNow
@@ -64,61 +67,42 @@ struct VoiceTranscriptText: View {
         let reduceMotion: Bool
     }
 
-    private func updateWords(_ value: Snapshot, now: Date) {
-        let pieces = value.text.ranges(of: /\s*\S+|\s+/).map { String(value.text[$0]) }
-        let committedCount = value.text.hasPrefix(value.committed) ? value.committed.count : 0
-        let sharedPrefix = zip(words, pieces).prefix(while: { $0.text == $1 }).count
-        let sharedSuffix = zip(words.dropFirst(sharedPrefix).reversed(), pieces.dropFirst(sharedPrefix).reversed())
-            .prefix(while: { $0.text == $1 }).count
-
-        var offset = 0
-        var entering = 0
-        words = pieces.enumerated().map { index, piece in
-            offset += piece.count
-            let provisional = value.isDictating && offset > committedCount
-            let previous: TranscriptWord?
-            if index < sharedPrefix {
-                previous = words[index]
-            } else if index >= pieces.count - sharedSuffix {
-                previous = words[index + words.count - pieces.count]
-            } else {
-                previous = nil
-            }
-            if var word = previous {
-                if word.provisional && !provisional { word.settledAt = now }
-                word.provisional = provisional
-                return word
-            }
-            let birth = now.addingTimeInterval(Double(min(entering, 5)) * 0.026)
-            entering += 1
-            return TranscriptWord(text: piece, birth: birth, provisional: provisional)
+    private func updateText(_ value: Snapshot, now: Date) {
+        let transcript = Self.split(value.text, committed: value.committed, isDictating: value.isDictating)
+        let changing = String(transcript.changing)
+        if changing.isEmpty {
+            changingWord = nil
+        } else if changingWord?.text != changing || stableText.count != transcript.stable.count {
+            changingWord = TranscriptWord(text: changing, birth: now)
         }
-        deadline = value.reduceMotion ? .distantPast : words.map(\.animationEnd).max() ?? .distantPast
+        stableText = String(transcript.stable)
+        deadline = value.reduceMotion ? .distantPast : changingWord?.animationEnd ?? .distantPast
         animating = deadline > now
+    }
+
+    nonisolated static func split(_ text: String, committed: String, isDictating: Bool) -> (stable: Substring, changing: Substring) {
+        guard isDictating else { return (text[...], "") }
+        let confirmedLength = text.hasPrefix(committed) ? committed.count : 0
+        let confirmedEnd = text.index(text.startIndex, offsetBy: confirmedLength)
+        let lastSpace = text[confirmedEnd...].lastIndex(where: \.isWhitespace)
+        let changingStart = lastSpace.map { text.index(after: $0) } ?? confirmedEnd
+        return (text[..<changingStart], text[changingStart...])
     }
 }
 
 private struct TranscriptWord: TextAttribute {
     static let entrance = 0.29
-    static let cooldown = 0.48
-    static let settle = 0.26
 
     let text: String
     let birth: Date
-    var provisional: Bool
-    var settledAt: Date?
 
     var animationEnd: Date {
-        max(
-            birth.addingTimeInterval(Self.entrance + Self.cooldown),
-            settledAt?.addingTimeInterval(Self.settle) ?? .distantPast
-        )
+        birth.addingTimeInterval(Self.entrance)
     }
 }
 
 private struct TranscriptRenderer: TextRenderer {
     let now: Date
-    let accent: Color
     let reduceMotion: Bool
 
     var displayPadding: EdgeInsets { EdgeInsets(top: 3, leading: 3, bottom: 7, trailing: 6) }
@@ -132,16 +116,12 @@ private struct TranscriptRenderer: TextRenderer {
                 }
                 let elapsed = now.timeIntervalSince(word.birth)
                 let arrival = reduceMotion ? 1 : easeOut(elapsed / TranscriptWord.entrance)
-                let cooling = reduceMotion ? 0 : 1 - progress((elapsed - TranscriptWord.entrance) / TranscriptWord.cooldown)
-                let settling = word.settledAt.map { 1 - easeOut(now.timeIntervalSince($0) / TranscriptWord.settle) } ?? 0
-                let chroma = word.provisional ? 1 : reduceMotion ? 0 : max(cooling, settling)
                 var ink = context
                 if arrival < 1 {
                     ink.translateBy(x: 5 * (1 - arrival), y: 6 * (1 - arrival))
                     ink.opacity *= 0.24 + 0.76 * arrival
                     ink.addFilter(.blur(radius: 3.2 * (1 - arrival)))
                 }
-                ink.addFilter(.colorMultiply(Color.primary.mix(with: accent, by: chroma)))
                 ink.draw(run)
             }
         }
