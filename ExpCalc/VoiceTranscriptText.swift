@@ -4,6 +4,7 @@ struct VoiceTranscriptText: View {
     let text: String
     let committed: String
     let isDictating: Bool
+    let maxHeight: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -24,7 +25,7 @@ struct VoiceTranscriptText: View {
             Text("\(label)\(Text(verbatim: word.text).foregroundColor(.white).customAttribute(word))")
         }
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !animating || reduceMotion)) { context in
-            label
+            let rendered = label
                 .textRenderer(TranscriptRenderer(
                     now: animating ? context.date : .now, accent: accent, reduceMotion: reduceMotion
                 ))
@@ -32,6 +33,14 @@ struct VoiceTranscriptText: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel(text)
+            ViewThatFits(in: .vertical) {
+                rendered.fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    rendered
+                }
+                .defaultScrollAnchor(.bottom)
+            }
+            .frame(maxHeight: maxHeight)
         }
         .onChange(of: snapshot, initial: true) { _, value in
             updateWords(value, now: .now)

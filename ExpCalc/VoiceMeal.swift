@@ -131,14 +131,12 @@ struct VoiceMealEditorView: View {
             .scrollBounceBehavior(.basedOnSize)
 
             if !transcript.isEmpty {
-                ViewThatFits(in: .vertical) {
-                    transcriptBody.fixedSize(horizontal: false, vertical: true)
-                    ScrollView {
-                        transcriptBody
-                    }
-                    .defaultScrollAnchor(.bottom)
-                }
-                .frame(maxHeight: typeSize.isAccessibilitySize ? 184 : 104)
+                VoiceTranscriptText(
+                    text: transcript,
+                    committed: committedText,
+                    isDictating: isDictating,
+                    maxHeight: typeSize.isAccessibilitySize ? 184 : 104
+                )
                 .padding(.vertical, 12)
                 .padding(.horizontal, 15)
                 .glassEffect(.regular, in: .rect(cornerRadius: 20))
@@ -154,10 +152,6 @@ struct VoiceMealEditorView: View {
                     .glassEffect(.regular, in: .rect(cornerRadius: 20))
             }
         }
-    }
-
-    private var transcriptBody: some View {
-        VoiceTranscriptText(text: transcript, committed: committedText, isDictating: isDictating)
     }
 
     private func liveProduct(_ row: VoiceRow) -> some View {
