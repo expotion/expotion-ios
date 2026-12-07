@@ -157,20 +157,7 @@ struct VoiceMealEditorView: View {
     }
 
     private var transcriptBody: some View {
-        transcriptLabel
-            .expFont(.body)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var transcriptLabel: Text {
-        guard isDictating else { return Text(transcript) }
-        let stable = transcript.hasPrefix(committedText) ? committedText : ""
-        var styled = AttributedString(stable)
-        var provisional = AttributedString(String(transcript.dropFirst(stable.count)))
-        provisional.foregroundColor = .secondary
-        styled.append(provisional)
-        return Text(styled)
+        VoiceTranscriptText(text: transcript, committed: committedText, isDictating: isDictating)
     }
 
     private func liveProduct(_ row: VoiceRow) -> some View {
