@@ -23,6 +23,8 @@ struct VoiceMealEditorView: View {
         let id = UUID()
         var name: String
         var grams: String
+        var quantity = ""
+        var spokenUnit: VoiceMealUnit?
         var cookingMethod: String?
         var product: Product?
         var candidates: [Product] = []
@@ -31,8 +33,19 @@ struct VoiceMealEditorView: View {
         var saved = false
         var error: String?
 
+        var amount: Double? { positiveAmount(quantity) }
+
+        var servingWeight: Double? {
+            guard let spokenUnit, let amount else { return nil }
+            return spokenUnit.grams(for: amount, in: product)
+        }
+
         var weight: Double? {
-            guard let value = Double(grams.replacingOccurrences(of: ",", with: ".")),
+            grams.isEmpty ? servingWeight : positiveAmount(grams)
+        }
+
+        private func positiveAmount(_ text: String) -> Double? {
+            guard let value = Double(text.replacingOccurrences(of: ",", with: ".")),
                   value.isFinite, value > 0, value <= 100_000 else { return nil }
             return value
         }
@@ -184,7 +197,10 @@ struct VoiceMealEditorView: View {
     }
 
     private func liveProductAmount(_ row: VoiceRow) -> some View {
-        Text(row.weight.map { "\(formatAmount($0)) г" } ?? "Без веса")
+        let spokenAmount = row.amount.flatMap { amount in
+            row.spokenUnit.map { "\(formatAmount(amount)) \($0.label)" }
+        }
+        return Text(spokenAmount ?? row.weight.map { "\(formatAmount($0)) г" } ?? "Без веса")
             .expFont(.footnote, weight: .medium)
             .foregroundStyle(row.weight == nil ? Color.secondary : ExpCalcStyle.green)
             .monospacedDigit()
@@ -207,7 +223,7 @@ struct VoiceMealEditorView: View {
                                 row.error = nil
                             }
                         HStack(spacing: 4) {
-                            TextField("0", text: $row.grams)
+                            TextField(row.servingWeight.map(formatAmount) ?? "0", text: $row.grams)
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .accessibilityLabel("Вес в граммах")
@@ -221,6 +237,24 @@ struct VoiceMealEditorView: View {
                                 rows.removeAll { $0.id == id }
                             }
                         }
+                    }
+                    if let unit = row.spokenUnit {
+                        HStack(spacing: 8) {
+                            TextField("0", text: $row.quantity)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityLabel("Количество, \(unit.label)")
+                                .frame(width: 48)
+                            Text(unit.label)
+                            Spacer(minLength: 4)
+                            if row.weight == nil {
+                                Text("Укажи вес в граммах")
+                            } else if row.grams.isEmpty, let weight = row.servingWeight {
+                                Text("= \(formatAmount(weight)) г")
+                            }
+                        }
+                        .expFont(.caption)
+                        .foregroundStyle(.secondary)
                     }
                     if let method = row.cookingMethod, !method.isEmpty {
                         Text(method).expFont(.caption).foregroundStyle(.secondary)
@@ -259,6 +293,9 @@ struct VoiceMealEditorView: View {
                 .disabled(saving || row.saved)
                 .task(id: row.query) {
                     await loadCandidates(id: row.id, query: row.query)
+                }
+                .task(id: row.product?.id) {
+                    await loadServingDetails(id: row.id)
                 }
             }
             if let error {
@@ -354,6 +391,8 @@ struct VoiceMealEditorView: View {
             var row = existingIndex.map { reusableRows.remove(at: $0) }
                 ?? VoiceRow(name: name, grams: "", cookingMethod: item.cookingMethod)
             row.grams = item.grams.map(formatAmount) ?? ""
+            row.spokenUnit = item.unit.flatMap(VoiceMealUnit.init(rawValue:))
+            row.quantity = row.spokenUnit == nil ? "" : item.quantity.map(formatAmount) ?? ""
             row.cookingMethod = item.cookingMethod
             return row
         }
@@ -401,6 +440,19 @@ struct VoiceMealEditorView: View {
         } catch {
             // Review remains available if the automatic catalog lookup fails.
         }
+    }
+
+    private func loadServingDetails(id: UUID) async {
+        guard let row = rows.first(where: { $0.id == id }),
+              row.grams.isEmpty, row.spokenUnit != nil, row.servingWeight == nil,
+              let product = row.product, product.externalSource == "yazio",
+              let details = try? await api.productServingDetails(id: product.id),
+              !Task.isCancelled,
+              let index = rows.firstIndex(where: { $0.id == id && $0.product?.id == product.id }),
+              var current = rows[index].product else { return }
+        current.serving = details.serving ?? current.serving
+        current.servings = (current.servings ?? []) + (details.servings ?? [])
+        rows[index].product = current
     }
 
     private func bestMatch(_ products: [Product], query: String) -> Product? {
