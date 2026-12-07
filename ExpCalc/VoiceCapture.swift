@@ -3,15 +3,15 @@ import SwiftUI
 
 struct VoiceCaptureView: View {
     let onTranscript: (String, String, Bool) -> Void
-    let onRecording: (Data, String) async throws -> Void
-    let canReviewDraft: Bool
-    let onReview: (Bool) -> Bool
+    let onRecording: (Data?) async throws -> Void
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var audio: LiveVoiceAudio?
     @State private var startedAt: Date?
     @State private var pendingAudio: Data?
+    @State private var hasPendingRecording = false
+    @State private var didAutoStart = false
     @State private var samples: [CGFloat] = []
     @State private var recordedDuration: TimeInterval = 0
     @State private var player: AVAudioPlayer?
@@ -34,11 +34,6 @@ struct VoiceCaptureView: View {
                     .foregroundStyle(.red)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if canReviewDraft, pendingAudio != nil, upload == nil {
-                Button("Править вручную") { _ = onReview(true) }
-                    .buttonStyle(.glass)
-                    .tint(.primary)
-            }
             if needsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
                 Button("Открыть настройки") { openURL(url) }
                     .buttonStyle(.glass)
@@ -46,7 +41,12 @@ struct VoiceCaptureView: View {
             }
             recorderBar
         }
-        .onAppear { isVisible = true }
+        .onAppear {
+            isVisible = true
+            guard !didAutoStart else { return }
+            didAutoStart = true
+            requestRecording()
+        }
         .onDisappear {
             isVisible = false
             cancelRecording()
@@ -88,7 +88,7 @@ struct VoiceCaptureView: View {
                     capsule {
                         ProgressView()
                             .frame(maxWidth: .infinity)
-                            .accessibilityLabel("Распознаём запись")
+                            .accessibilityLabel("Выделяем продукты")
                     }
                 } else if let startedAt {
                     roundButton("Удалить запись", icon: "trash", action: discardRecording)
@@ -105,24 +105,28 @@ struct VoiceCaptureView: View {
                         .frame(maxWidth: .infinity)
                     }
                     roundButton("Остановить запись", icon: "stop.fill", tint: .red, action: finishRecording)
-                } else if pendingAudio != nil {
+                } else if hasPendingRecording {
                     roundButton("Удалить запись", icon: "trash", action: discardRecording)
-                    capsule {
-                        Button(action: togglePlayback) {
-                            HStack(spacing: 8) {
-                                Image(systemName: playback == nil ? "play.fill" : "pause.fill")
-                                    .font(.system(size: 16, weight: .semibold))
-                                VoiceWaveform(levels: previewSamples, tint: ExpCalcStyle.green)
-                                duration(recordedDuration)
+                    if pendingAudio != nil {
+                        capsule {
+                            Button(action: togglePlayback) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: playback == nil ? "play.fill" : "pause.fill")
+                                        .font(.system(size: 16, weight: .semibold))
+                                    VoiceWaveform(levels: previewSamples, tint: ExpCalcStyle.green)
+                                    duration(recordedDuration)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .contentShape(Rectangle())
                             }
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .contentShape(Rectangle())
+                            .foregroundStyle(.primary)
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(playback == nil ? "Прослушать запись" : "Приостановить воспроизведение")
                         }
-                        .foregroundStyle(.primary)
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(playback == nil ? "Прослушать запись" : "Приостановить воспроизведение")
+                    } else {
+                        Spacer(minLength: 0)
                     }
-                    roundButton("Проверить продукты", icon: "arrow.up", tint: ExpCalcStyle.green, action: sendRecording)
+                    roundButton("Повторить разбор", icon: "arrow.clockwise", tint: ExpCalcStyle.green, action: sendRecording)
                 } else {
                     capsule {
                         Button(action: requestRecording) {
@@ -216,6 +220,7 @@ struct VoiceCaptureView: View {
             let id = UUID()
             recordingID = id
             pendingAudio = nil
+            hasPendingRecording = false
             samples = []
             audio = capture
             startedAt = Date()
@@ -278,25 +283,24 @@ struct VoiceCaptureView: View {
             self.recognition = nil
             recordedDuration = duration
             pendingAudio = savedAudio
+            hasPendingRecording = true
             isFinishing = false
-            if onReview(false) { return }
-            if pendingAudio == nil, !onReview(true) {
-                errorMessage = "Не удалось прочитать запись. Запишите её заново."
-            }
+            sendRecording()
         }
     }
 
     private func sendRecording() {
         stopPlayback()
-        if onReview(false) { return }
-        guard let pendingAudio, upload == nil else { return }
+        guard hasPendingRecording, upload == nil else { return }
+        let pendingAudio = pendingAudio
         errorMessage = nil
         upload = Task { @MainActor in
             defer { upload = nil }
             do {
-                try await onRecording(pendingAudio, "audio/mp4")
+                try await onRecording(pendingAudio)
                 try Task.checkCancellation()
                 self.pendingAudio = nil
+                hasPendingRecording = false
             } catch is CancellationError {
             } catch {
                 guard !Task.isCancelled else { return }
@@ -326,6 +330,7 @@ struct VoiceCaptureView: View {
         stopPlayback()
         cancelRecording()
         pendingAudio = nil
+        hasPendingRecording = false
         recordedDuration = 0
         samples = []
         errorMessage = nil

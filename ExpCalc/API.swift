@@ -153,13 +153,12 @@ struct RecipeDraft: Encodable, Sendable {
 
 struct VoiceMeal: Decodable, Sendable {
     let transcript: String
-    let mealType: String
     let items: [VoiceMealItem]
 }
 
 struct VoiceMealItem: Decodable, Sendable {
     let name: String
-    let grams: Double
+    let grams: Double?
     let cookingMethod: String?
 }
 
@@ -387,6 +386,20 @@ struct APIClient: Sendable {
             fat: result.fatPer100g, carbs: result.carbsPer100g
         ) else { throw APIError.invalidProductNutrition }
         return result
+    }
+
+    func parseVoiceMeal(transcript: String, partial: Bool) async throws -> VoiceMeal {
+        let transcript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !transcript.isEmpty else { throw APIError.invalidRequest }
+        struct Draft: Encodable {
+            let transcript: String
+            let partial: Bool
+        }
+        return try await send(
+            "voice-meal", method: "POST", contentType: "application/json",
+            body: JSONEncoder().encode(Draft(transcript: transcript, partial: partial)),
+            timeout: partial ? 12 : 30
+        )
     }
 
     func parseVoiceMeal(

@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct VoiceMealEditorView: View {
-    private static let recordingDetent = PresentationDetent.height(220)
     let api: APIClient
     let day: String
     let onSaved: () -> Void
@@ -11,10 +10,10 @@ struct VoiceMealEditorView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var transcript = ""
     @State private var committedText = ""
+    @State private var transcriptChangedAt = ContinuousClock.now
     @State private var reviewing = false
     @State private var hasRecording = false
     @State private var isDictating = false
-    @State private var detent = Self.recordingDetent
     @State private var rows: [VoiceRow] = []
     @State private var selecting: Selection?
     @State private var saving = false
@@ -24,8 +23,7 @@ struct VoiceMealEditorView: View {
         let id = UUID()
         var name: String
         var grams: String
-        let cookingMethod: String?
-        var dictatedAmount: String?
+        var cookingMethod: String?
         var product: Product?
         var candidates: [Product] = []
         var searchedName: String?
@@ -79,9 +77,7 @@ struct VoiceMealEditorView: View {
                     }
                     VoiceCaptureView(
                         onTranscript: updateTranscript,
-                        onRecording: recognize,
-                        canReviewDraft: !rows.isEmpty,
-                        onReview: reviewLiveRows
+                        onRecording: recognize
                     )
                 }
                 .padding(.horizontal, 16)
@@ -89,12 +85,9 @@ struct VoiceMealEditorView: View {
                 .padding(.bottom, 8)
             }
         }
-        .presentationDetents([Self.recordingDetent, .large], selection: $detent)
-        .task(id: typeSize) {
-            if reviewing || hasRecording || typeSize.isAccessibilitySize { detent = .large }
-        }
-        .onChange(of: reviewing || hasRecording) { _, expanded in
-            detent = expanded || typeSize.isAccessibilitySize ? .large : Self.recordingDetent
+        .presentationDetents([.large])
+        .task(id: isDictating) {
+            if isDictating { await previewProducts() }
         }
         .sheet(item: $selecting) { selection in
             MealProductPicker(api: api, initialQuery: selection.query, initialProducts: selection.candidates) { product in
@@ -191,7 +184,7 @@ struct VoiceMealEditorView: View {
     }
 
     private func liveProductAmount(_ row: VoiceRow) -> some View {
-        Text(row.dictatedAmount ?? "Уточни вес")
+        Text(row.weight.map { "\(formatAmount($0)) г" } ?? "Без веса")
             .expFont(.footnote, weight: .medium)
             .foregroundStyle(row.weight == nil ? Color.secondary : ExpCalcStyle.green)
             .monospacedDigit()
@@ -200,11 +193,6 @@ struct VoiceMealEditorView: View {
 
     private var review: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if !transcript.isEmpty {
-                Text("«\(transcript)»").expFont(.subheadline).italic().foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .mealCard()
-            }
             ForEach($rows) { $row in
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
@@ -233,11 +221,6 @@ struct VoiceMealEditorView: View {
                                 rows.removeAll { $0.id == id }
                             }
                         }
-                    }
-                    if row.weight == nil, let dictatedAmount = row.dictatedAmount {
-                        Text("Распознано: \(dictatedAmount)")
-                            .expFont(.caption)
-                            .foregroundStyle(.secondary)
                     }
                     if let method = row.cookingMethod, !method.isEmpty {
                         Text(method).expFont(.caption).foregroundStyle(.secondary)
@@ -328,30 +311,50 @@ struct VoiceMealEditorView: View {
     private func updateTranscript(_ text: String, _ stableText: String, _ isFinal: Bool) {
         hasRecording = !isFinal || !text.isEmpty
         isDictating = !isFinal
-        guard transcript != text else {
-            committedText = stableText
-            return
-        }
-        transcript = text
         committedText = stableText
-        let parsed = LiveVoiceMealParser.parse(text)
-        var reusableRows = rows
-        let updates = parsed.map { entry in
-            let existingIndex = reusableRows.firstIndex { $0.query == entry.query }
-            var row = existingIndex.map { reusableRows.remove(at: $0) }
-                ?? VoiceRow(name: entry.query, grams: "", cookingMethod: nil)
-            row.grams = entry.grams.map { formatAmount($0) } ?? ""
-            row.dictatedAmount = entry.amount.flatMap { amount in
-                entry.unit.map { unit in
-                    let suffix = switch unit {
-                    case .grams: "г"
-                    case .milliliters: "мл"
-                    case .pieces: "шт."
-                    case .portions: "порц."
-                    }
-                    return "\(formatAmount(amount)) \(suffix)"
-                }
+        if transcript != text {
+            transcript = text
+            transcriptChangedAt = .now
+        }
+        if text.isEmpty { rows = [] }
+    }
+
+    private func previewProducts() async {
+        var lastAttempt = ""
+        var nextRequest = ContinuousClock.now
+        while !Task.isCancelled, isDictating {
+            do { try await Task.sleep(for: .milliseconds(900)) }
+            catch { return }
+
+            // Use the latest phrase after a pause, or the stable prefix if speech continues.
+            let settled = transcriptChangedAt.duration(to: .now) >= .milliseconds(650)
+            let draft = (settled ? transcript : committedText).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard .now >= nextRequest, !draft.isEmpty, draft != lastAttempt else { continue }
+            lastAttempt = draft
+            nextRequest = .now + .seconds(2.5)
+            do {
+                let result = try await api.parseVoiceMeal(transcript: draft, partial: true)
+                try Task.checkCancellation()
+                guard isDictating, !transcript.isEmpty else { return }
+                applyItems(result.items)
+            } catch is CancellationError {
+                return
+            } catch {
+                // Keep listening. A new phrase or the final pass can still succeed.
             }
+        }
+    }
+
+    private func applyItems(_ items: [VoiceMealItem]) {
+        var reusableRows = rows
+        let updates = items.compactMap { item -> VoiceRow? in
+            let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return nil }
+            let existingIndex = reusableRows.firstIndex { $0.query.caseInsensitiveCompare(name) == .orderedSame }
+            var row = existingIndex.map { reusableRows.remove(at: $0) }
+                ?? VoiceRow(name: name, grams: "", cookingMethod: item.cookingMethod)
+            row.grams = item.grams.map(formatAmount) ?? ""
+            row.cookingMethod = item.cookingMethod
             return row
         }
         if reduceMotion {
@@ -361,25 +364,24 @@ struct VoiceMealEditorView: View {
         }
     }
 
-    private func reviewLiveRows(allowIncomplete: Bool) -> Bool {
-        guard !rows.isEmpty, allowIncomplete || rows.allSatisfy({ $0.weight != nil }) else { return false }
-        reviewing = true
-        return true
-    }
-
     private func formatAmount(_ value: Double) -> String {
         value.formatted(.number.grouping(.never).precision(.fractionLength(0...2)))
     }
 
-    private func recognize(_ data: Data, _ mimeType: String) async throws {
-        let response = try await api.parseVoiceMeal(audio: data, mimeType: mimeType)
-        try Task.checkCancellation()
-        guard !response.items.isEmpty else { throw MealEntryError.emptyRecording }
-        transcript = response.transcript
-        rows = response.items.map {
-            VoiceRow(name: $0.name, grams: $0.grams.formatted(.number.grouping(.never).precision(.fractionLength(0...2))),
-                     cookingMethod: $0.cookingMethod)
+    private func recognize(_ data: Data?) async throws {
+        let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let response: VoiceMeal
+        if !text.isEmpty {
+            response = try await api.parseVoiceMeal(transcript: text, partial: false)
+        } else if let data {
+            response = try await api.parseVoiceMeal(audio: data)
+        } else {
+            throw MealEntryError.emptyRecording
         }
+        try Task.checkCancellation()
+        transcript = response.transcript
+        applyItems(response.items)
+        guard !rows.isEmpty else { throw MealEntryError.emptyRecording }
         reviewing = true
     }
 
