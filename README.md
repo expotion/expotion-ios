@@ -1,25 +1,53 @@
 <p align="center">
   <a href="https://expotion.tech/">
-    <img src="docs/expotion-logo.png" width="112" height="112" alt="Логотип Expotion">
+    <img src="docs/expotion-logo.png" width="112" height="112" alt="Expotion logo">
   </a>
 </p>
 
-# Expotion для iOS
+# Expotion for iOS
 
-Expotion помогает быстро записать, что ты съел, и посмотреть, сколько калорий и КБЖУ набралось за день. Найди продукт по названию или штрихкоду, укажи порцию и добавь его в дневник. Изменение веса видно на графике.
+**English** · [Русский](README.ru.md)
 
-[Открыть Expotion в браузере](https://expotion.tech/)
+Expotion is an open-source food diary for iOS. Search for foods by name or barcode, log portions, track calories and macros, and follow changes in your weight. [Use Expotion on the web](https://expotion.tech/).
 
-## Сборка
+## Building your own version
 
-Открой `ExpCalc.xcodeproj` в Xcode с поддержкой iOS 26, выбери схему `ExpCalc` и запусти её на симуляторе. Для запуска на iPhone выбери свою команду подписи в Xcode.
+- Use a distinct name and icon when distributing an unofficial build. Keep the Expotion name and website link in your [attribution notice](NOTICE.md).
+- Review the [license](LICENSE) before distributing a modified build. GPL requires you to make the corresponding source available to recipients.
+- See the [security policy](SECURITY.md) for private vulnerability reporting.
 
-## Лицензия
+## Quick build guide
 
-Исходный код приложения распространяется по лицензии [GNU GPL версии 3 или любой более поздней версии](LICENSE).
+### 1. Get the source
 
-При распространении сохраняй название Expotion и ссылку на сайт в [уведомлении об авторстве](NOTICE.md). Там же описано использование фирменного названия и логотипа.
+```bash
+git clone https://github.com/expotion/expotion-ios.git
+cd expotion-ios
+```
 
-## Вклад в проект
+### 2. Set up Xcode
 
-Мейнтейнер — [@izumitellur](https://github.com/izumitellur). См. [правила для контрибьюторов](CONTRIBUTING.md).
+Install [Xcode](https://developer.apple.com/xcode/) with an iOS 26 or newer SDK and an iOS Simulator runtime. Open `ExpCalc.xcodeproj`, select the `ExpCalc` scheme and choose an iPhone simulator. Press **Run**.
+
+To build a simulator app from the terminal:
+
+```bash
+xcodebuild -project ExpCalc.xcodeproj -scheme ExpCalc \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' \
+  CODE_SIGNING_ALLOWED=NO build
+```
+
+## Device builds and API configuration
+
+- On an iPhone, select your development team in **Signing & Capabilities** and use bundle identifiers owned by that team. Apply the signing settings to any included extensions as well.
+- The client uses the Expotion API for sign-in and diary sync. The API client is in [`ExpCalc/API.swift`](ExpCalc/API.swift). Use a test account when checking features that modify your diary.
+
+## FAQ
+
+**Where can I try Expotion without Xcode?** [Open the web app](https://expotion.tech/app).
+
+**Where do I send changes?** Start a branch from `dev` and open a pull request into `dev`. See [Contributing](CONTRIBUTING.md) for testing and review. The maintainer is [@izumitellur](https://github.com/izumitellur).
+
+## License
+
+The iOS source code is available under [GNU GPL version 3 or any later version](LICENSE). See [NOTICE.md](NOTICE.md) for attribution and branding.
