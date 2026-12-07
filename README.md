@@ -27,6 +27,13 @@ cd expotion-ios
 
 ### 2. Set up Xcode
 
+Install [rustup](https://rustup.rs/) and prepare the on-device speech engine for the simulator:
+
+```bash
+rustup toolchain install 1.91.1 --profile minimal
+./scripts/prepare-tinyasr.sh iphonesimulator
+```
+
 Install [Xcode](https://developer.apple.com/xcode/) with an iOS 26 or newer SDK and an iOS Simulator runtime. Open `ExpCalc.xcodeproj`, select the `ExpCalc` scheme and choose an iPhone simulator. Press **Run**.
 
 To build a simulator app from the terminal:
@@ -39,6 +46,7 @@ xcodebuild -project ExpCalc.xcodeproj -scheme ExpCalc \
 
 ## Device builds and API configuration
 
+- Run `./scripts/prepare-tinyasr.sh iphoneos` before building for a physical iPhone. See [tinyasr setup and attribution](ThirdParty/TinyASR/NOTICE.md).
 - On an iPhone, select your development team in **Signing & Capabilities** and use bundle identifiers owned by that team. Apply the signing settings to any included extensions as well.
 - The client uses the Expotion API for sign-in and diary sync. The API client is in [`ExpCalc/API.swift`](ExpCalc/API.swift). Use a test account when checking features that modify your diary.
 
