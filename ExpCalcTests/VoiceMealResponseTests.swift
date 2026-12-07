@@ -3,6 +3,25 @@ import Testing
 @testable import ExpCalc
 
 struct VoiceMealResponseTests {
+    @Test func highlightsOnlyTheLastUnconfirmedWord() {
+        let text = "Я съел две порции плова"
+        let dictating = VoiceTranscriptText.split(text, committed: "Я съел", isDictating: true)
+        #expect(dictating.stable == "Я съел две порции ")
+        #expect(dictating.changing == "плова")
+
+        let committed = VoiceTranscriptText.split(text, committed: text, isDictating: true)
+        #expect(committed.stable == text)
+        #expect(committed.changing.isEmpty)
+
+        let finished = VoiceTranscriptText.split(text, committed: "Я съел", isDictating: false)
+        #expect(finished.stable == text)
+        #expect(finished.changing.isEmpty)
+
+        let firstUpdate = VoiceTranscriptText.split(text, committed: "", isDictating: true)
+        #expect(firstUpdate.stable == dictating.stable)
+        #expect(firstUpdate.changing == dictating.changing)
+    }
+
     @Test func decodesRecognizedFoodsWithAndWithoutWeight() throws {
         let payload = Data("""
             {"transcript":"Ладно, я съел яблоко и 200 граммов плова.",
