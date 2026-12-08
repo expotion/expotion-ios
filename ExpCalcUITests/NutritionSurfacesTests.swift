@@ -11,6 +11,7 @@ final class NutritionSurfacesTests: XCTestCase {
         let profile = app.buttons["tracker.tab.profile"]
         XCTAssertTrue(profile.waitForExistence(timeout: 8))
         profile.tap()
+        app.buttons["profile.activitySettings"].tap()
 
         let setting = app.switches["profile.nutritionActivity"]
         XCTAssertTrue(setting.waitForExistence(timeout: 8))
@@ -40,6 +41,9 @@ final class NutritionSurfacesTests: XCTestCase {
         open("diary", in: app)
         XCTAssertTrue(app.buttons["diary.calendar"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["barcode.camera.manual"].exists)
+
+        open("routine", in: app)
+        XCTAssertTrue(app.buttons["routine.add"].waitForExistence(timeout: 8))
     }
 
     @MainActor

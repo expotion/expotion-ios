@@ -10,6 +10,8 @@ struct TrackerView: View {
     @AppStorage("expcalc.nutritionActivity.enabled") private var showsNutritionActivity = false
     @State private var nutritionSurfaces = NutritionSurfaces()
     @State private var nutritionDateRevision = 0
+    @State private var routineRevision = 0
+    @State private var routineShortcutID: UUID?
     @State private var signingOut = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(NutritionShortcutRouter.self) private var shortcuts
@@ -79,9 +81,9 @@ struct TrackerView: View {
         .task(id: "\(selectedDay):\(goalsRevision):\(scenePhase)") {
             if scenePhase == .active { await loadGoals() }
         }
-        .task(id: "\(revision):\(goalsRevision):\(nutritionDateRevision):\(scenePhase):\(showsNutritionActivity)") {
+        .task(id: "\(revision):\(goalsRevision):\(nutritionDateRevision):\(routineRevision):\(scenePhase):\(showsNutritionActivity):\(isProMode)") {
             if scenePhase == .active && !signingOut {
-                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity)
+                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity, isProMode: isProMode)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
@@ -149,7 +151,8 @@ struct TrackerView: View {
             }
             if isProMode {
                 Tab(TrackerTab.routine.title, systemImage: TrackerTab.routine.icon, value: .routine) {
-                    RoutineView(api: api) { tabControl }
+                    RoutineView(api: api, onMutation: { routineRevision += 1 }) { tabControl }
+                        .id(routineShortcutID)
                         .toolbar(tabBarVisibility, for: .tabBar)
                 }
             }
@@ -256,6 +259,14 @@ struct TrackerView: View {
         switch request.shortcut {
         case .diary:
             break
+        case .routine:
+            if isProMode {
+                routineShortcutID = request.id
+                activeTab = .routine
+            } else {
+                activeTab = .profile
+                profilePath = [.proSettings]
+            }
         case .meal, .barcode:
             shortcutSearchID = request.id
             opensScannerOnSearchEntry = request.shortcut == .barcode
@@ -276,8 +287,25 @@ struct TrackerView: View {
             profile
                 .navigationTitle("Профиль")
                 .toolbar(isProMode ? .hidden : .visible, for: .navigationBar)
-                .navigationDestination(for: ProfileRoute.self) { _ in
-                    ProfileAccountView(icon: Self.appIcon, email: email)
+                .navigationDestination(for: ProfileRoute.self) { route in
+                    switch route {
+                    case .account:
+                        ProfileAccountView(icon: Self.appIcon, email: email)
+                    case .proSettings:
+                        TrackerProSettings(isEnabled: $isProMode)
+                    case .activitySettings:
+                        TrackerActivitySettings(
+                            isEnabled: Binding(
+                                get: { showsNutritionActivity },
+                                set: { enabled in
+                                    nutritionSurfaces.resetActivityPreference()
+                                    showsNutritionActivity = enabled
+                                }
+                            ),
+                            isProMode: isProMode,
+                            error: nutritionSurfaces.error
+                        )
+                    }
                 }
         }
     }
@@ -298,25 +326,14 @@ struct TrackerView: View {
             }
 
             Section {
-                Toggle(isOn: $isProMode) {
+                NavigationLink(value: ProfileRoute.proSettings) {
                     ProfileSettingRow(title: "Pro-режим", icon: "slider.horizontal.3", color: .blue)
                 }
-                .tint(ExpCalcStyle.green)
-                .accessibilityIdentifier("tracker.proMode")
-                Toggle(isOn: Binding(
-                    get: { showsNutritionActivity },
-                    set: { enabled in
-                        nutritionSurfaces.resetActivityPreference()
-                        showsNutritionActivity = enabled
-                    }
-                )) {
+                .accessibilityIdentifier("profile.proSettings")
+                NavigationLink(value: ProfileRoute.activitySettings) {
                     ProfileSettingRow(title: "Эфир активности", icon: "waveform.path", color: ExpCalcStyle.green)
                 }
-                .tint(ExpCalcStyle.green)
-                .accessibilityIdentifier("profile.nutritionActivity")
-                if showsNutritionActivity, let warning = nutritionSurfaces.error {
-                    Text(warning).expFont(.footnote).foregroundStyle(.secondary)
-                }
+                .accessibilityIdentifier("profile.activitySettings")
                 Button { isGoalsEditorOpen = true } label: {
                     ProfileSettingRow(title: "Цели", icon: "target", color: ExpCalcStyle.green, showsChevron: true)
                 }
@@ -433,7 +450,7 @@ struct TrackerView: View {
 }
 
 private enum ProfileRoute: Hashable {
-    case account
+    case account, proSettings, activitySettings
 }
 
 private struct ProfileIdentityRow: View {
