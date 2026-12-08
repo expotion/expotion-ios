@@ -39,9 +39,7 @@ private struct NutritionTimeline: TimelineProvider {
         if let cached, Calendar.current.isDate(cached.day, inSameDayAs: time) {
             return NutritionEntry(date: time, nutrition: cached)
         }
-        var snapshot = NutritionSnapshot.empty(on: time)
-        snapshot.showsRoutineInSummary = cached?.showsRoutineInSummary
-        return NutritionEntry(date: time, nutrition: snapshot)
+        return NutritionEntry(date: time, nutrition: .empty(on: time))
     }
 }
 
@@ -54,7 +52,7 @@ private struct NutritionSummaryWidget: Widget {
                 .widgetURL(NutritionShortcut.diary.url)
         }
         .configurationDisplayName("Сводка КБЖУ")
-        .description("Калории и БЖУ за день. В Pro вместо БЖУ показывает ближайшие цели рутины.")
+        .description("Показывает калории, белки, жиры и углеводы за день.")
         .supportedFamilies([.accessoryRectangular])
         .contentMarginsDisabled()
     }
@@ -135,13 +133,9 @@ private struct CalorieRingWidget: Widget {
 private struct NutritionLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: NutritionActivityAttributes.self) { context in
-            NutritionCard(
-                nutrition: Calendar.current.isDateInToday(context.state.day) ? context.state : .empty,
-                compact: false
+            NutritionLiveActivityCard(
+                nutrition: Calendar.current.isDateInToday(context.state.day) ? context.state : .empty
             )
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
-            .activityBackgroundTint(Color(uiColor: .secondarySystemBackground))
             .activitySystemActionForegroundColor(.primary)
             .widgetURL(NutritionShortcut.diary.url)
         } dynamicIsland: { _ in
@@ -158,6 +152,35 @@ private struct NutritionLiveActivity: Widget {
     }
 }
 
+private struct NutritionLiveActivityCard: View {
+    let nutrition: NutritionSnapshot
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+    @Environment(\.isActivityFullscreen) private var isFullscreen
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var showsGlass: Bool { !isLuminanceReduced && !isFullscreen && !reduceTransparency }
+    private var glassTint: Color {
+        colorScheme == .dark ? .white.opacity(0.24) : .black.opacity(0.30)
+    }
+
+    var body: some View {
+        NutritionCard(nutrition: nutrition, compact: false)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background {
+                if showsGlass {
+                    Color.clear
+                        .glassEffect(.regular.tint(glassTint), in: .rect(cornerRadius: 24))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .activityBackgroundTint(Color(uiColor: .secondarySystemBackground).opacity(showsGlass ? 0.20 : 1))
+    }
+}
+
 private struct NutritionCard: View {
     let nutrition: NutritionSnapshot
     let compact: Bool
@@ -168,7 +191,7 @@ private struct NutritionCard: View {
                 .frame(width: compact ? 46 : 86, height: compact ? 46 : 86)
 
             Group {
-                if let routineTitles = nutrition.routineTitles {
+                if !compact, let routineTitles = nutrition.routineTitles {
                     Link(destination: NutritionShortcut.routine.url) {
                         RoutineGoalList(titles: routineTitles, compact: compact)
                     }
