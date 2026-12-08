@@ -394,6 +394,48 @@ struct APIClient: Sendable {
         return result.goals
     }
 
+    func routineDays(from: String, to: String) async throws -> [RoutineDay] {
+        let result: RoutineDaysEnvelope = try await send("routines", query: [
+            .init(name: "from", value: from), .init(name: "to", value: to),
+        ])
+        return result.days
+    }
+
+    func createRoutine(
+        title: String, date: String, recurrence: RoutineRecurrence, weekdays: [Int]? = nil
+    ) async throws -> String {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw APIError.invalidRequest }
+        let result: RoutineIDEnvelope = try await sendJSON(
+            "routines", method: "POST",
+            body: RoutineDraft(title: title, date: date, recurrence: recurrence, weekdays: weekdays)
+        )
+        return result.id
+    }
+
+    func setRoutineCompletion(id: String, date: String, completed: Bool) async throws {
+        let completion = RoutineCompletion(id: id, date: date, completed: completed)
+        _ = try await responseData(
+            "routines/completion", method: "PUT", contentType: "application/json",
+            body: JSONEncoder().encode(completion)
+        )
+    }
+
+    func renameRoutine(id: String, title: String) async throws {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw APIError.invalidRequest }
+        _ = try await responseData(
+            "routines", method: "PATCH", contentType: "application/json",
+            body: JSONEncoder().encode(RoutineRename(id: id, title: title))
+        )
+    }
+
+    func archiveRoutine(id: String, date: String) async throws {
+        _ = try await responseData("routines", method: "DELETE", query: [
+            .init(name: "id", value: id), .init(name: "date", value: date),
+        ])
+    }
+
     func recipes() async throws -> [Recipe] {
         let result: RecipesEnvelope = try await send("recipes")
         return result.recipes
@@ -477,14 +519,32 @@ struct APIClient: Sendable {
         body: Data? = nil,
         timeout: TimeInterval = 60
     ) async throws -> Response {
+        let data = try await responseData(
+            path, method: method, query: query, contentType: contentType, body: body, timeout: timeout
+        )
+        do {
+            return try JSONDecoder().decode(Response.self, from: data)
+        } catch {
+            throw APIError.invalidResponse
+        }
+    }
+
+    private func responseData(
+        _ path: String,
+        method: String,
+        query: [URLQueryItem] = [],
+        contentType: String? = nil,
+        body: Data? = nil,
+        timeout: TimeInterval = 60
+    ) async throws -> Data {
         guard let routes else {
-            return try await perform(path, origin: baseURL, method: method, query: query,
+            return try await performData(path, origin: baseURL, method: method, query: query,
                                      contentType: contentType, body: body, timeout: timeout)
         }
 
         let first = try await routes.origin()
         do {
-            return try await perform(path, origin: first, method: method, query: query,
+            return try await performData(path, origin: first, method: method, query: query,
                                      contentType: contentType, body: body, timeout: timeout)
         } catch {
             guard APIRoutes.shouldSwitch(after: error), !Task.isCancelled else { throw error }
@@ -494,7 +554,7 @@ struct APIClient: Sendable {
                 throw error
             }
             do {
-                return try await perform(path, origin: second, method: method, query: query,
+                return try await performData(path, origin: second, method: method, query: query,
                                          contentType: contentType, body: body, timeout: timeout)
             } catch {
                 if APIRoutes.shouldSwitch(after: error), !Task.isCancelled { await routes.failed(second) }
@@ -503,10 +563,10 @@ struct APIClient: Sendable {
         }
     }
 
-    private func perform<Response: Decodable>(
+    private func performData(
         _ path: String, origin: URL, method: String, query: [URLQueryItem],
         contentType: String?, body: Data?, timeout: TimeInterval
-    ) async throws -> Response {
+    ) async throws -> Data {
         let endpoint = origin.appendingPathComponent("api").appendingPathComponent(path)
         guard var address = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
             throw APIError.invalidRequest
@@ -525,19 +585,16 @@ struct APIClient: Sendable {
         let delegate = routes == nil ? nil : APIRequestRedirectDelegate.shared
         let (data, response) = try await session.data(for: request, delegate: delegate)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
-        let decoder = JSONDecoder()
         guard (200..<300).contains(http.statusCode) else {
-            let message = (try? decoder.decode(ErrorEnvelope.self, from: data))?.error ?? ""
+            let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error ?? ""
             throw APIError.failed(status: http.statusCode, message: message)
         }
-        do {
-            return try decoder.decode(Response.self, from: data)
-        } catch {
-            throw APIError.invalidResponse
-        }
+        return data
     }
 }
 
+private struct RoutineDaysEnvelope: Decodable { let days: [RoutineDay] }
+private struct RoutineIDEnvelope: Decodable { let id: String }
 private struct NewEntry: Encodable { let productId: String; let grams: Double; let date: String }
 private struct EntryEdit: Encodable { let id: String; let grams: Double; let productId: String? }
 private struct NewWeight: Encodable { let kg: Double; let date: String }
