@@ -67,22 +67,19 @@ struct RoutineChart<Controls: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private let locale = Locale(identifier: "ru_RU")
+    private let calendar: Calendar
 
     init(points: [RoutineChartPoint], period: RoutinePeriod, anchor: Date, @ViewBuilder controls: @escaping () -> Controls) {
         self.points = points
         self.period = period
         self.anchor = anchor
         self.controls = controls
-        _scrollPosition = State(initialValue: period.interval(anchoredAt: anchor, calendar: Self.calendar).start)
-    }
-
-    private static var calendar: Calendar {
         var calendar = Calendar(identifier: .iso8601)
         calendar.timeZone = .autoupdatingCurrent
-        return calendar
+        self.calendar = calendar
+        _scrollPosition = State(initialValue: period.interval(anchoredAt: anchor, calendar: calendar).start)
     }
 
-    private var calendar: Calendar { Self.calendar }
     private var initialWindow: DateInterval { period.interval(anchoredAt: anchor, calendar: calendar) }
 
     private var buckets: [RoutineChartPoint] {
@@ -97,14 +94,19 @@ struct RoutineChart<Controls: View>: View {
     }
 
     var body: some View {
+        let window = initialWindow
         let buckets = buckets
         let selected = selectedDate.flatMap { date in
             buckets.first { calendar.isDate($0.date, equalTo: date, toGranularity: period.unit) }
         }
-        let domain = chartDomain(buckets)
-        let start = min(max(scrollPosition, domain.lowerBound), domain.upperBound - initialWindow.duration)
-        let end = start + initialWindow.duration
-        let visible = points.filter { $0.date >= calendar.startOfDay(for: start) && $0.date < end }
+        let domain = chartDomain(buckets, window: window)
+        let start = min(max(scrollPosition, domain.lowerBound), domain.upperBound - window.duration)
+        let end = start + window.duration
+        let visibleStart = calendar.startOfDay(for: start)
+        let visible = points.filter { $0.date >= visibleStart && $0.date < end }
+        // Keep the full scroll domain, but materialize only nearby chart marks.
+        let rendered = visibleStart - window.duration ... visibleStart + 2 * window.duration + 86_400
+        let nearby = buckets.filter { rendered.contains($0.date) }
         let completed = selected?.completed ?? visible.reduce(0) { $0 + $1.completed }
         let planned = selected?.planned ?? visible.reduce(0) { $0 + $1.planned }
 
@@ -124,7 +126,7 @@ struct RoutineChart<Controls: View>: View {
                     .expFont(.caption)
                     .foregroundStyle(.secondary)
             }
-            chart(buckets, domain: domain, selected: selected)
+            chart(nearby, domain: domain, rendered: rendered, visibleDuration: window.duration, selected: selected)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .expCard(padding: 16)
@@ -145,18 +147,31 @@ struct RoutineChart<Controls: View>: View {
         return formatter.string(from: start, to: max(start, end - 1))
     }
 
-    private func chartDomain(_ buckets: [RoutineChartPoint]) -> ClosedRange<Date> {
-        let start = min(initialWindow.start, buckets.first?.date ?? initialWindow.start)
+    private func chartDomain(_ buckets: [RoutineChartPoint], window: DateInterval) -> ClosedRange<Date> {
+        let start = min(window.start, buckets.first?.date ?? window.start)
         let finalBucketEnd = buckets.last.flatMap { calendar.dateInterval(of: period.unit, for: $0.date)?.end }
-        let end = max(initialWindow.end, finalBucketEnd ?? initialWindow.end)
+        let end = max(window.end, finalBucketEnd ?? window.end)
         return start...end
     }
 
-    private func chart(_ buckets: [RoutineChartPoint], domain: ClosedRange<Date>, selected: RoutineChartPoint?) -> some View {
+    private func chart(
+        _ buckets: [RoutineChartPoint],
+        domain: ClosedRange<Date>,
+        rendered: ClosedRange<Date>,
+        visibleDuration: TimeInterval,
+        selected: RoutineChartPoint?
+    ) -> some View {
         let width: CGFloat = switch period {
         case .week: 18
         case .month, .sixMonths: 6
         case .year: 12
+        }
+
+        let axisDates = axisDates(in: rendered, domain: domain)
+        let axisFormat: Date.FormatStyle = switch period {
+        case .week: .dateTime.weekday(.short)
+        case .month: .dateTime.day().month(.abbreviated)
+        case .sixMonths, .year: .dateTime.month(.abbreviated)
         }
 
         return Chart {
@@ -199,23 +214,14 @@ struct RoutineChart<Controls: View>: View {
         .chartXScale(domain: domain)
         .chartYScale(domain: 0.0...1.0)
         .chartScrollableAxes(.horizontal)
-        .chartXVisibleDomain(length: initialWindow.duration)
+        .chartXVisibleDomain(length: visibleDuration)
         .chartScrollPosition(x: $scrollPosition)
         .chartXSelection(value: $selectedDate)
         .chartGesture { proxy in
             SpatialTapGesture().onEnded { proxy.selectXValue(at: $0.location.x) }
         }
         .chartXAxis {
-            switch period {
-            case .week:
-                AxisMarks(values: .stride(by: .day)) { axis in dateAxis(axis, format: .dateTime.weekday(.short)) }
-            case .month:
-                AxisMarks(values: .stride(by: .day, count: 7)) { axis in dateAxis(axis, format: .dateTime.day().month(.abbreviated)) }
-            case .sixMonths:
-                AxisMarks(values: .stride(by: .month)) { axis in dateAxis(axis, format: .dateTime.month(.abbreviated)) }
-            case .year:
-                AxisMarks(values: .stride(by: .month, count: 3)) { axis in dateAxis(axis, format: .dateTime.month(.abbreviated)) }
-            }
+            AxisMarks(values: axisDates) { axis in dateAxis(axis, format: axisFormat) }
         }
         .chartYAxis {
             AxisMarks(position: .trailing, values: [0.0, 0.5, 1.0]) { axis in
@@ -229,6 +235,25 @@ struct RoutineChart<Controls: View>: View {
         .frame(height: typeSize.isAccessibilitySize ? 210 : 160)
         .accessibilityLabel("График выполнения")
         .accessibilityIdentifier("routine.progress.chart")
+    }
+
+    private func axisDates(in rendered: ClosedRange<Date>, domain: ClosedRange<Date>) -> [Date] {
+        let start = max(rendered.lowerBound, domain.lowerBound)
+        let end = min(rendered.upperBound, domain.upperBound)
+        let unit: Calendar.Component = switch period {
+        case .week: .day
+        case .month: .weekOfYear
+        case .sixMonths: .month
+        case .year: .quarter
+        }
+        var date = calendar.dateInterval(of: unit, for: start)?.start ?? start
+        var dates: [Date] = []
+        while date <= end {
+            if date >= domain.lowerBound { dates.append(date) }
+            guard let next = calendar.date(byAdding: unit, value: 1, to: date), next > date else { break }
+            date = next
+        }
+        return dates
     }
 
     private func dateAxis(_ axis: AxisValue, format: Date.FormatStyle) -> some AxisMark {
