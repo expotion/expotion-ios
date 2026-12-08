@@ -2,11 +2,17 @@ import SwiftUI
 
 struct RoutineView<Header: View>: View {
     let api: APIClient
+    var onMutation: () -> Void = {}
     @ViewBuilder let header: () -> Header
 
     @State private var selectedDay = Date.now
     @State private var period: RoutinePeriod = .week
     @State private var days: [String: RoutineDay] = [:]
+    @State private var chartHistory: [String: RoutineDay] = [:]
+    @State private var historyError: String?
+    @State private var historyLoad: UUID?
+    @State private var historyEdits: [String: [String: Bool]] = [:]
+    @State private var historyRetry = 0
     @State private var loadedWindow: RoutineWindow?
     @State private var revision = 0
     @State private var activeLoad: UUID?
@@ -33,20 +39,14 @@ struct RoutineView<Header: View>: View {
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
     }
 
-    private var chartDays: [Date] {
-        let today = calendar.startOfDay(for: .now)
-        switch period {
-        case .week:
-            return week
-        case .month:
-            let end = min(calendar.startOfDay(for: selectedDay), today)
-            return (-29...0).compactMap { calendar.date(byAdding: .day, value: $0, to: end) }
-        }
+    private var today: Date { calendar.startOfDay(for: .now) }
+
+    private var historyStart: Date {
+        calendar.date(byAdding: .year, value: -2, to: today) ?? today
     }
 
     private var window: RoutineWindow {
-        let dates = week + chartDays
-        return RoutineWindow(from: DiaryDay.key(dates.min() ?? selectedDay), to: DiaryDay.key(dates.max() ?? selectedDay))
+        RoutineWindow(from: DiaryDay.key(week.first ?? selectedDay), to: DiaryDay.key(week.last ?? selectedDay))
     }
 
     private var selectedKey: String { DiaryDay.key(selectedDay) }
@@ -80,7 +80,11 @@ struct RoutineView<Header: View>: View {
             .padding(.bottom, 24)
         }
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
-        .refreshable { await load(window) }
+        .refreshable {
+            await load(window)
+            await loadChartHistory()
+        }
+        .task(id: historyRetry) { await loadChartHistory() }
         .task(id: RoutineRequest(window: window, revision: revision, active: scenePhase == .active)) {
             if scenePhase == .active { await load(window) }
         }
@@ -90,8 +94,10 @@ struct RoutineView<Header: View>: View {
                     try await api.renameRoutine(id: item.id, title: title)
                 } else {
                     _ = try await api.createRoutine(title: title, date: DiaryDay.key(route.date), recurrence: repeatMode, weekdays: repeatDays)
+                    historyRetry += 1
                 }
                 revision += 1
+                onMutation()
             }
         }
         .confirmationDialog(
@@ -248,18 +254,71 @@ struct RoutineView<Header: View>: View {
     }
 
     private var progressChart: some View {
-        let points = chartDays.map { date in
-            let key = DiaryDay.key(date)
-            let items = key <= DiaryDay.key(.now) ? days[key]?.items ?? [] : []
-            return RoutineChartPoint(date: date, completed: items.filter { checked($0, on: key) }.count, planned: items.count)
+        let dates = (Set(chartHistory.keys).union(days.keys)).sorted()
+        let cutoff = DiaryDay.key(today)
+        let points = dates.compactMap { key -> RoutineChartPoint? in
+            guard key <= cutoff, let date = DiaryDay.date(key) else { return nil }
+            let items = (days[key] ?? chartHistory[key])?.items ?? []
+            return RoutineChartPoint(
+                date: calendar.startOfDay(for: date), completed: items.filter { checked($0, on: key) }.count, planned: items.count
+            )
         }
-        return RoutineChart(points: points) {
-            Picker("Период", selection: $period) {
-                Text("Неделя").tag(RoutinePeriod.week)
-                Text("30 дней").tag(RoutinePeriod.month)
+        return VStack(alignment: .leading, spacing: 8) {
+            RoutineChart(points: points, period: period, anchor: min(calendar.startOfDay(for: selectedDay), today)) {
+                Picker("Период", selection: $period) {
+                    ForEach(RoutinePeriod.allCases) { value in
+                        Text(value.title).accessibilityLabel(value.accessibleTitle).tag(value)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("routine.period")
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("routine.period")
+            .id(period)
+            if historyLoad != nil {
+                ProgressView("Загружаем историю")
+                    .expFont(.caption)
+            } else if let historyError {
+                HStack {
+                    Text(historyError).expFont(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Повторить") { historyRetry += 1 }.expFont(.caption, weight: .semibold)
+                }
+            }
+        }
+    }
+
+    private func loadChartHistory() async {
+        let token = UUID()
+        historyLoad = token
+        historyError = nil
+        let start = historyStart
+        var end = today
+        var fetched: [String: RoutineDay] = [:]
+        defer { if historyLoad == token { historyLoad = nil } }
+        do {
+            while end >= start {
+                let from = max(start, calendar.date(byAdding: .day, value: -92, to: end) ?? end)
+                let result = try await api.routineDays(from: DiaryDay.key(from), to: DiaryDay.key(end))
+                try Task.checkCancellation()
+                guard historyLoad == token else { return }
+                for day in result { fetched[day.date] = day }
+                guard let next = calendar.date(byAdding: .day, value: -1, to: from), next < end else { break }
+                end = next
+            }
+            for (date, edits) in historyEdits {
+                guard var day = fetched[date] else { continue }
+                for index in day.items.indices {
+                    if let completed = edits[day.items[index].id] {
+                        day.items[index].completed = completed
+                    }
+                }
+                fetched[date] = day
+            }
+            historyEdits.removeAll()
+            chartHistory = fetched
+        } catch {
+            guard !Task.isCancelled, historyLoad == token else { return }
+            historyError = "Не удалось загрузить всю историю"
         }
     }
 
@@ -305,6 +364,11 @@ struct RoutineView<Header: View>: View {
                 if let index = days[date]?.items.firstIndex(where: { $0.id == item.id }) {
                     days[date]?.items[index].completed = completed
                 }
+                if let index = chartHistory[date]?.items.firstIndex(where: { $0.id == item.id }) {
+                    chartHistory[date]?.items[index].completed = completed
+                }
+                if historyLoad != nil { historyEdits[date, default: [:]][item.id] = completed }
+                onMutation()
             } catch {
                 mutationError = error.localizedDescription
             }
@@ -320,6 +384,8 @@ struct RoutineView<Header: View>: View {
                 try await api.archiveRoutine(id: item.id, date: date)
                 working = false
                 revision += 1
+                historyRetry += 1
+                onMutation()
             } catch {
                 working = false
                 mutationError = error.localizedDescription
@@ -327,8 +393,6 @@ struct RoutineView<Header: View>: View {
         }
     }
 }
-
-private enum RoutinePeriod: Hashable { case week, month }
 
 private struct RoutineWindow: Hashable {
     let from: String
@@ -354,15 +418,17 @@ private struct RoutineEditor: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
-    @State private var recurrence: RoutineRecurrence = .once
+    @State private var oneTime = false
     @State private var weekdays = Set(1...7)
     @State private var saving = false
     @State private var issue: String?
     @FocusState private var focused: Bool
 
     private let weekdayNames = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+    private let titleLimit = 200
+    private var recurrence: RoutineRecurrence { oneTime ? .once : .daily }
     private var cleanTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var isValid: Bool { !cleanTitle.isEmpty && cleanTitle.count <= 120 && (recurrence == .once || !weekdays.isEmpty) }
+    private var isValid: Bool { !cleanTitle.isEmpty && cleanTitle.utf16.count <= titleLimit && (recurrence == .once || !weekdays.isEmpty) }
 
     var body: some View {
         NavigationStack {
@@ -379,21 +445,21 @@ private struct RoutineEditor: View {
                         .onSubmit(submit)
 
                     if route.item == nil {
-                        Picker("Повтор", selection: $recurrence) {
-                            Text("Разово").tag(RoutineRecurrence.once)
-                            Text("Повторять").tag(RoutineRecurrence.daily)
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("routine.recurrence")
-                        if recurrence == .daily { weekdayPicker }
+                        Text(oneTime ? "На выбранную дату" : "Повторять по дням")
+                            .expFont(.subheadline, weight: .semibold)
+                        Toggle("Разовая цель", isOn: $oneTime)
+                            .tint(ExpCalcStyle.green)
+                            .expInputSurface()
+                            .accessibilityIdentifier("routine.oneTime")
+                        if !oneTime { weekdayPicker }
                         Text(date.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU"))))
                             .expFont(.footnote).foregroundStyle(.secondary)
                             .accessibilityLabel("Дата начала")
                     }
 
                     if let issue { Text(issue).expFont(.footnote).foregroundStyle(.red) }
-                    if cleanTitle.count > 120 {
-                        Text("До 120 символов").expFont(.footnote).foregroundStyle(.secondary)
+                    if cleanTitle.utf16.count > titleLimit {
+                        Text("До \(titleLimit) символов").expFont(.footnote).foregroundStyle(.secondary)
                     }
                     ExpPrimaryButton(title: saving ? "Сохраняем…" : "Сохранить", action: submit)
                         .disabled(!isValid || saving)

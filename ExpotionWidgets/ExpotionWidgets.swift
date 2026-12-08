@@ -8,6 +8,8 @@ struct ExpotionWidgets: WidgetBundle {
         NutritionSummaryWidget()
         AddMealWidget()
         CalorieRingWidget()
+        RoutineWidget()
+        BarcodeWidget()
         NutritionLiveActivity()
     }
 }
@@ -33,10 +35,13 @@ private struct NutritionTimeline: TimelineProvider {
     }
 
     private func entry(at time: Date) -> NutritionEntry {
-        let today = NutritionSurfaceStore.load().flatMap {
-            Calendar.current.isDate($0.day, inSameDayAs: time) ? $0 : nil
+        let cached = NutritionSurfaceStore.load()
+        if let cached, Calendar.current.isDate(cached.day, inSameDayAs: time) {
+            return NutritionEntry(date: time, nutrition: cached)
         }
-        return NutritionEntry(date: time, nutrition: today ?? .empty)
+        var snapshot = NutritionSnapshot.empty(on: time)
+        snapshot.showsRoutineInSummary = cached?.showsRoutineInSummary
+        return NutritionEntry(date: time, nutrition: snapshot)
     }
 }
 
@@ -49,7 +54,7 @@ private struct NutritionSummaryWidget: Widget {
                 .widgetURL(NutritionShortcut.diary.url)
         }
         .configurationDisplayName("Сводка КБЖУ")
-        .description("Калории, белки, жиры и углеводы за день. Быстрый доступ к дневнику и сканеру.")
+        .description("Калории и БЖУ за день. В Pro вместо БЖУ показывает ближайшие цели рутины.")
         .supportedFamilies([.accessoryRectangular])
         .contentMarginsDisabled()
     }
@@ -58,18 +63,56 @@ private struct NutritionSummaryWidget: Widget {
 private struct AddMealWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "expotion.lock.addMeal", provider: NutritionTimeline()) { _ in
-            ZStack {
-                AccessoryWidgetBackground()
-                Image(systemName: "plus")
-                    .font(.system(size: 26, weight: .semibold))
-            }
-            .accessibilityLabel("Добавить приём")
-            .containerBackground(for: .widget) { Color.clear }
-            .widgetURL(NutritionShortcut.meal.url)
+            CircularShortcut(symbol: "plus", title: "Добавить приём", action: .meal)
         }
         .configurationDisplayName("Добавить приём")
         .description("Открывает добавление приёма пищи.")
         .supportedFamilies([.accessoryCircular])
+        .contentMarginsDisabled()
+    }
+}
+
+private struct BarcodeWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "expotion.lock.barcode", provider: NutritionTimeline()) { _ in
+            CircularShortcut(symbol: "barcode.viewfinder", title: "Сканер штрихкода", action: .barcode)
+        }
+        .configurationDisplayName("Сканер штрихкода")
+        .description("Открывает камеру для сканирования штрихкода продукта.")
+        .supportedFamilies([.accessoryCircular])
+        .contentMarginsDisabled()
+    }
+}
+
+private struct CircularShortcut: View {
+    let symbol: String
+    let title: String
+    let action: NutritionShortcut
+
+    var body: some View {
+        ZStack {
+            AccessoryWidgetBackground()
+            Image(systemName: symbol)
+                .font(.system(size: 26, weight: .semibold))
+        }
+        .accessibilityLabel(title)
+        .containerBackground(for: .widget) { Color.clear }
+        .widgetURL(action.url)
+    }
+}
+
+private struct RoutineWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "expotion.lock.routine", provider: NutritionTimeline()) { entry in
+            RoutineGoalList(titles: entry.nutrition.upcomingRoutines ?? [], compact: true)
+                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .containerBackground(for: .widget) { Color.clear }
+                .widgetURL(NutritionShortcut.routine.url)
+        }
+        .configurationDisplayName("Цели рутины")
+        .description("Показывает до трёх ближайших незакрытых целей и открывает рутину.")
+        .supportedFamilies([.accessoryRectangular])
         .contentMarginsDisabled()
     }
 }
@@ -124,13 +167,16 @@ private struct NutritionCard: View {
             CalorieRing(nutrition: nutrition, compact: compact)
                 .frame(width: compact ? 46 : 86, height: compact ? 46 : 86)
 
-            VStack(spacing: compact ? 3 : 6) {
-                MacroBar(label: "Б", name: "Белки", value: nutrition.protein, goal: nutrition.proteinGoal,
-                         mode: nutrition.goalMode, color: compact ? .primary : .blue, compact: compact)
-                MacroBar(label: "Ж", name: "Жиры", value: nutrition.fat, goal: nutrition.fatGoal,
-                         mode: nutrition.goalMode, color: compact ? .primary : .orange, compact: compact)
-                MacroBar(label: "У", name: "Углеводы", value: nutrition.carbs, goal: nutrition.carbGoal,
-                         mode: nutrition.goalMode, color: compact ? .primary : .purple, compact: compact)
+            Group {
+                if let routineTitles = nutrition.routineTitles {
+                    Link(destination: NutritionShortcut.routine.url) {
+                        RoutineGoalList(titles: routineTitles, compact: compact)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Открывает рутину")
+                } else {
+                    macros
+                }
             }
             .frame(maxWidth: .infinity)
 
@@ -142,6 +188,17 @@ private struct NutritionCard: View {
         .frame(maxWidth: .infinity)
     }
 
+    private var macros: some View {
+        VStack(spacing: compact ? 3 : 6) {
+            MacroBar(label: "Б", name: "Белки", value: nutrition.protein, goal: nutrition.proteinGoal,
+                     mode: nutrition.goalMode, color: compact ? .primary : .blue, compact: compact)
+            MacroBar(label: "Ж", name: "Жиры", value: nutrition.fat, goal: nutrition.fatGoal,
+                     mode: nutrition.goalMode, color: compact ? .primary : .orange, compact: compact)
+            MacroBar(label: "У", name: "Углеводы", value: nutrition.carbs, goal: nutrition.carbGoal,
+                     mode: nutrition.goalMode, color: compact ? .primary : .purple, compact: compact)
+        }
+    }
+
     private func shortcut(_ action: NutritionShortcut, symbol: String, title: String) -> some View {
         Link(destination: action.url) {
             Image(systemName: symbol)
@@ -151,6 +208,38 @@ private struct NutritionCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+    }
+}
+
+private struct RoutineGoalList: View {
+    let titles: [String]
+    let compact: Bool
+
+    var body: some View {
+        let visibleTitles = Array(titles.prefix(compact ? 3 : 4))
+        VStack(alignment: .leading, spacing: compact ? 2 : 4) {
+            if visibleTitles.isEmpty {
+                Text("Нет незакрытых целей")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            } else {
+                ForEach(visibleTitles.indices, id: \.self) { index in
+                    HStack(spacing: compact ? 3 : 6) {
+                        Image(systemName: "circle")
+                            .font(.system(size: compact ? 6 : 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Text(visibleTitles[index])
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .font(.system(size: compact ? 10 : 14, weight: .medium))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Цели рутины")
+        .accessibilityValue(visibleTitles.isEmpty ? "Нет незакрытых целей" : visibleTitles.joined(separator: ", "))
     }
 }
 

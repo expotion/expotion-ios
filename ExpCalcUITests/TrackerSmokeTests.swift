@@ -382,14 +382,17 @@ final class TrackerSmokeTests: XCTestCase {
         let diaryTab = bottomTabs.buttons["Дневник"]
         let profileTab = bottomTabs.buttons["Профиль"]
         let proProfile = app.buttons["tracker.tab.profile"]
+        let proSettings = app.buttons["profile.proSettings"]
         let mode = app.switches["tracker.proMode"]
         // SwiftUI exposes the whole settings row as a switch; the control is its trailing child.
         let modeControl = mode.switches.firstMatch
 
         if proProfile.exists {
             proProfile.tap()
+            proSettings.tap()
             XCTAssertTrue(mode.waitForExistence(timeout: 8))
             modeControl.tap()
+            app.navigationBars.buttons.firstMatch.tap()
             XCTAssertTrue(diaryTab.waitForExistence(timeout: 8))
             diaryTab.tap()
         }
@@ -444,20 +447,22 @@ final class TrackerSmokeTests: XCTestCase {
         closeSearch.tap()
         XCTAssertTrue(profileTab.waitForExistence(timeout: 8))
         profileTab.tap()
+        proSettings.tap()
         XCTAssertTrue(mode.waitForExistence(timeout: 8))
         XCTAssertEqual(mode.value as? String, "0")
         modeControl.tap()
-        XCTAssertTrue(proProfile.waitForExistence(timeout: 8))
 
         app.terminate()
         app.launch()
         XCTAssertTrue(proProfile.waitForExistence(timeout: 8))
         proProfile.tap()
+        proSettings.tap()
         XCTAssertTrue(mode.waitForExistence(timeout: 8))
         XCTAssertEqual(mode.value as? String, "1")
         modeControl.tap()
-        XCTAssertTrue(profileTab.waitForExistence(timeout: 8))
         XCTAssertEqual(mode.value as? String, "0")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(profileTab.waitForExistence(timeout: 8))
     }
 
     @MainActor
