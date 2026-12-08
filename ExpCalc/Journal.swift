@@ -147,14 +147,23 @@ struct TrackerView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
+            if isProMode {
+                Tab(TrackerTab.routine.title, systemImage: TrackerTab.routine.icon, value: .routine) {
+                    RoutineView(api: api) { tabControl }
+                        .toolbar(tabBarVisibility, for: .tabBar)
+                }
+            }
             Tab(TrackerTab.profile.title, systemImage: TrackerTab.profile.icon, value: .profile) {
                 profileTab
                     .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
                     .toolbar(tabBarVisibility, for: .tabBar)
             }
         }
+        .onChange(of: isProMode) { _, enabled in
+            if !enabled && activeTab == .routine { activeTab = .diary }
+        }
         .overlay(alignment: .bottom) {
-            if isProMode && (activeTab != .profile || profilePath.isEmpty) {
+            if isProMode && activeTab != .routine && (activeTab != .profile || profilePath.isEmpty) {
                 TrackerComposer(select: selectAction) {
                     Button { isFoodSearchOpen = true } label: {
                         Text("Поиск продукта")
@@ -524,12 +533,13 @@ private struct ProfileSettingRow: View {
 }
 
 private enum TrackerTab: String, CaseIterable {
-    case diary, dashboard, profile
+    case diary, dashboard, routine, profile
 
     var title: String {
         switch self {
         case .diary: "Дневник"
         case .dashboard: "Дашборд"
+        case .routine: "Рутина"
         case .profile: "Профиль"
         }
     }
@@ -538,6 +548,7 @@ private enum TrackerTab: String, CaseIterable {
         switch self {
         case .diary: "book"
         case .dashboard: "chart.xyaxis.line"
+        case .routine: "checklist"
         case .profile: "person.crop.circle"
         }
     }
