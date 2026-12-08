@@ -117,7 +117,7 @@ private struct TrackerLockScreenWidgets: View {
             }
 
             Section("Expotion") {
-                SettingsDetail(title: "Сводка", icon: "rectangle.split.3x1", detail: "Калории и БЖУ. В Pro-режиме рядом с калориями отображаются до трёх целей.")
+                SettingsDetail(title: "Сводка", icon: "rectangle.split.3x1", detail: "Калории и прогресс по белкам, жирам и углеводам.")
                 SettingsDetail(title: "Рутина", icon: "checklist", detail: "До трёх незакрытых целей дня в отдельном широком виджете.")
                 SettingsDetail(title: "Калории", icon: "chart.pie", detail: "Кольцо выполнения дневной цели.")
                 SettingsDetail(title: "Добавить приём", icon: "plus.circle", detail: "Быстрый переход к записи еды.")

@@ -24,7 +24,7 @@ final class NutritionSurfaces {
         let cached = stored.flatMap { Calendar.current.isDate($0.day, inSameDayAs: day) ? $0 : nil }
         var snapshot = latest ?? cached ?? .empty(on: day)
         snapshot.upcomingRoutines = upcoming ?? cached?.upcomingRoutines
-        snapshot.showsRoutineInSummary = isProMode
+        snapshot.showsRoutineInActivity = isProMode
         if snapshot != stored {
             NutritionSurfaceStore.save(snapshot)
             WidgetCenter.shared.reloadAllTimelines()
