@@ -22,7 +22,8 @@ struct RoutineView<Header: View>: View {
     @State private var editor: RoutineEditorRoute?
     @State private var archiveItem: RoutineItem?
     @State private var working = false
-    @State private var pendingCompletion: RoutineCompletion?
+    @State private var pendingCompletions: [String: RoutineCompletion] = [:]
+    @State private var savedCompletion = false
     @Environment(\.scenePhase) private var scenePhase
 
     private let locale = Locale(identifier: "ru_RU")
@@ -51,12 +52,13 @@ struct RoutineView<Header: View>: View {
 
     private var selectedKey: String { DiaryDay.key(selectedDay) }
     private var selectedItems: [RoutineItem] { days[selectedKey]?.items ?? [] }
-    private var canEdit: Bool { !working && !loading && loadedWindow == window && loadError == nil }
-    private var canCheck: Bool { canEdit && selectedKey <= DiaryDay.key(.now) }
+    private var canInteract: Bool { !working && !loading && loadedWindow == window && loadError == nil }
+    private var canEdit: Bool { canInteract && pendingCompletions.isEmpty }
+    private var canCheck: Bool { canInteract && selectedKey <= DiaryDay.key(.now) }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 16) {
                 header()
                 heading
                 weekPicker
@@ -93,7 +95,13 @@ struct RoutineView<Header: View>: View {
                 if let item = route.item {
                     try await api.renameRoutine(id: item.id, title: title)
                 } else {
-                    _ = try await api.createRoutine(title: title, date: DiaryDay.key(route.date), recurrence: repeatMode, weekdays: repeatDays)
+                    let date = DiaryDay.key(route.date)
+                    let id = try await api.createRoutine(title: title, date: date, recurrence: repeatMode, weekdays: repeatDays)
+                    let isoWeekday = (calendar.component(.weekday, from: route.date) + 5) % 7 + 1
+                    if repeatMode == .once || repeatDays?.contains(isoWeekday) != false,
+                       days[date] != nil {
+                        days[date]?.items.append(RoutineItem(id: id, title: title, completed: false))
+                    }
                     historyRetry += 1
                 }
                 revision += 1
@@ -155,7 +163,7 @@ struct RoutineView<Header: View>: View {
                 }
             }
         }
-        .disabled(working)
+        .disabled(working || !pendingCompletions.isEmpty)
         .expCard(padding: 10, horizontalPadding: 10, radius: ExpCalcStyle.mediumCardRadius)
     }
 
@@ -238,7 +246,7 @@ struct RoutineView<Header: View>: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(!canCheck)
+                    .disabled(!canCheck || pendingCompletions[item.id] != nil)
                     .accessibilityValue(checked(item, on: selectedKey) ? "Выполнено" : "Не выполнено")
                     .accessibilityIdentifier("routine.item.\(item.id)")
                     .contextMenu {
@@ -327,7 +335,7 @@ struct RoutineView<Header: View>: View {
     }
 
     private func checked(_ item: RoutineItem, on key: String) -> Bool {
-        if let pendingCompletion, pendingCompletion.id == item.id, pendingCompletion.date == key {
+        if let pendingCompletion = pendingCompletions[item.id], pendingCompletion.date == key {
             return pendingCompletion.completed
         }
         return item.completed
@@ -352,13 +360,18 @@ struct RoutineView<Header: View>: View {
     }
 
     private func toggle(_ item: RoutineItem) {
-        guard canCheck else { return }
+        guard canCheck, pendingCompletions[item.id] == nil else { return }
         let date = selectedKey
         let completed = !item.completed
-        working = true
-        pendingCompletion = RoutineCompletion(id: item.id, date: date, completed: completed)
+        pendingCompletions[item.id] = RoutineCompletion(id: item.id, date: date, completed: completed)
         Task {
-            defer { pendingCompletion = nil; working = false }
+            defer {
+                pendingCompletions[item.id] = nil
+                if savedCompletion && pendingCompletions.isEmpty {
+                    savedCompletion = false
+                    onMutation()
+                }
+            }
             do {
                 try await api.setRoutineCompletion(id: item.id, date: date, completed: completed)
                 if let index = days[date]?.items.firstIndex(where: { $0.id == item.id }) {
@@ -368,7 +381,7 @@ struct RoutineView<Header: View>: View {
                     chartHistory[date]?.items[index].completed = completed
                 }
                 if historyLoad != nil { historyEdits[date, default: [:]][item.id] = completed }
-                onMutation()
+                savedCompletion = true
             } catch {
                 mutationError = error.localizedDescription
             }
