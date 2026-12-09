@@ -672,9 +672,6 @@ private struct JournalView<Header: View>: View {
 
         summaryContent
 
-        WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen)
-            .id(key)
-
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Приёмы пищи").expFont(.title3, weight: .semibold)
@@ -711,6 +708,9 @@ private struct JournalView<Header: View>: View {
                 }
             }
         }
+
+        WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen)
+            .id(key)
     }
     .frame(maxWidth: 680).padding(.horizontal, 16).padding(.bottom, 12)
     .frame(maxWidth: .infinity)

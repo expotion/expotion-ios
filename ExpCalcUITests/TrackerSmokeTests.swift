@@ -196,6 +196,16 @@ final class TrackerSmokeTests: XCTestCase {
         right.press(forDuration: 0.05, thenDragTo: left)
         expectation(for: NSPredicate(format: "enabled == false"), evaluatedWith: next)
         waitForExpectations(timeout: 8)
+
+        let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
+        XCTAssertTrue(meal.waitForExistence(timeout: 8))
+        let water = app.descendants(matching: .any)["water.summary"].firstMatch
+        XCTAssertTrue(water.exists)
+        XCTAssertLessThan(meal.frame.midY, water.frame.midY)
+        if !meal.isHittable { app.swipeUp() }
+        XCTAssertFalse(next.isEnabled)
+        meal.swipeLeft()
+        XCTAssertTrue(app.buttons["Удалить"].waitForExistence(timeout: 5))
     }
 
     @MainActor
