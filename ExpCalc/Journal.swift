@@ -585,12 +585,7 @@ private enum TrackerSheet {
 
 private struct JournalView<Header: View>: View {
     @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.2)))
-    private var summaryDrag = SummaryDrag()
-    @State private var summaryWidth: CGFloat = 0
-    @State private var summaryHeight: CGFloat = 0
-    @State private var summarySlide: CGFloat?
+    @State private var mealRowFrames: [String: CGRect] = [:]
     @State private var summaryCache: [String: DaySummary] = [:]
     @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
     let api: APIClient
@@ -628,6 +623,8 @@ private struct JournalView<Header: View>: View {
         .contentMargins(.bottom, bottomInset, for: .scrollContent)
         .recordSwipeContainer()
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
+        .contentShape(Rectangle())
+        .simultaneousGesture(daySwipe)
         .task(id: "\(key):\(revision)") { await load() }
         .task(id: "\(key):\(revision):\(goalsRevision)") { await prefetchSummaries() }
         .onChange(of: loadedSummary, initial: true) { _, summary in
@@ -673,7 +670,7 @@ private struct JournalView<Header: View>: View {
             }
         }
 
-        summaryPager
+        summaryContent
 
         WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen)
             .id(key)
@@ -724,28 +721,6 @@ private struct JournalView<Header: View>: View {
         return DaySummary(key: key, entries: entries, goals: goals)
     }
 
-    private var summaryStride: CGFloat { summaryWidth + 12 }
-
-    private var summaryPager: some View {
-        summaryContent
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .top) {
-                if summaryWidth > 0, !reduceMotion {
-                    neighborCard(-1)
-                    neighborCard(1)
-                }
-            }
-            .offset(x: summarySlide ?? summaryDrag.offset)
-            .frame(maxWidth: .infinity)
-            .clipped()
-            .contentShape(Rectangle())
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                summaryWidth = size.width
-                if loadedSummary != nil || summaryCache[key] != nil { summaryHeight = size.height }
-            }
-            .simultaneousGesture(summaryGesture)
-    }
-
     @ViewBuilder
     private var summaryContent: some View {
         if let summary = loadedSummary ?? summaryCache[key] {
@@ -769,20 +744,6 @@ private struct JournalView<Header: View>: View {
         }
     }
 
-    @ViewBuilder
-    private func neighborCard(_ amount: Int) -> some View {
-        if let date = adjacentDay(amount) {
-            Group {
-                if let snapshot = summaryCache[DiaryDay.key(date)] { summaryCard(snapshot) }
-                else { loadingSummary }
-            }
-            .frame(width: summaryWidth)
-            .offset(x: CGFloat(amount) * summaryStride)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-    }
-
     private func summaryCard(_ summary: DaySummary) -> some View {
         SummaryView(entries: summary.entries.filter { !deletionUndo.isHidden(.meal($0.id)) },
                     goals: summary.goals, editGoals: editGoals)
@@ -790,58 +751,26 @@ private struct JournalView<Header: View>: View {
 
     private var loadingSummary: some View {
         ProgressView()
-            .frame(maxWidth: .infinity, minHeight: max(0, summaryHeight - 2 * ExpCalcStyle.diaryCardContentInset))
+            .frame(maxWidth: .infinity)
             .expCard(padding: ExpCalcStyle.diaryCardContentInset)
     }
 
-    private var summaryGesture: some Gesture {
-        DragGesture(minimumDistance: 15)
-            .updating($summaryDrag) { value, state, _ in
-                guard summarySlide == nil else { return }
-                if state.axis == nil {
-                    state.axis = abs(value.translation.width) > abs(value.translation.height) * 1.2
-                        ? .horizontal : .vertical
-                }
-                if state.axis == .horizontal {
-                    let x = value.translation.width
-                    state.offset = reduceMotion ? 0 : gestureOffset(x)
-                }
-            }
+    private var daySwipe: some Gesture {
+        DragGesture(minimumDistance: 15, coordinateSpace: .global)
             .onEnded { value in
-                guard summarySlide == nil else { return }
                 let x = value.translation.width
-                guard summaryDrag.axis != .vertical, abs(x) > abs(value.translation.height) * 1.2 else { return }
-                let projected = value.predictedEndTranslation.width
-                let pastThreshold = abs(x) > 52 || (abs(x) > 24 && abs(projected) > 95 && x * projected > 0)
-                guard pastThreshold, x > 0 || !isToday else { return }
-                slideDay(x > 0 ? -1 : 1, startingOffset: x)
-            }
-    }
+                guard abs(x) > abs(value.translation.height) * 1.3 else { return }
+                let predicted = value.predictedEndTranslation.width
+                let passedThreshold = abs(x) >= 55 || (abs(x) >= 24 && abs(predicted) >= 100 && x * predicted > 0)
+                guard passedThreshold else { return }
 
-    private func gestureOffset(_ x: CGFloat) -> CGFloat {
-        if x < 0 && isToday { return max(-36, x * 0.15) }
-        return min(summaryStride, max(-summaryStride, x))
-    }
-
-    private func slideDay(_ amount: Int, startingOffset: CGFloat) {
-        guard let next = adjacentDay(amount) else { return }
-        guard !reduceMotion, summaryWidth > 0 else {
-            day = next
-            return
-        }
-        let startingDay = key
-        let edge = -CGFloat(amount) * summaryStride
-        summarySlide = gestureOffset(startingOffset)
-        withAnimation(.easeOut(duration: 0.2), completionCriteria: .removed) {
-            summarySlide = edge
-        } completion: {
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                if key == startingDay { day = next }
-                summarySlide = nil
+                // A short trailing swipe on a meal reveals its delete action.
+                if x < 0, let row = mealRowFrames.values.first(where: { $0.contains(value.startLocation) }),
+                   -x < row.width * 0.65 {
+                    return
+                }
+                move(x > 0 ? -1 : 1)
             }
-        }
     }
 
     private struct DaySummary: Equatable, Sendable {
@@ -871,11 +800,6 @@ private struct JournalView<Header: View>: View {
                 if let summary { summaryCache[summary.key] = summary }
             }
         }
-    }
-
-    private struct SummaryDrag {
-        var axis: Axis?
-        var offset: CGFloat = 0
     }
 
     private func entryCard(_ entry: Entry) -> some View {
@@ -916,6 +840,10 @@ private struct JournalView<Header: View>: View {
                 onMealDeleted()
             }
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            mealRowFrames[entry.id] = frame
+        }
+        .onDisappear { mealRowFrames[entry.id] = nil }
     }
 
     private func portion(_ field: KeyPath<Product, Double?>, _ entry: Entry, digits: Int = 1) -> String {
@@ -925,8 +853,10 @@ private struct JournalView<Header: View>: View {
     }
 
     private func move(_ amount: Int) {
-        guard summarySlide == nil, let next = adjacentDay(amount) else { return }
-        day = next
+        guard let next = adjacentDay(amount) else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { day = next }
     }
 
     private func adjacentDay(_ amount: Int) -> Date? {
