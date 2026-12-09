@@ -166,7 +166,7 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
-    func testDiaryCalendarAndSwipeSummaryToChangeDays() {
+    func testDiaryCalendarAndSwipeScreenToChangeDays() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
@@ -181,11 +181,9 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Дата"].exists)
         close.tap()
 
-        let ring = app.descendants(matching: .any)["diary.calorieRing"].firstMatch
-        XCTAssertTrue(ring.waitForExistence(timeout: 8))
-        let y = (ring.frame.midY - app.frame.minY) / app.frame.height
-        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.24, dy: y))
-        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: y))
+        let dateControlsY = (calendar.frame.midY - app.frame.minY) / app.frame.height
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.21, dy: dateControlsY))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: dateControlsY))
         let next = app.buttons["Следующий день"]
         XCTAssertFalse(next.isEnabled)
         left.press(forDuration: 0.05, thenDragTo: right)
