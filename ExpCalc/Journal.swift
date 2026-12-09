@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct TrackerView: View {
     let api: APIClient
@@ -6,14 +7,30 @@ struct TrackerView: View {
     let onLogout: () -> Void
 
     @AppStorage("expcalc.proMode") private var isProMode = false
+    @AppStorage("expcalc.nutritionActivity.enabled") private var showsNutritionActivity = false
+    @State private var nutritionSurfaces = NutritionSurfaces()
+    @State private var nutritionDateRevision = 0
+    @State private var routineRevision = 0
+    @State private var routineShortcutID: UUID?
+    @State private var signingOut = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(NutritionShortcutRouter.self) private var shortcuts
+    @State private var shortcutSearchID: UUID?
+    @State private var isDiaryCalendarOpen = false
+    @State private var deletionUndo = RecordDeletionUndo()
     @State private var day = Date.now
+    @State private var todayKey = DiaryDay.key(.now)
     @State private var activeTab: TrackerTab = .diary
+    @State private var profilePath: [ProfileRoute] = []
+    @State private var isWaterDetailOpen = false
     @State private var isFoodSearchOpen = false
+    @State private var opensScannerOnSearchEntry = false
+    @State private var isEntryScannerVisible = false
+    @State private var foodDiarySnapshot: FoodDiarySnapshot?
     @State private var addButtonCenterY: CGFloat?
     @State private var sheet: TrackerSheet?
     @State private var isGoalsEditorOpen = false
-    @State private var pendingPresentation: TrackerPresentation?
+    @State private var opensFoodSearchAfterSheet = false
     @State private var revision = 0
     @State private var goalDay: String?
     @State private var dailyGoals: Goals?
@@ -21,12 +38,23 @@ struct TrackerView: View {
     @State private var goalsRevision = 0
     @State private var goalsError: String?
 
+    private static let appIcon: Image = {
+        let icons = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any]
+        let primaryIcon = icons?["CFBundlePrimaryIcon"] as? [String: Any]
+        let iconFiles = primaryIcon?["CFBundleIconFiles"] as? [String]
+        if let iconName = iconFiles?.last, let icon = UIImage(named: iconName) {
+            return Image(uiImage: icon)
+        }
+        return Image("ExpCalcMark")
+    }()
+
     private var selectedDay: String { DiaryDay.key(day) }
 
     var body: some View {
         ZStack {
             mainScreen
-                .opacity(isFoodSearchOpen ? 0 : 1)
+                .ignoresSafeArea(.keyboard, edges: isFoodSearchOpen ? .bottom : [])
+                .opacity(isFoodSearchOpen && !isEntryScannerVisible ? 0 : 1)
                 .accessibilityHidden(isFoodSearchOpen)
                 .allowsHitTesting(!isFoodSearchOpen)
 
@@ -34,60 +62,111 @@ struct TrackerView: View {
                 AddFoodView(
                     api: api,
                     day: DiaryDay.key(day),
+                    opensScanner: opensScannerOnSearchEntry,
                     trackerSearch: TrackerSearchContext(select: selectAction, close: closeFoodSearch),
+                    diarySnapshot: foodDiarySnapshot,
+                    focusesSearchOnEntry: foodDiarySnapshot == nil,
+                    onScannerVisibility: { isEntryScannerVisible = $0 },
                     onSaved: refresh
                 )
-                .background(ExpCalcStyle.canvas.ignoresSafeArea())
+                .id(shortcutSearchID)
+                .recordDeletionUndoBanner(bottomPadding: ExpCalcStyle.composerScrollInset)
+                .background {
+                    if !isEntryScannerVisible { ExpCalcStyle.canvas.ignoresSafeArea() }
+                }
+                .transition(opensScannerOnSearchEntry ? .opacity : .identity)
             }
         }
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .task(id: "\(selectedDay):\(goalsRevision):\(scenePhase)") {
             if scenePhase == .active { await loadGoals() }
         }
-        .fullScreenCover(isPresented: $isGoalsEditorOpen) {
+        .task(id: "\(revision):\(goalsRevision):\(nutritionDateRevision):\(routineRevision):\(scenePhase):\(showsNutritionActivity):\(isProMode)") {
+            if scenePhase == .active && !signingOut {
+                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity, isProMode: isProMode)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            refreshDiaryDate()
+            nutritionDateRevision += 1
+        }
+        .onChange(of: shortcuts.pending, initial: true) { _, _ in openPendingShortcut() }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { refreshDiaryDate() }
+            openPendingShortcut()
+        }
+        .fullScreenCover(isPresented: $isGoalsEditorOpen, onDismiss: showPendingPresentation) {
             goalsEditor
         }
-        .sheet(item: $sheet, onDismiss: showPendingPresentation) { route in
-            Group {
-                if case .voice = route {
-                    popup(route)
-                } else {
-                    popup(route).presentationDetents(route.detents)
+        .sheet(isPresented: Binding(
+            get: { sheet != nil },
+            set: { if !$0 { sheet = nil } }
+        ), onDismiss: showPendingPresentation) {
+            if let route = sheet {
+                Group {
+                    if case .voice = route {
+                        popup(route)
+                    } else {
+                        popup(route).presentationDetents(route.detents)
+                    }
                 }
-            }
                 .presentationCornerRadius(28)
                 .presentationDragIndicator(.hidden)
                 .presentationBackground(ExpCalcStyle.canvas)
+            }
         }
+        .environment(deletionUndo)
     }
 
     private var mainScreen: some View {
         TabView(selection: $activeTab) {
             Tab(TrackerTab.diary.title, systemImage: TrackerTab.diary.icon, value: .diary) {
                 JournalView(
-                    api: api, day: $day, goals: goalDay == selectedDay ? dailyGoals : nil,
-                    goalsError: goalsError, retryGoals: { Task { await loadGoals() } }, revision: revision,
-                    addMeal: { isFoodSearchOpen = true }, editGoals: { isGoalsEditorOpen = true },
+                    api: api, day: $day, isWaterDetailOpen: $isWaterDetailOpen, showCalendar: $isDiaryCalendarOpen,
+                    goals: goalDay == selectedDay ? dailyGoals : nil,
+                    goalsError: goalsError, retryGoals: { Task { await loadGoals() } },
+                    revision: revision, goalsRevision: goalsRevision,
+                    addMeal: { entries in
+                        foodDiarySnapshot = FoodDiarySnapshot(
+                            entries: entries, goals: goalDay == selectedDay ? dailyGoals : nil
+                        )
+                        isFoodSearchOpen = true
+                    }, editGoals: { isGoalsEditorOpen = true },
                     edit: { sheet = .edit($0) },
+                    onMealDeleted: { revision += 1 },
                     bottomInset: contentInset,
                     header: { if isProMode { tabControl } }
                 )
+                .recordDeletionUndoBanner(bottomPadding: undoBottomPadding, isEnabled: !isWaterDetailOpen)
                 .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
             Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
-                DashboardView(api: api, revision: revision, addWeight: { sheet = .weight }, bottomInset: contentInset) {
+                DashboardView(api: api, revision: revision, isProMode: isProMode, back: { activeTab = .diary }, addWeight: { sheet = .weight }, bottomInset: contentInset) {
                     if isProMode { tabControl }
                 }
+                .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
                 .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
+            if isProMode {
+                Tab(TrackerTab.routine.title, systemImage: TrackerTab.routine.icon, value: .routine) {
+                    RoutineView(api: api, onMutation: { routineRevision += 1 }) { tabControl }
+                        .id(routineShortcutID)
+                        .toolbar(tabBarVisibility, for: .tabBar)
+                }
+            }
             Tab(TrackerTab.profile.title, systemImage: TrackerTab.profile.icon, value: .profile) {
-                profileTab.toolbar(tabBarVisibility, for: .tabBar)
+                profileTab
+                    .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
+                    .toolbar(tabBarVisibility, for: .tabBar)
             }
         }
+        .onChange(of: isProMode) { _, enabled in
+            if !enabled && activeTab == .routine { activeTab = .diary }
+        }
         .overlay(alignment: .bottom) {
-            if isProMode {
+            if isProMode && activeTab != .routine && (activeTab != .profile || profilePath.isEmpty) {
                 TrackerComposer(select: selectAction) {
                     Button { isFoodSearchOpen = true } label: {
                         Text("Поиск продукта")
@@ -104,25 +183,18 @@ struct TrackerView: View {
     }
 
     private var tabBarVisibility: Visibility { isProMode ? .hidden : .visible }
+    private var undoBottomPadding: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 8 }
     private var contentInset: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 0 }
 
     private var addControl: some View {
-        Button { sheet = .chooser } label: {
-            Image(systemName: "plus")
-                .font(.title2.weight(.semibold))
-                .frame(width: ExpCalcStyle.addButtonSize, height: ExpCalcStyle.addButtonSize)
-                .foregroundStyle(.white)
-        }
-        .background {
-            ScreenFrameReader { addButtonCenterY = $0.midY }
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.tint(ExpCalcStyle.green).interactive(), in: .circle)
-        .accessibilityLabel("Добавить")
-        .accessibilityIdentifier("tracker.add")
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
+        ExpPrimaryButton(title: "Добавить", icon: "plus", iconOnly: true) { sheet = .chooser }
+            .background {
+                ScreenFrameReader { addButtonCenterY = $0.midY }
+            }
+            .accessibilityIdentifier("tracker.add")
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
     }
 
     private var tabControl: some View {
@@ -153,26 +225,88 @@ struct TrackerView: View {
     }
 
     private func selectAction(_ action: TrackerQuickAction) {
-        let route: TrackerSheet = switch action {
-        case .weight: .weight
-        case .recipe: .recipe
-        case .product: .product
-        case .voice: .voice
-        case .barcode: .barcode
+        switch action {
+        case .weight: sheet = .weight
+        case .recipe: sheet = .recipe
+        case .product: sheet = .product
+        case .voice: sheet = .voice
+        case .barcode:
+            opensScannerOnSearchEntry = true
+            foodDiarySnapshot = nil
+            if sheet == nil {
+                showFoodSearch()
+            } else {
+                opensFoodSearchAfterSheet = true
+                sheet = nil
+            }
         }
-        if sheet == nil { sheet = route }
-        else { transition(route) }
+    }
+
+    private func openPendingShortcut() {
+        guard scenePhase == .active, let request = shortcuts.takePendingRequest() else { return }
+
+        let waitsForDismissal = sheet != nil || isGoalsEditorOpen
+        if !Calendar.current.isDateInToday(day) { day = .now }
+        activeTab = .diary
+        isDiaryCalendarOpen = false
+        isWaterDetailOpen = false
+        closeFoodSearch()
+
+        opensFoodSearchAfterSheet = false
+        sheet = nil
+        isGoalsEditorOpen = false
+
+        switch request.shortcut {
+        case .diary:
+            break
+        case .routine:
+            if isProMode {
+                routineShortcutID = request.id
+                activeTab = .routine
+            } else {
+                activeTab = .profile
+                profilePath = [.proSettings]
+            }
+        case .meal, .barcode:
+            shortcutSearchID = request.id
+            opensScannerOnSearchEntry = request.shortcut == .barcode
+            if waitsForDismissal { opensFoodSearchAfterSheet = true }
+            else { showFoodSearch() }
+        }
     }
 
     private func closeFoodSearch() {
         isFoodSearchOpen = false
+        opensScannerOnSearchEntry = false
+        isEntryScannerVisible = false
+        foodDiarySnapshot = nil
     }
 
-    @ViewBuilder private var profileTab: some View {
-        if isProMode {
+    private var profileTab: some View {
+        NavigationStack(path: $profilePath) {
             profile
-        } else {
-            NavigationStack { profile.navigationTitle("Профиль") }
+                .navigationTitle("Профиль")
+                .toolbar(isProMode ? .hidden : .visible, for: .navigationBar)
+                .navigationDestination(for: ProfileRoute.self) { route in
+                    switch route {
+                    case .account:
+                        ProfileAccountView(icon: Self.appIcon, email: email)
+                    case .proSettings:
+                        TrackerProSettings(isEnabled: $isProMode)
+                    case .activitySettings:
+                        TrackerActivitySettings(
+                            isEnabled: Binding(
+                                get: { showsNutritionActivity },
+                                set: { enabled in
+                                    nutritionSurfaces.resetActivityPreference()
+                                    showsNutritionActivity = enabled
+                                }
+                            ),
+                            isProMode: isProMode,
+                            error: nutritionSurfaces.error
+                        )
+                    }
+                }
         }
     }
 
@@ -185,26 +319,21 @@ struct TrackerView: View {
                     .listRowSeparator(.hidden)
             }
             Section {
-                HStack(spacing: 12) {
-                    Image("ExpCalcMark").resizable().scaledToFit().frame(width: 48, height: 48)
-                        .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("ExpCalc").expFont(.headline)
-                        if !email.isEmpty {
-                            Text(email).expFont(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
+                NavigationLink(value: ProfileRoute.account) {
+                    ProfileIdentityRow(icon: Self.appIcon, email: email)
                 }
-                .padding(.vertical, 7)
-                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("profile.account")
             }
 
             Section {
-                Toggle(isOn: $isProMode) {
+                NavigationLink(value: ProfileRoute.proSettings) {
                     ProfileSettingRow(title: "Pro-режим", icon: "slider.horizontal.3", color: .blue)
                 }
-                .tint(ExpCalcStyle.green)
-                .accessibilityIdentifier("tracker.proMode")
+                .accessibilityIdentifier("profile.proSettings")
+                NavigationLink(value: ProfileRoute.activitySettings) {
+                    ProfileSettingRow(title: "Эфир активности", icon: "waveform.path", color: ExpCalcStyle.green)
+                }
+                .accessibilityIdentifier("profile.activitySettings")
                 Button { isGoalsEditorOpen = true } label: {
                     ProfileSettingRow(title: "Цели", icon: "target", color: ExpCalcStyle.green, showsChevron: true)
                 }
@@ -217,7 +346,7 @@ struct TrackerView: View {
                     .buttonStyle(.plain)
                     Text(goalsError).expFont(.footnote).foregroundStyle(.secondary)
                 }
-                Button(role: .destructive, action: onLogout) {
+                Button(role: .destructive, action: signOut) {
                     ProfileSettingRow(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .red)
                 }
                 .buttonStyle(.plain)
@@ -233,23 +362,23 @@ struct TrackerView: View {
         switch route {
         case .chooser:
             TrackerAddChooser(addButtonCenterY: addButtonCenterY, select: selectAction, search: {
-                pendingPresentation = .foodSearch
+                opensFoodSearchAfterSheet = true
                 sheet = nil
             }, close: { sheet = nil })
-        case .barcode:
-            AddFoodView(api: api, day: DiaryDay.key(day), opensScanner: true, onSaved: refresh)
         case .portion(let product):
             AddFoodView(api: api, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
         case .edit(let entry):
-            EditFoodEntryView(api: api, entry: entry, onSaved: refresh)
+            EditFoodEntryView(api: api, entry: entry, onSaved: refresh, onDeleted: { revision += 1 })
         case .product:
-            ProductEditorView(api: api) { transition(.portion($0)) }
+            ProductCreationSheet(api: api, day: selectedDay, onPortionSaved: refresh) { product in
+                AddFoodView(api: api, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
+            }
         case .weight:
             WeightEditorView(api: api, day: day, onSaved: refresh)
         case .voice:
             VoiceMealEditorView(api: api, day: DiaryDay.key(day), onSaved: refresh)
         case .recipe:
-            RecipeEditorView(api: api) { transition(.portion($0)) }
+            RecipeEditorView(api: api) { sheet = .portion($0) }
         }
     }
 
@@ -257,10 +386,22 @@ struct TrackerView: View {
         if let currentGoals {
             GoalsEditorView(api: api, goals: currentGoals) { updated in
                 self.currentGoals = updated
+                if selectedDay == DiaryDay.key(.now) {
+                    goalDay = selectedDay
+                    dailyGoals = updated
+                }
                 isGoalsEditorOpen = false
                 goalsRevision += 1
             }
         }
+    }
+
+    private func refreshDiaryDate() {
+        let now = Date.now
+        let dateKey = DiaryDay.key(now)
+        guard todayKey != dateKey else { return }
+        if selectedDay == todayKey { day = now }
+        todayKey = dateKey
     }
 
     private func loadGoals() async {
@@ -279,22 +420,101 @@ struct TrackerView: View {
         }
     }
 
+    private func signOut() {
+        guard !signingOut else { return }
+        signingOut = true
+        showsNutritionActivity = false
+        Task {
+            await nutritionSurfaces.signOut()
+            onLogout()
+        }
+    }
+
     private func refresh() {
         sheet = nil
         revision += 1
     }
 
-    private func transition(_ route: TrackerSheet) {
-        pendingPresentation = .sheet(route)
-        sheet = nil
+    private func showPendingPresentation() {
+        guard opensFoodSearchAfterSheet, sheet == nil, !isGoalsEditorOpen else { return }
+        opensFoodSearchAfterSheet = false
+        showFoodSearch()
     }
 
-    private func showPendingPresentation() {
-        guard let pendingPresentation else { return }
-        self.pendingPresentation = nil
-        switch pendingPresentation {
-        case .foodSearch: isFoodSearchOpen = true
-        case .sheet(let route): sheet = route
+    private func showFoodSearch() {
+        withAnimation(opensScannerOnSearchEntry ? .easeInOut(duration: 0.25) : nil) {
+            isEntryScannerVisible = opensScannerOnSearchEntry
+            isFoodSearchOpen = true
+        }
+    }
+}
+
+private enum ProfileRoute: Hashable {
+    case account, proSettings, activitySettings
+}
+
+private struct ProfileIdentityRow: View {
+    let icon: Image
+    let email: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            icon.resizable().scaledToFit().frame(width: 48, height: 48)
+                .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("ExpCalc").expFont(.headline)
+                if !email.isEmpty {
+                    Text(email).expFont(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 7)
+    }
+}
+
+private struct ProfileAccountView: View {
+    let icon: Image
+    let email: String
+    @State private var confirmingDeletion = false
+    @State private var showingDeletionAvailability = false
+
+    var body: some View {
+        List {
+            Section {
+                ProfileIdentityRow(icon: icon, email: email)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Аккаунт")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .safeAreaInset(edge: .bottom) {
+            Button(role: .destructive) {
+                confirmingDeletion = true
+            } label: {
+                ProfileSettingRow(title: "Удалить аккаунт", icon: "trash", color: .red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("profile.deleteAccount")
+        }
+        .alert("Удалить аккаунт ExpCalc?", isPresented: $confirmingDeletion) {
+            Button("Удалить аккаунт", role: .destructive) {
+                showingDeletionAvailability = true
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Данные твоего аккаунта, включая записи дневника, историю веса и воды, будут удалены без возможности восстановления.")
+        }
+        .alert("Удаление аккаунта пока недоступно", isPresented: $showingDeletionAvailability) {
+            Button("ОК", role: .cancel) {}
         }
     }
 }
@@ -330,12 +550,13 @@ private struct ProfileSettingRow: View {
 }
 
 private enum TrackerTab: String, CaseIterable {
-    case diary, dashboard, profile
+    case diary, dashboard, routine, profile
 
     var title: String {
         switch self {
         case .diary: "Дневник"
         case .dashboard: "Дашборд"
+        case .routine: "Рутина"
         case .profile: "Профиль"
         }
     }
@@ -344,17 +565,14 @@ private enum TrackerTab: String, CaseIterable {
         switch self {
         case .diary: "book"
         case .dashboard: "chart.xyaxis.line"
+        case .routine: "checklist"
         case .profile: "person.crop.circle"
         }
     }
 }
 
-private enum TrackerPresentation {
-    case foodSearch, sheet(TrackerSheet)
-}
-
-private enum TrackerSheet: Identifiable {
-    case chooser, barcode, portion(Product), edit(Entry), product, weight, voice, recipe
+private enum TrackerSheet {
+    case chooser, portion(Product), edit(Entry), product, weight, voice, recipe
 
     var detents: Set<PresentationDetent> {
         switch self {
@@ -363,42 +581,36 @@ private enum TrackerSheet: Identifiable {
         default: [.large]
         }
     }
-    var id: String {
-        switch self {
-        case .chooser: "chooser"
-        case .barcode: "barcode"
-        case .portion(let product): "portion-\(product.id)"
-        case .edit(let entry): "edit-\(entry.id)"
-        case .product: "product"
-        case .weight: "weight"
-        case .voice: "voice"
-        case .recipe: "recipe"
-        }
-    }
 }
 
 private struct JournalView<Header: View>: View {
     @Environment(\.dynamicTypeSize) private var textSize
+    @State private var mealRowFrames: [String: CGRect] = [:]
+    @State private var summaryCache: [String: DaySummary] = [:]
     @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
     let api: APIClient
     @Binding var day: Date
+    @Binding var isWaterDetailOpen: Bool
+    @Binding var showCalendar: Bool
     let goals: Goals?
     let goalsError: String?
     let retryGoals: () -> Void
     let revision: Int
-    let addMeal: () -> Void
+    let goalsRevision: Int
+    let addMeal: ([Entry]?) -> Void
     let editGoals: () -> Void
     let edit: (Entry) -> Void
+    let onMealDeleted: () -> Void
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @State private var entries: [Entry] = []
+    @Environment(RecordDeletionUndo.self) private var deletionUndo
     @State private var loadedDay: String?
     @State private var issue: String?
-    @State private var showCalendar = false
 
     private var key: String { DiaryDay.key(day) }
     private var dateControlHeight: CGFloat { max(ExpCalcStyle.dayControlSize, dateTextHeight) }
-    private var shownEntries: [Entry] { loadedDay == key ? entries : [] }
+    private var shownEntries: [Entry] { loadedDay == key ? entries.filter { !deletionUndo.isHidden(.meal($0.id)) } : [] }
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
 
     var body: some View {
@@ -409,9 +621,15 @@ private struct JournalView<Header: View>: View {
             }
         }
         .contentMargins(.bottom, bottomInset, for: .scrollContent)
-        .diarySwipeContainer()
+        .recordSwipeContainer()
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
+        .contentShape(Rectangle())
+        .simultaneousGesture(daySwipe)
         .task(id: "\(key):\(revision)") { await load() }
+        .task(id: "\(key):\(revision):\(goalsRevision)") { await prefetchSummaries() }
+        .onChange(of: loadedSummary, initial: true) { _, summary in
+            if let summary { summaryCache[summary.key] = summary }
+        }
         .refreshable { await load() }
         .sheet(isPresented: $showCalendar) {
             DiaryCalendarSheet(day: $day) { showCalendar = false }
@@ -443,7 +661,7 @@ private struct JournalView<Header: View>: View {
                         .frame(minHeight: dateControlHeight)
                 }
                 .expFont(.caption, weight: .medium)
-                .foregroundStyle(ExpCalcStyle.green)
+                .foregroundStyle(.primary)
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .capsule)
                 .accessibilityIdentifier("diary.calendar")
@@ -452,31 +670,24 @@ private struct JournalView<Header: View>: View {
             }
         }
 
-        if let goals {
-            SummaryView(entries: shownEntries, goals: goals, editGoals: editGoals)
-        } else if let goalsError {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Не удалось загрузить цели").expFont(.headline)
-                Text(goalsError).foregroundStyle(.secondary)
-                Button("Повторить", action: retryGoals).buttonStyle(.glass)
-            }.expCard()
-        } else {
-            ProgressView().frame(maxWidth: .infinity).expCard()
-        }
+        summaryContent
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Приёмы пищи").expFont(.title3, weight: .semibold)
                 Spacer()
-                Button("Добавить", systemImage: "plus", action: addMeal)
+                Button("Добавить", systemImage: "plus") { addMeal(loadedDay == key && issue == nil ? entries : nil) }
                     .expFont(.subheadline)
                     .buttonStyle(.glass)
+                    .tint(.primary)
             }
             if let issue {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Не удалось загрузить дневник").expFont(.headline)
                     Text(issue).foregroundStyle(.secondary)
-                    Button("Повторить") { Task { await load() } }.buttonStyle(.glass)
+                    Button("Повторить") { Task { await load() } }
+                        .buttonStyle(.glass)
+                        .tint(.primary)
                 }.expCard()
             } else if loadedDay != key {
                 ProgressView().frame(maxWidth: .infinity).expCard()
@@ -486,7 +697,7 @@ private struct JournalView<Header: View>: View {
                     Text("Тут пока пусто").expFont(.headline)
                     Text("Добавь первый приём пищи, чтобы увидеть калории за день.")
                         .expFont(.subheadline).foregroundStyle(.secondary)
-                    Button("Добавить приём", action: addMeal).buttonStyle(.glassProminent)
+                    ExpPrimaryButton(title: "Добавить приём") { addMeal(entries) }
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity).expCard(padding: 26)
@@ -497,48 +708,162 @@ private struct JournalView<Header: View>: View {
                 }
             }
         }
+
+        WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen)
+            .id(key)
     }
     .frame(maxWidth: 680).padding(.horizontal, 16).padding(.bottom, 12)
     .frame(maxWidth: .infinity)
     }
 
+    private var loadedSummary: DaySummary? {
+        guard loadedDay == key, let goals else { return nil }
+        return DaySummary(key: key, entries: entries, goals: goals)
+    }
+
+    @ViewBuilder
+    private var summaryContent: some View {
+        if let summary = loadedSummary ?? summaryCache[key] {
+            summaryCard(summary)
+        } else if let goalsError {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Не удалось загрузить цели").expFont(.headline)
+                Text(goalsError).foregroundStyle(.secondary)
+                Button("Повторить", action: retryGoals)
+                    .buttonStyle(.glass)
+                    .tint(.primary)
+            }
+            .expCard()
+        } else if issue != nil {
+            Text("Итоги дня недоступны")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .expCard()
+        } else {
+            loadingSummary
+        }
+    }
+
+    private func summaryCard(_ summary: DaySummary) -> some View {
+        SummaryView(entries: summary.entries.filter { !deletionUndo.isHidden(.meal($0.id)) },
+                    goals: summary.goals, editGoals: editGoals)
+    }
+
+    private var loadingSummary: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity)
+            .expCard(padding: ExpCalcStyle.diaryCardContentInset)
+    }
+
+    private var daySwipe: some Gesture {
+        DragGesture(minimumDistance: 15, coordinateSpace: .global)
+            .onEnded { value in
+                let x = value.translation.width
+                guard abs(x) > abs(value.translation.height) * 1.3 else { return }
+                let predicted = value.predictedEndTranslation.width
+                let passedThreshold = abs(x) >= 55 || (abs(x) >= 24 && abs(predicted) >= 100 && x * predicted > 0)
+                guard passedThreshold else { return }
+
+                // A short trailing swipe on a meal reveals its delete action.
+                if x < 0, let row = mealRowFrames.values.first(where: { $0.contains(value.startLocation) }),
+                   -x < row.width * 0.65 {
+                    return
+                }
+                move(x > 0 ? -1 : 1)
+            }
+    }
+
+    private struct DaySummary: Equatable, Sendable {
+        let key: String
+        let entries: [Entry]
+        let goals: Goals
+    }
+
+    private func prefetchSummaries() async {
+        let selectedKey = key
+        let neighbors = [-1, 1].compactMap { adjacentDay($0).map(DiaryDay.key) }
+        let visible = Set(neighbors + [selectedKey])
+        summaryCache = summaryCache.filter { visible.contains($0.key) }
+        let client = api
+        await withTaskGroup(of: DaySummary?.self) { group in
+            for neighbor in neighbors {
+                group.addTask {
+                    do {
+                        async let entries = client.entries(date: neighbor)
+                        async let goals = client.goals(date: neighbor)
+                        return try await DaySummary(key: neighbor, entries: entries, goals: goals.daily)
+                    } catch { return nil }
+                }
+            }
+            for await summary in group {
+                guard !Task.isCancelled, key == selectedKey else { return }
+                if let summary { summaryCache[summary.key] = summary }
+            }
+        }
+    }
+
     private func entryCard(_ entry: Entry) -> some View {
-        HStack(spacing: 12) {
+        let entryLayout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        let calorieLayout = textSize.isAccessibilitySize
+            ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 5))
+            : AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
+        return HStack(spacing: 12) {
             Button { edit(entry) } label: {
-                HStack(spacing: 12) {
+                entryLayout {
                     VStack(alignment: .leading, spacing: 5) {
-                        let brand = Text(entry.product.brand.map { " · \($0)" } ?? "")
+                        let brand = Text(ProductLimits.brand(entry.product.brand).map { " · \($0)" } ?? "")
                             .fontWeight(.regular).foregroundStyle(.secondary)
-                        Text("\(entry.product.name)\(brand)").expFont(.headline)
-                        Text("\(entry.grams.formatted()) г  ·  Б \(portion(entry.product.proteinPer100g, entry))  Ж \(portion(entry.product.fatPer100g, entry))  У \(portion(entry.product.carbsPer100g, entry))")
+                        Text("\(ProductLimits.name(entry.product.name))\(brand)").expFont(.headline)
+                        Text("\(diaryNumber(entry.grams, digits: 0...3)) г  ·  Б \(portion(\.proteinPer100g, entry))  Ж \(portion(\.fatPer100g, entry))  У \(portion(\.carbsPer100g, entry))")
                             .expFont(.caption).foregroundStyle(.secondary)
                     }
-                    Spacer(minLength: 0)
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(portion(entry.product.caloriesPer100g, entry, digits: 0)).expFont(.title3, weight: .semibold)
+                    if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    calorieLayout {
+                        Text(portion(\.caloriesPer100g, entry, digits: 0))
+                            .expFont(.title3, weight: .semibold)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Text("ккал").expFont(.caption2).foregroundStyle(.secondary)
                     }.monospacedDigit()
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
         .expCard(padding: 14, horizontalPadding: ExpCalcStyle.diaryCardContentInset, radius: ExpCalcStyle.mediumCardRadius)
-        .diarySwipeDelete {
-            Task {
-                do { try await api.deleteEntry(id: entry.id); await load() }
-                catch { issue = error.localizedDescription }
+        .recordSwipeDelete(.meal(entry.id), radius: ExpCalcStyle.mediumCardRadius) {
+            deletionUndo.schedule(.meal(entry.id), title: "Запись питания удалена") {
+                try await api.deleteEntry(id: entry.id)
+                onMealDeleted()
             }
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            mealRowFrames[entry.id] = frame
+        }
+        .onDisappear { mealRowFrames[entry.id] = nil }
     }
 
-    private func portion(_ value: Double?, _ entry: Entry, digits: Int = 1) -> String {
-        guard let value else { return "—" }
-        return (value * entry.grams / 100).formatted(.number.precision(.fractionLength(digits)))
+    private func portion(_ field: KeyPath<Product, Double?>, _ entry: Entry, digits: Int = 1) -> String {
+        entry.product.diaryNutrient(field, grams: entry.grams).map {
+            diaryNumber($0, digits: digits...digits)
+        } ?? "—"
     }
 
     private func move(_ amount: Int) {
-        if let next = Calendar.current.date(byAdding: .day, value: amount, to: day) { day = next }
+        guard let next = adjacentDay(amount) else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { day = next }
+    }
+
+    private func adjacentDay(_ amount: Int) -> Date? {
+        guard let next = Calendar.current.date(byAdding: .day, value: amount, to: day),
+              Calendar.current.startOfDay(for: next) <= Calendar.current.startOfDay(for: .now)
+        else { return nil }
+        return next
     }
 
     private func load() async {
@@ -556,27 +881,6 @@ private struct JournalView<Header: View>: View {
     }
 }
 
-private extension View {
-    @ViewBuilder
-    func diarySwipeContainer() -> some View {
-        if #available(iOS 27, *) { swipeActionsContainer() }
-        else { self }
-    }
-
-    @ViewBuilder
-    func diarySwipeDelete(_ action: @escaping () -> Void) -> some View {
-        if #available(iOS 27, *) {
-            swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button("Удалить", systemImage: "trash", role: .destructive, action: action)
-            }
-        } else {
-            contextMenu {
-                Button("Удалить", systemImage: "trash", role: .destructive, action: action)
-            }
-        }
-    }
-}
-
 private struct SummaryView: View {
     let entries: [Entry]
     let goals: Goals
@@ -585,7 +889,7 @@ private struct SummaryView: View {
 
     var body: some View {
         let calories = total(\.caloriesPer100g)
-        let progress = fraction(calories, goals.cal)
+        let progress = NutritionProgress(value: calories, goal: goals.cal, mode: goals.goalMode)
         VStack(alignment: .leading, spacing: 18) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 10) {
@@ -604,6 +908,11 @@ private struct SummaryView: View {
             } else {
                 HStack(alignment: .top, spacing: 10) { macros }
             }
+            if entries.contains(where: { $0.product.hasInvalidDiaryNutrition }) {
+                Text("Некорректные значения КБЖУ исключены из итогов")
+                    .expFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .expCard(padding: ExpCalcStyle.diaryCardContentInset)
     }
@@ -615,6 +924,7 @@ private struct SummaryView: View {
                     .expFont(.caption, weight: .medium)
             }
             .buttonStyle(.glass)
+            .tint(.primary)
             .accessibilityIdentifier("diary.calorieGoal")
             Text(format(calories, 0)).expFont(.calorieTotal, weight: .semibold)
                 .monospacedDigit().tracking(-1.5).lineLimit(1).minimumScaleFactor(0.55)
@@ -623,21 +933,25 @@ private struct SummaryView: View {
         }
     }
 
-    private func ring(_ value: Double) -> some View {
+    private func ring(_ progress: NutritionProgress) -> some View {
         ZStack {
-            Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 11)
-            if value > 0 {
-                Circle().trim(from: 0, to: value)
-                    .stroke(ExpCalcStyle.greenGradient, style: StrokeStyle(lineWidth: 11, lineCap: .round))
-                    .rotationEffect(.degrees(-90)).padding(5.5)
-            }
-            Text(value, format: .percent.precision(.fractionLength(0)))
+            CalorieProgressRing(
+                progress: progress,
+                width: 11,
+                track: .primary.opacity(0.08),
+                baseStyle: ExpCalcStyle.greenGradient
+            )
+            Text(progress.ratio, format: .percent.precision(.fractionLength(0)))
                 .expFont(.headline).monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+                .padding(.horizontal, 14)
         }
         .frame(width: 110, height: 110)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Дневная цель по калориям")
-        .accessibilityValue(value.formatted(.percent.precision(.fractionLength(0))))
+        .accessibilityIdentifier("diary.calorieRing")
+        .accessibilityValue(progress.ratio.formatted(.percent.precision(.fractionLength(0))))
     }
 
     @ViewBuilder private var macros: some View {
@@ -653,15 +967,17 @@ private struct SummaryView: View {
                 Text(name).expFont(.caption).foregroundStyle(.secondary)
             }
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(format(value, 1)).expFont(.title3, weight: .semibold).monospacedDigit()
+                Text(format(value, 1))
+                    .expFont(.title3, weight: .semibold)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text("г").expFont(.caption).foregroundStyle(.secondary)
             }
-            GeometryReader { geometry in
-                Capsule().fill(Color.primary.opacity(0.06)).overlay(alignment: .leading) {
-                    Capsule().fill(color).frame(width: geometry.size.width * fraction(value, goal))
-                }
-            }
-            .frame(height: 5).accessibilityHidden(true)
+            NutritionProgressBar(
+                progress: NutritionProgress(value: value, goal: goal, mode: goals.goalMode),
+                color: color, track: Color.primary.opacity(0.06), height: 6.8
+            )
             Text("из \(format(goal, 0)) г").expFont(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -669,15 +985,10 @@ private struct SummaryView: View {
     }
 
     private func total(_ field: KeyPath<Product, Double?>) -> Double {
-        entries.reduce(0) { $0 + ($1.product[keyPath: field] ?? 0) * $1.grams / 100 }
-    }
-
-    private func fraction(_ value: Double, _ goal: Double) -> Double {
-        guard value.isFinite, goal.isFinite, goal > 0 else { return 0 }
-        return min(max(value / goal, 0), 1)
+        entries.reduce(0) { $0 + ($1.product.diaryNutrient(field, grams: $1.grams) ?? 0) }
     }
 
     private func format(_ value: Double, _ digits: Int) -> String {
-        value.formatted(.number.precision(.fractionLength(digits)))
+        diaryNumber(value, digits: digits...digits)
     }
 }

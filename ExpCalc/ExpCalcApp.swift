@@ -1,11 +1,79 @@
 import SwiftUI
+import UIKit
 
 @main
 struct ExpCalcApp: App {
+    @UIApplicationDelegateAdaptor(ExpCalcAppDelegate.self) private var appDelegate
+
     var body: some Scene {
         WindowGroup {
             ExpCalcRootView()
+                .environment(NutritionShortcutRouter.shared)
+
         }
+    }
+}
+
+@MainActor
+@Observable
+final class NutritionShortcutRouter {
+    struct Request: Equatable {
+        let shortcut: NutritionShortcut
+        let id = UUID()
+    }
+
+    static let shared = NutritionShortcutRouter()
+    private(set) var pending: Request?
+
+    func open(_ shortcut: NutritionShortcut) {
+        pending = Request(shortcut: shortcut)
+    }
+
+    @discardableResult
+    func open(_ item: UIApplicationShortcutItem) -> Bool {
+        switch item.type {
+        case "ru.expcalc.meal": open(.meal)
+        case "ru.expcalc.barcode": open(.barcode)
+        default: return false
+        }
+        return true
+    }
+
+    func takePendingRequest() -> Request? {
+        let request = pending
+        pending = nil
+        return request
+    }
+}
+
+final class ExpCalcAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting session: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        if session.role == .windowApplication { configuration.delegateClass = ExpCalcSceneDelegate.self }
+        return configuration
+    }
+}
+
+final class ExpCalcSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        if let shortcutItem = options.shortcutItem, NutritionShortcutRouter.shared.open(shortcutItem) { return }
+        self.scene(scene, openURLContexts: options.urlContexts)
+    }
+
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        guard let shortcut = contexts.compactMap({ NutritionShortcut(url: $0.url) }).first else { return }
+        NutritionShortcutRouter.shared.open(shortcut)
+    }
+
+    func windowScene(
+        _ windowScene: UIWindowScene,
+        performActionFor shortcutItem: UIApplicationShortcutItem
+    ) async -> Bool {
+        NutritionShortcutRouter.shared.open(shortcutItem)
     }
 }
 
@@ -28,8 +96,8 @@ private struct ExpCalcRootView: View {
 }
 
 private struct SessionView: View {
-    @AppStorage("expcalc.userID") private var userID = ""
-    @AppStorage("expcalc.email") private var email = ""
+    @AppStorage(APIClient.usesProductionRoutes ? "expcalc.production.userID" : "expcalc.userID") private var userID = ""
+    @AppStorage(APIClient.usesProductionRoutes ? "expcalc.production.email" : "expcalc.email") private var email = ""
     @State private var address = ""
     @State private var signingIn = false
     @State private var error: String?
@@ -107,7 +175,7 @@ private struct SessionView: View {
                     .textContentType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .submitLabel(.go)
+                    .submitLabel(.return)
                     .focused($emailFocused)
                     .onSubmit(signIn)
                     .padding(.horizontal, 16)
@@ -129,6 +197,7 @@ private struct SessionView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent)
+                .tint(.primary)
                 .controlSize(.large)
                 .disabled(signingIn || !address.contains("@"))
                 .accessibilityIdentifier("login.submit")

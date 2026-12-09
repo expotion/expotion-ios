@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		E00000000000000000000071 /* ExpotionWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E00000000000000000000029 /* ExpotionWidgets.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		E00000000000000000000041 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -21,12 +25,34 @@
 			remoteGlobalIDString = E00000000000000000000011;
 			remoteInfo = ExpCalc;
 		};
+		E00000000000000000000045 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E00000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E00000000000000000000014;
+			remoteInfo = ExpotionWidgets;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		E00000000000000000000072 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				E00000000000000000000071 /* ExpotionWidgets.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		E00000000000000000000024 /* ExpCalc.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ExpCalc.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E00000000000000000000026 /* ExpCalcTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ExpCalcTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E00000000000000000000028 /* ExpCalcUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ExpCalcUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E00000000000000000000029 /* ExpotionWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ExpotionWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -43,6 +69,21 @@
 		E00000000000000000000027 /* ExpCalcUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = ExpCalcUITests;
+			sourceTree = "<group>";
+		};
+		E0000000000000000000002A /* ExpotionWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ExpotionWidgets;
+			sourceTree = "<group>";
+		};
+		E0000000000000000000002B /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		E0000000000000000000002C /* Configuration */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Configuration;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -69,6 +110,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E0000000000000000000003B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -78,6 +126,9 @@
 				E00000000000000000000023 /* ExpCalc */,
 				E00000000000000000000025 /* ExpCalcTests */,
 				E00000000000000000000027 /* ExpCalcUITests */,
+				E0000000000000000000002A /* ExpotionWidgets */,
+				E0000000000000000000002B /* Shared */,
+				E0000000000000000000002C /* Configuration */,
 				E00000000000000000000022 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -88,6 +139,7 @@
 				E00000000000000000000024 /* ExpCalc.app */,
 				E00000000000000000000026 /* ExpCalcTests.xctest */,
 				E00000000000000000000028 /* ExpCalcUITests.xctest */,
+				E00000000000000000000029 /* ExpotionWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -102,13 +154,17 @@
 				E00000000000000000000031 /* Sources */,
 				E00000000000000000000032 /* Frameworks */,
 				E00000000000000000000033 /* Resources */,
+				E00000000000000000000073 /* Bundle tinyasr models */,
+				E00000000000000000000072 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				E00000000000000000000046 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				E00000000000000000000023 /* ExpCalc */,
+				E0000000000000000000002B /* Shared */,
 			);
 			name = ExpCalc;
 			productName = ExpCalc;
@@ -157,6 +213,27 @@
 			productReference = E00000000000000000000028 /* ExpCalcUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		E00000000000000000000014 /* ExpotionWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E00000000000000000000055 /* Build configuration list for PBXNativeTarget "ExpotionWidgets" */;
+			buildPhases = (
+				E0000000000000000000003A /* Sources */,
+				E0000000000000000000003B /* Frameworks */,
+				E0000000000000000000003C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E0000000000000000000002A /* ExpotionWidgets */,
+				E0000000000000000000002B /* Shared */,
+			);
+			name = ExpotionWidgets;
+			productName = ExpotionWidgets;
+			productReference = E00000000000000000000029 /* ExpotionWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -168,6 +245,11 @@
 				TargetAttributes = {
 					E00000000000000000000011 = {
 						CreatedOnToolsVersion = 27.0;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+						};
 					};
 					E00000000000000000000012 = {
 						CreatedOnToolsVersion = 27.0;
@@ -176,6 +258,14 @@
 					E00000000000000000000013 = {
 						CreatedOnToolsVersion = 27.0;
 						TestTargetID = E00000000000000000000011;
+					};
+					E00000000000000000000014 = {
+						CreatedOnToolsVersion = 27.0;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+						};
 					};
 				};
 			};
@@ -196,6 +286,7 @@
 				E00000000000000000000011 /* ExpCalc */,
 				E00000000000000000000012 /* ExpCalcTests */,
 				E00000000000000000000013 /* ExpCalcUITests */,
+				E00000000000000000000014 /* ExpotionWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -222,7 +313,39 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E0000000000000000000003C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		E00000000000000000000073 /* Bundle tinyasr models */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/.build/tinyasr/models/en-ru-uk.tzf",
+				"$(SRCROOT)/.build/tinyasr/models/silero_vad.onnx",
+				"$(SRCROOT)/.build/tinyasr/models/tinyasr-LICENSE.txt",
+				"$(SRCROOT)/.build/tinyasr/models/NOTICE.md",
+			);
+			name = "Bundle tinyasr models";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TinyASRModels/en-ru-uk.tzf",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TinyASRModels/silero_vad.onnx",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TinyASRModels/tinyasr-LICENSE.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TinyASRModels/NOTICE.md",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -euo pipefail\nmkdir -p \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/TinyASRModels\"\ncp \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\ncp \"$SCRIPT_INPUT_FILE_1\" \"$SCRIPT_OUTPUT_FILE_1\"\ncp \"$SCRIPT_INPUT_FILE_2\" \"$SCRIPT_OUTPUT_FILE_2\"\ncp \"$SCRIPT_INPUT_FILE_3\" \"$SCRIPT_OUTPUT_FILE_3\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		E00000000000000000000031 /* Sources */ = {
@@ -246,6 +369,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E0000000000000000000003A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -258,6 +388,11 @@
 			isa = PBXTargetDependency;
 			target = E00000000000000000000011 /* ExpCalc */;
 			targetProxy = E00000000000000000000043 /* PBXContainerItemProxy */;
+		};
+		E00000000000000000000046 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E00000000000000000000014 /* ExpotionWidgets */;
+			targetProxy = E00000000000000000000045 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -273,6 +408,7 @@
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/.build/tinyasr/include";
 				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
@@ -285,6 +421,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/.build/tinyasr/include";
 				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
@@ -292,11 +429,14 @@
 		E00000000000000000000063 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = Expotion;
+				CODE_SIGN_ENTITLEMENTS = Configuration/NutritionSurfaces.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = Y65V6KJ64C;
 				GENERATE_INFOPLIST_FILE = YES;
+				EXPOTION_API_ENVIRONMENT = development;
+				INFOPLIST_FILE = Configuration/App-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Expotion Dev";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Камера нужна для поиска продуктов по штрихкоду.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Микрофон нужен для записи голосового описания приёма пищи.";
@@ -308,7 +448,15 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/.build/tinyasr/$(PLATFORM_NAME)",
+				);
 				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ltinyasr",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = ru.expcalc.app.dev;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -320,11 +468,14 @@
 		E00000000000000000000064 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = Expotion;
+				CODE_SIGN_ENTITLEMENTS = Configuration/NutritionSurfaces.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = Y65V6KJ64C;
 				GENERATE_INFOPLIST_FILE = YES;
+				EXPOTION_API_ENVIRONMENT = development;
+				INFOPLIST_FILE = Configuration/App-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Expotion Dev";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Камера нужна для поиска продуктов по штрихкоду.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Микрофон нужен для записи голосового описания приёма пищи.";
@@ -336,7 +487,15 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/.build/tinyasr/$(PLATFORM_NAME)",
+				);
 				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ltinyasr",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = ru.expcalc.app.dev;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -395,6 +554,58 @@
 			};
 			name = Release;
 		};
+		E00000000000000000000069 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Configuration/NutritionSurfaces.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Y65V6KJ64C;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Configuration/Widgets-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Expotion;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ru.expcalc.app.dev.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E0000000000000000000006A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Configuration/NutritionSurfaces.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Y65V6KJ64C;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Configuration/Widgets-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Expotion;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ru.expcalc.app.dev.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -433,6 +644,15 @@
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
+		};
+		E00000000000000000000055 /* Build configuration list for PBXNativeTarget "ExpotionWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E00000000000000000000069 /* Debug */,
+				E0000000000000000000006A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 	};

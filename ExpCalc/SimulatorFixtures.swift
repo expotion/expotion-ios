@@ -41,24 +41,42 @@ private final class FixtureStore: @unchecked Sendable {
         id: "buckwheat-dry", name: "Гречка сухая", caloriesPer100g: 343,
         serving: ProductServing(key: "portion", quantity: 1, grams: 80)
     )
+    private let barcodeProduct = Product(
+        id: "barcode-known", name: "Йогурт по штрихкоду", brand: "QA", barcode: "0012345678901",
+        caloriesPer100g: 100, proteinPer100g: 5, fatPer100g: 4, carbsPer100g: 11
+    )
+    private let shortBarcodeProduct = Product(
+        id: "barcode-short", name: "Короткий штрихкод", barcode: "00123456", caloriesPer100g: 80
+    )
+    private var products: [String: Product] = [:]
     private var added: [Entry] = []
     private var edits: [String: Entry] = [:]
     private var deletedEntryIDs: Set<String> = []
+    private var sampleWeightDeleted = false
     private let fixtureGoalDay = DiaryDay.key(.now)
     private let historicalGoals = Goals(cal: 1800, prot: 135, fat: 60, carb: 225)
     private var goalHistory: [String: Goals] = [:]
     private var currentGoals = Goals.standard
+    private var routines = RoutineFixture.samples
 
     func response(_ request: URLRequest, url: URL) throws -> (Int, Data) {
         try lock.withLock {
             let today = DiaryDay.key(.now)
             let original = Entry(id: "recent", grams: 150, date: today, product: product)
+            let invalid = Product(
+                id: "legacy", name: "фрикассе из кролика в винном соусе с подливой из гуся лишний текст",
+                brand: "Кабардинобалкарская птицефабрика лишний текст",
+                caloriesPer100g: 1e60, proteinPer100g: 1e60, fatPer100g: 1e60, carbsPer100g: 1e60
+            )
+            let diary = ProcessInfo.processInfo.arguments.contains("-expcalcLegacyProduct")
+                ? [Entry(id: "legacy-entry", grams: 150, date: today, product: invalid)]
+                : [original]
             let encoder = JSONEncoder()
 
             switch (request.httpMethod, url.path) {
             case ("GET", "/api/entries"):
                 let date = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
-                let entries = (added.reversed() + [original]).map { edits[$0.id] ?? $0 }
+                let entries = (added.reversed() + diary).map { edits[$0.id] ?? $0 }
                 return (200, try encoder.encode(["entries": entries.filter {
                     !deletedEntryIDs.contains($0.id) && (date == nil || $0.date == date)
                 }]))
@@ -69,7 +87,7 @@ private final class FixtureStore: @unchecked Sendable {
                 return (200, try encoder.encode(["success": true]))
             case ("POST", "/api/entries"):
                 let amount = try JSONDecoder().decode(EntryInput.self, from: requestBytes(request))
-                let entry = Entry(id: "new-\(added.count)", grams: amount.grams, date: amount.date ?? today, product: product)
+                let entry = Entry(id: "new-\(added.count)", grams: amount.grams, date: amount.date ?? today, product: products[amount.productId] ?? product)
                 added.append(entry)
                 return (201, try encoder.encode(["entry": entry]))
             case ("PATCH", "/api/entries"):
@@ -80,8 +98,28 @@ private final class FixtureStore: @unchecked Sendable {
                 let updated = Entry(id: previous.id, grams: patch.grams, date: previous.date, product: selected)
                 edits[patch.id] = updated
                 return (200, try encoder.encode(["entry": updated]))
+            case ("POST", "/api/ai-product"):
+                return (200, Data("""
+                    {"name":"TestMenuProduct","brand":"QA","caloriesPer100g":120,
+                     "proteinPer100g":5,"fatPer100g":4,"carbsPer100g":16,"confidence":"high"}
+                    """.utf8))
+            case ("POST", "/api/products"):
+                let draft = try JSONDecoder().decode(ProductDraft.self, from: requestBytes(request))
+                let created = Product(
+                    id: "created-\(products.count)", name: draft.name,
+                    caloriesPer100g: draft.caloriesPer100g, proteinPer100g: draft.proteinPer100g,
+                    fatPer100g: draft.fatPer100g, carbsPer100g: draft.carbsPer100g
+                )
+                products[created.id] = created
+                return (201, try encoder.encode(["product": created]))
             case ("GET", "/api/products"):
                 return (200, try encoder.encode(["products": [product, catalog]]))
+            case ("POST", "/api/products/barcode"):
+                let code = try JSONDecoder().decode(BarcodeInput.self, from: requestBytes(request)).barcode
+                guard let match = barcodeMatches(code).first else {
+                    return (404, try encoder.encode(["error": "Штрихкод не найден."]))
+                }
+                return (200, try encoder.encode(["product": match]))
             case ("GET", "/api/goals"):
                 let date = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
                 let daily = date.map { date in
@@ -91,19 +129,81 @@ private final class FixtureStore: @unchecked Sendable {
                 return (200, try encoder.encode(["goals": daily, "currentGoals": currentGoals]))
             case ("PUT", "/api/goals"):
                 currentGoals = try JSONDecoder().decode(Goals.self, from: requestBytes(request))
-                if let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now) {
-                    goalHistory[DiaryDay.key(tomorrow)] = currentGoals
-                }
+                goalHistory[DiaryDay.key(.now)] = currentGoals
                 return (200, try encoder.encode(["goals": currentGoals]))
+            case ("GET", "/api/routines"):
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                guard let from = query.first(where: { $0.name == "from" })?.value.flatMap(DiaryDay.date),
+                      let to = query.first(where: { $0.name == "to" })?.value.flatMap(DiaryDay.date),
+                      let count = RoutineFixture.calendar.dateComponents([.day], from: from, to: to).day,
+                      (0..<93).contains(count) else {
+                    return (400, try encoder.encode(["error": "Некорректный диапазон дат."]))
+                }
+                let days = (0...count).compactMap { offset -> RoutineDay? in
+                    guard let date = RoutineFixture.calendar.date(byAdding: .day, value: offset, to: from) else {
+                        return nil
+                    }
+                    let key = DiaryDay.key(date)
+                    return RoutineDay(date: key, items: routines.compactMap { $0.item(on: key) })
+                }
+                return (200, try encoder.encode(["days": days]))
+            case ("POST", "/api/routines"):
+                let draft = try JSONDecoder().decode(RoutineDraft.self, from: requestBytes(request))
+                let id = UUID().uuidString
+                routines.append(RoutineFixture(id: id, draft: draft))
+                return (201, try encoder.encode(["id": id]))
+            case ("PUT", "/api/routines/completion"):
+                let update = try JSONDecoder().decode(RoutineCompletion.self, from: requestBytes(request))
+                guard let index = routines.firstIndex(where: { $0.id == update.id }),
+                      routines[index].item(on: update.date) != nil else {
+                    return (404, try encoder.encode(["error": "Цель на эту дату не найдена."]))
+                }
+                if update.completed {
+                    routines[index].completedDays.insert(update.date)
+                } else {
+                    routines[index].completedDays.remove(update.date)
+                }
+                return (204, Data())
+            case ("PATCH", "/api/routines"):
+                let update = try JSONDecoder().decode(RoutineRename.self, from: requestBytes(request))
+                guard let index = routines.firstIndex(where: { $0.id == update.id }) else {
+                    return (404, try encoder.encode(["error": "Цель не найдена."]))
+                }
+                routines[index].title = update.title
+                return (200, try encoder.encode(["id": update.id]))
+            case ("DELETE", "/api/routines"):
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                guard let id = query.first(where: { $0.name == "id" })?.value,
+                      let date = query.first(where: { $0.name == "date" })?.value,
+                      let index = routines.firstIndex(where: { $0.id == id }) else {
+                    return (404, try encoder.encode(["error": "Цель не найдена."]))
+                }
+                routines[index].archivedFrom = min(routines[index].archivedFrom ?? date, date)
+                return (204, Data())
             case ("GET", "/api/weights"):
-                return (200, try encoder.encode(["weights": [Weight(id: "sample", kg: 72.5, date: today)]]))
+                let weights = sampleWeightDeleted ? [] : [Weight(id: "sample", kg: 72.5, date: today)]
+                return (200, try encoder.encode(["weights": weights]))
+            case ("DELETE", "/api/weights"):
+                let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value
+                guard id == "sample" else { return (404, try encoder.encode(["error": "Запись веса не найдена."])) }
+                sampleWeightDeleted = true
+                return (200, try encoder.encode(["success": true]))
             default:
                 return (404, try encoder.encode(["error": "Для этого сценария нет тестовых данных."]))
             }
         }
     }
 
+    private func barcodeMatches(_ code: String) -> [Product] {
+        [barcodeProduct, shortBarcodeProduct].filter { $0.barcode == code }
+    }
+
+    private struct BarcodeInput: Decodable {
+        let barcode: String
+    }
+
     private struct EntryInput: Decodable {
+        let productId: String
         let grams: Double
         let date: String?
     }
@@ -112,6 +212,59 @@ private final class FixtureStore: @unchecked Sendable {
         let id: String
         let grams: Double
         let productId: String?
+    }
+
+    private struct RoutineFixture {
+        static var calendar: Calendar {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .autoupdatingCurrent
+            return calendar
+        }
+
+        static var samples: [Self] {
+            guard ProcessInfo.processInfo.arguments.contains("-expcalcRoutineSamples") else { return [] }
+            let pastDays = (0..<7).compactMap { calendar.date(byAdding: .day, value: -$0, to: .now) }
+                .map(DiaryDay.key)
+            guard let start = pastDays.last else { return [] }
+
+            return [
+                sample("focus", "Фокусная работа", start: start, completed: Set(pastDays.prefix(5))),
+                sample("workout", "Тренировка", start: start, completed: Set(pastDays.dropFirst(2).prefix(3))),
+                sample("review", "Подвести итоги дня", start: start, completed: Set(pastDays.dropFirst().prefix(4))),
+            ]
+        }
+
+        let id: String
+        var title: String
+        let date: String
+        let recurrence: RoutineRecurrence
+        let weekdays: [Int]?
+        var completedDays: Set<String> = []
+        var archivedFrom: String?
+
+        init(id: String, draft: RoutineDraft) {
+            self.id = id
+            title = draft.title
+            date = draft.date
+            recurrence = draft.recurrence
+            weekdays = draft.weekdays
+        }
+
+        func item(on day: String) -> RoutineItem? {
+            guard day >= date, archivedFrom.map({ day < $0 }) ?? true,
+                  recurrence == .daily || day == date else { return nil }
+            if recurrence == .daily, let weekdays, let dayDate = DiaryDay.date(day) {
+                let weekday = (Self.calendar.component(.weekday, from: dayDate) + 5) % 7 + 1
+                guard weekdays.contains(weekday) else { return nil }
+            }
+            return RoutineItem(id: id, title: title, completed: completedDays.contains(day))
+        }
+
+        private static func sample(_ id: String, _ title: String, start: String, completed: Set<String>) -> Self {
+            var fixture = Self(id: id, draft: RoutineDraft(title: title, date: start, recurrence: .daily, weekdays: nil))
+            fixture.completedDays = completed
+            return fixture
+        }
     }
 
     private func requestBytes(_ request: URLRequest) -> Data {

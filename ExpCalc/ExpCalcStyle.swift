@@ -1,26 +1,39 @@
 import SwiftUI
 
 struct DiaryCalendarSheet: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var day: Date
     let close: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 8) {
             HStack {
                 Text("Дата").expFont(.headline)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 ExpIconButton(title: "Закрыть календарь", icon: "xmark", action: close)
             }
-            DatePicker("Дата", selection: $day, in: ...Date.now, displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .environment(\.locale, Locale(identifier: "ru_RU"))
-                .accessibilityIdentifier("diary.datePicker")
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+
+            ScrollView {
+                DatePicker("Дата", selection: $day, in: ...Date.now, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .labelsHidden()
+                    .environment(\.locale, Locale(identifier: "ru_RU"))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("diary.datePicker")
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .padding(.horizontal, 20)
+
             Button("Сегодня") { day = .now; close() }
                 .buttonStyle(.glass)
+                .tint(.primary)
+                .padding(.bottom, 16)
         }
-        .padding(20)
-        .presentationDetents([.height(470), .large])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(510), .large])
+        .presentationDragIndicator(.visible)
         .presentationCornerRadius(28)
     }
 }
@@ -29,7 +42,7 @@ struct ExpIconButton: View {
     let title: String
     let icon: String
     var size: CGFloat = 44
-    var color: Color = ExpCalcStyle.green
+    var color: Color = .primary
     var role: ButtonRole?
     let action: () -> Void
 
@@ -44,6 +57,60 @@ struct ExpIconButton: View {
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel(title)
+    }
+}
+
+struct ExpPrimaryButton: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let title: String
+    var icon: String? = nil
+    var iconOnly = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(iconOnly ? .title2.weight(.semibold) : .body.weight(.semibold))
+                }
+                if !iconOnly {
+                    Text(title).expFont(.headline, weight: .semibold)
+                }
+            }
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, iconOnly ? 0 : 16)
+            .frame(
+                minWidth: iconOnly ? ExpCalcStyle.addButtonSize : 0,
+                maxWidth: iconOnly ? ExpCalcStyle.addButtonSize : .infinity,
+                minHeight: ExpCalcStyle.addButtonSize
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(
+            .regular.tint(ExpCalcStyle.green.opacity(isEnabled ? 1 : 0.42)).interactive(isEnabled),
+            in: .capsule
+        )
+        .accessibilityLabel(title)
+    }
+}
+
+struct DiaryProgressBar<Fill: ShapeStyle>: View {
+    let fraction: Double
+    let color: Fill
+
+    var body: some View {
+        GeometryReader { geometry in
+            Capsule().fill(Color.primary.opacity(0.06))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(color)
+                        .frame(width: geometry.size.width * min(1, max(0, fraction)))
+                }
+        }
+        .frame(height: 6.8)
+        .accessibilityHidden(true)
     }
 }
 

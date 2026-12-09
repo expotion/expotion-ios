@@ -1,16 +1,19 @@
 import SwiftUI
 
 struct VoiceMealEditorView: View {
-    private static let recordingDetent = PresentationDetent.height(220)
     let api: APIClient
     let day: String
     let onSaved: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var transcript = ""
+    @State private var committedText = ""
+    @State private var transcriptChangedAt = ContinuousClock.now
     @State private var reviewing = false
-    @State private var detent = Self.recordingDetent
+    @State private var hasRecording = false
+    @State private var isDictating = false
     @State private var rows: [VoiceRow] = []
     @State private var selecting: Selection?
     @State private var saving = false
@@ -20,7 +23,9 @@ struct VoiceMealEditorView: View {
         let id = UUID()
         var name: String
         var grams: String
-        let cookingMethod: String?
+        var quantity = ""
+        var spokenUnit: VoiceMealUnit?
+        var cookingMethod: String?
         var product: Product?
         var candidates: [Product] = []
         var searchedName: String?
@@ -28,8 +33,19 @@ struct VoiceMealEditorView: View {
         var saved = false
         var error: String?
 
+        var amount: Double? { positiveAmount(quantity) }
+
+        var servingWeight: Double? {
+            guard let spokenUnit, let amount else { return nil }
+            return spokenUnit.grams(for: amount, in: product)
+        }
+
         var weight: Double? {
-            guard let value = Double(grams.replacingOccurrences(of: ",", with: ".")),
+            grams.isEmpty ? servingWeight : positiveAmount(grams)
+        }
+
+        private func positiveAmount(_ text: String) -> Double? {
+            guard let value = Double(text.replacingOccurrences(of: ",", with: ".")),
                   value.isFinite, value > 0, value <= 100_000 else { return nil }
             return value
         }
@@ -55,6 +71,8 @@ struct VoiceMealEditorView: View {
                     if !saving { close() }
                 }) {
                     review
+                        .submitLabel(.return)
+                        .onSubmit { Task { await save() } }
                 }
             } else {
                 VStack(spacing: 10) {
@@ -65,19 +83,24 @@ struct VoiceMealEditorView: View {
                         Spacer(minLength: 8)
                         ExpIconButton(title: "Закрыть", icon: "xmark", action: close)
                     }
-                    VoiceCaptureView(onRecording: recognize)
+                    if hasRecording {
+                        liveRecording
+                    } else {
+                        Spacer(minLength: 0)
+                    }
+                    VoiceCaptureView(
+                        onTranscript: updateTranscript,
+                        onRecording: recognize
+                    )
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
                 .padding(.bottom, 8)
             }
         }
-        .presentationDetents([Self.recordingDetent, .large], selection: $detent)
-        .task(id: typeSize) {
-            if reviewing || typeSize.isAccessibilitySize { detent = .large }
-        }
-        .onChange(of: reviewing) { _, reviewing in
-            detent = reviewing || typeSize.isAccessibilitySize ? .large : Self.recordingDetent
+        .presentationDetents([.large])
+        .task(id: isDictating) {
+            if isDictating { await previewProducts() }
         }
         .sheet(item: $selecting) { selection in
             MealProductPicker(api: api, initialQuery: selection.query, initialProducts: selection.candidates) { product in
@@ -87,16 +110,86 @@ struct VoiceMealEditorView: View {
                 rows[index].error = nil
             }
         }
-        .interactiveDismissDisabled(saving || rows.contains { $0.saved })
+        .interactiveDismissDisabled(isDictating || saving || rows.contains { $0.saved })
+    }
+
+    private var liveRecording: some View {
+        VStack(spacing: 10) {
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(rows) { row in
+                        liveProduct(row)
+                            .transition(.opacity)
+                            .task(id: row.query) {
+                                await loadCandidates(id: row.id, query: row.query, debounce: .milliseconds(450))
+                            }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollBounceBehavior(.basedOnSize)
+
+            if !transcript.isEmpty {
+                VoiceTranscriptText(
+                    text: transcript,
+                    committed: committedText,
+                    isDictating: isDictating,
+                    maxHeight: typeSize.isAccessibilitySize ? 184 : 104
+                )
+                .padding(.vertical, 12)
+                .padding(.horizontal, 15)
+                .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                .accessibilityLabel("Расшифровка")
+                .accessibilityValue(transcript)
+            } else if isDictating {
+                Text("Слушаю…")
+                    .expFont(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 12)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 20))
+            }
+        }
+    }
+
+    private func liveProduct(_ row: VoiceRow) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                liveProductTitle(row)
+                Spacer(minLength: 4)
+                liveProductAmount(row)
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                liveProductTitle(row)
+                liveProductAmount(row)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .mealCard()
+        .accessibilityElement(children: .combine)
+    }
+
+    private func liveProductTitle(_ row: VoiceRow) -> some View {
+        Text(row.product?.name ?? row.name)
+            .expFont(.subheadline, weight: .semibold)
+            .lineLimit(2)
+    }
+
+    private func liveProductAmount(_ row: VoiceRow) -> some View {
+        let spokenAmount = row.amount.flatMap { amount in
+            row.spokenUnit.map { "\(formatAmount(amount)) \($0.label)" }
+        }
+        return Text(spokenAmount ?? row.weight.map { "\(formatAmount($0)) г" } ?? "Без веса")
+            .expFont(.footnote, weight: .medium)
+            .foregroundStyle(row.weight == nil ? Color.secondary : ExpCalcStyle.green)
+            .monospacedDigit()
+            .fixedSize()
     }
 
     private var review: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if !transcript.isEmpty {
-                Text("«\(transcript)»").expFont(.subheadline).italic().foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .mealCard()
-            }
             ForEach($rows) { $row in
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
@@ -111,7 +204,7 @@ struct VoiceMealEditorView: View {
                                 row.error = nil
                             }
                         HStack(spacing: 4) {
-                            TextField("0", text: $row.grams)
+                            TextField(row.servingWeight.map(formatAmount) ?? "0", text: $row.grams)
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .accessibilityLabel("Вес в граммах")
@@ -125,6 +218,24 @@ struct VoiceMealEditorView: View {
                                 rows.removeAll { $0.id == id }
                             }
                         }
+                    }
+                    if let unit = row.spokenUnit {
+                        HStack(spacing: 8) {
+                            TextField("0", text: $row.quantity)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityLabel("Количество, \(unit.label)")
+                                .frame(width: 48)
+                            Text(unit.label)
+                            Spacer(minLength: 4)
+                            if row.weight == nil {
+                                Text("Укажи вес в граммах")
+                            } else if row.grams.isEmpty, let weight = row.servingWeight {
+                                Text("= \(formatAmount(weight)) г")
+                            }
+                        }
+                        .expFont(.caption)
+                        .foregroundStyle(.secondary)
                     }
                     if let method = row.cookingMethod, !method.isEmpty {
                         Text(method).expFont(.caption).foregroundStyle(.secondary)
@@ -164,6 +275,9 @@ struct VoiceMealEditorView: View {
                 .task(id: row.query) {
                     await loadCandidates(id: row.id, query: row.query)
                 }
+                .task(id: row.product?.id) {
+                    await loadServingDetails(id: row.id)
+                }
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
@@ -172,6 +286,12 @@ struct VoiceMealEditorView: View {
                 Text("Все строки удалены.").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
             }
+            Button("Добавить продукт", systemImage: "plus") {
+                rows.append(VoiceRow(name: "", grams: "", cookingMethod: nil))
+            }
+            .buttonStyle(.glass)
+            .tint(.primary)
+            .disabled(saving)
             ViewThatFits(in: .horizontal) {
                 HStack { reviewActions }
                 VStack { reviewActions }
@@ -186,10 +306,13 @@ struct VoiceMealEditorView: View {
             transcript = ""
             error = nil
             reviewing = false
+            hasRecording = false
+            isDictating = false
         } label: {
             Text("Записать ещё раз").frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.glass)
+        .tint(.primary)
         .disabled(saving || rows.contains { $0.saved })
         Button {
             Task { await save() }
@@ -199,27 +322,94 @@ struct VoiceMealEditorView: View {
                 .frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.glassProminent)
-        .tint(ExpCalcStyle.green)
+        .tint(.primary)
         .disabled(!canSave)
     }
 
-    private func recognize(_ data: Data, _ mimeType: String) async throws {
-        let response = try await api.parseVoiceMeal(audio: data, mimeType: mimeType)
-        try Task.checkCancellation()
-        guard !response.items.isEmpty else { throw MealEntryError.emptyRecording }
-        transcript = response.transcript
-        rows = response.items.map {
-            VoiceRow(name: $0.name, grams: $0.grams.formatted(.number.grouping(.never).precision(.fractionLength(0...2))),
-                     cookingMethod: $0.cookingMethod)
+    private func updateTranscript(_ text: String, _ stableText: String, _ isFinal: Bool) {
+        hasRecording = !isFinal || !text.isEmpty
+        isDictating = !isFinal
+        committedText = stableText
+        if transcript != text {
+            transcript = text
+            transcriptChangedAt = .now
         }
+        if text.isEmpty { rows = [] }
+    }
+
+    private func previewProducts() async {
+        var lastAttempt = ""
+        var nextRequest = ContinuousClock.now
+        while !Task.isCancelled, isDictating {
+            do { try await Task.sleep(for: .milliseconds(900)) }
+            catch { return }
+
+            // Use the latest phrase after a pause, or the stable prefix if speech continues.
+            let settled = transcriptChangedAt.duration(to: .now) >= .milliseconds(650)
+            let draft = (settled ? transcript : committedText).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard .now >= nextRequest, !draft.isEmpty, draft != lastAttempt else { continue }
+            lastAttempt = draft
+            nextRequest = .now + .seconds(2.5)
+            do {
+                let result = try await api.parseVoiceMeal(transcript: draft, partial: true)
+                try Task.checkCancellation()
+                guard isDictating, !transcript.isEmpty else { return }
+                applyItems(result.items)
+            } catch is CancellationError {
+                return
+            } catch {
+                // Keep listening. A new phrase or the final pass can still succeed.
+            }
+        }
+    }
+
+    private func applyItems(_ items: [VoiceMealItem]) {
+        var reusableRows = rows
+        let updates = items.compactMap { item -> VoiceRow? in
+            let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return nil }
+            let existingIndex = reusableRows.firstIndex { $0.query.caseInsensitiveCompare(name) == .orderedSame }
+            var row = existingIndex.map { reusableRows.remove(at: $0) }
+                ?? VoiceRow(name: name, grams: "", cookingMethod: item.cookingMethod)
+            row.grams = item.grams.map(formatAmount) ?? ""
+            row.spokenUnit = item.unit.flatMap(VoiceMealUnit.init(rawValue:))
+            row.quantity = row.spokenUnit == nil ? "" : item.quantity.map(formatAmount) ?? ""
+            row.cookingMethod = item.cookingMethod
+            return row
+        }
+        if reduceMotion {
+            rows = updates
+        } else {
+            withAnimation(.easeOut(duration: 0.18)) { rows = updates }
+        }
+    }
+
+    private func formatAmount(_ value: Double) -> String {
+        value.formatted(.number.grouping(.never).precision(.fractionLength(0...2)))
+    }
+
+    private func recognize(_ data: Data?) async throws {
+        let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let response: VoiceMeal
+        if !text.isEmpty {
+            response = try await api.parseVoiceMeal(transcript: text, partial: false)
+        } else if let data {
+            response = try await api.parseVoiceMeal(audio: data)
+        } else {
+            throw MealEntryError.emptyRecording
+        }
+        try Task.checkCancellation()
+        transcript = response.transcript
+        applyItems(response.items)
+        guard !rows.isEmpty else { throw MealEntryError.emptyRecording }
         reviewing = true
     }
 
-    private func loadCandidates(id: UUID, query: String) async {
+    private func loadCandidates(id: UUID, query: String, debounce: Duration = .milliseconds(220)) async {
         guard query.count >= 2, let row = rows.first(where: { $0.id == id }),
               !row.saved, row.product == nil, row.searchedName != query else { return }
         do {
-            try await Task.sleep(for: .milliseconds(220))
+            try await Task.sleep(for: debounce)
             let products = try await api.searchProducts(query: query, limit: 6)
             try Task.checkCancellation()
             guard let index = rows.firstIndex(where: { $0.id == id }), rows[index].query == query else { return }
@@ -231,6 +421,19 @@ struct VoiceMealEditorView: View {
         } catch {
             // Review remains available if the automatic catalog lookup fails.
         }
+    }
+
+    private func loadServingDetails(id: UUID) async {
+        guard let row = rows.first(where: { $0.id == id }),
+              row.grams.isEmpty, row.spokenUnit != nil, row.servingWeight == nil,
+              let product = row.product, product.externalSource == "yazio",
+              let details = try? await api.productServingDetails(id: product.id),
+              !Task.isCancelled,
+              let index = rows.firstIndex(where: { $0.id == id && $0.product?.id == product.id }),
+              var current = rows[index].product else { return }
+        current.serving = details.serving ?? current.serving
+        current.servings = (current.servings ?? []) + (details.servings ?? [])
+        rows[index].product = current
     }
 
     private func bestMatch(_ products: [Product], query: String) -> Product? {

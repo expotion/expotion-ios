@@ -4,58 +4,59 @@ import SwiftUI
 struct DashboardView<Header: View>: View {
     let api: APIClient
     let revision: Int
+    let isProMode: Bool
+    let back: () -> Void
     let addWeight: () -> Void
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(RecordDeletionUndo.self) private var deletionUndo
     @State private var weights: [Weight] = []
-    @State private var range: WeightRange = .month
+    @State private var selectedRange: WeightRange = .month
     @State private var issue: String?
     @State private var loaded = false
-    @State private var pendingRemoval: Weight?
-    @State private var todayCalories: Double?
+    @State private var todayEntries: [Entry]?
 
-    private var sorted: [Weight] {
-        weights.filter { $0.kg.isFinite }.sorted { $0.date < $1.date }
+    private var todayCalories: Double? {
+        todayEntries?.filter { !deletionUndo.isHidden(.meal($0.id)) }
+            .reduce(0) { $0 + ($1.product.diaryNutrient(\.caloriesPer100g, grams: $1.grams) ?? 0) }
     }
 
-    private var delta: Double? {
+    private var range: WeightRange {
+        !isProMode && selectedRange == .day ? .month : selectedRange
+    }
+
+    private var sorted: [Weight] {
+        weights.filter { $0.kg.isFinite && !deletionUndo.isHidden(.weight($0.id)) }.sorted { $0.date < $1.date }
+    }
+
+    private func delta(for sorted: [Weight]) -> Double? {
         guard sorted.count > 1, let first = sorted.first, let last = sorted.last else { return nil }
         return last.kg - first.kg
     }
 
     var body: some View {
-        ScrollView {
+        let visibleWeights = sorted
+        return ScrollView {
             VStack(spacing: 8) {
                 header()
                 VStack(alignment: .leading, spacing: 20) {
-                    heading
-                    chartCard
-                    stats
-                    if !sorted.isEmpty { history }
+                    weightHeader
+                    chartCard(weights: visibleWeights)
+                    stats(weights: visibleWeights)
+                    if !visibleWeights.isEmpty { history(weights: visibleWeights) }
                 }
                 .frame(maxWidth: 960)
                 .padding(18)
                 .frame(maxWidth: .infinity)
             }
         }
+        .recordSwipeContainer()
         .contentMargins(.bottom, bottomInset, for: .scrollContent)
         .background(weightCanvas.ignoresSafeArea())
-        .navigationTitle("Дашборд")
-        .navigationBarTitleDisplayMode(.inline)
         .task(id: revision) { await load() }
         .refreshable { await load() }
-        .confirmationDialog("Удалить измерение?", isPresented: Binding(
-            get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }
-        ), presenting: pendingRemoval) { weight in
-            Button("Удалить", role: .destructive) {
-                Task {
-                    do { try await api.deleteWeight(id: weight.id); await load() }
-                    catch { issue = error.localizedDescription }
-                }
-            }
-        }
         .alert("Не удалось обновить вес", isPresented: Binding(
             get: { issue != nil }, set: { if !$0 { issue = nil } }
         )) {
@@ -63,38 +64,34 @@ struct DashboardView<Header: View>: View {
         } message: { Text(issue ?? "") }
     }
 
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Прогресс веса").expFont(.largeTitle, weight: .semibold)
+    private var weightHeader: some View {
+        HStack(spacing: 12) {
+            ExpIconButton(title: "Назад", icon: "chevron.left", action: back)
+                .accessibilityIdentifier("dashboard.back")
+            Text("Вес")
+                .expFont(.headline, weight: .semibold)
+                .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
-            if let last = sorted.last {
-                Text("\(sorted.count.formatted()) \(measurementWord(sorted.count)) · \(weightValue(last.kg)) — последний вес")
-                    .foregroundStyle(.secondary)
-            } else if loaded {
-                Text("Добавь первую запись о весе, чтобы увидеть динамику.")
-                    .foregroundStyle(.secondary)
-            }
+            ExpIconButton(title: "Добавить вес", icon: "plus", action: addWeight)
+                .accessibilityIdentifier("dashboard.addWeight")
         }
     }
 
-    private var stats: some View {
+    private func stats(weights sorted: [Weight]) -> some View {
+        let delta = delta(for: sorted)
         let count = dynamicTypeSize.isAccessibilitySize ? 1 : horizontalSizeClass == .regular ? 4 : 2
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: count), spacing: 12) {
             WeightStat(label: "Текущий вес", value: sorted.last.map { weightValue($0.kg) } ?? "—")
             WeightStat(label: "Изменение", value: delta.map { weightValue($0, signed: true) } ?? "—",
                        color: delta.map { $0 < 0 ? .green : $0 > 0 ? .orange : .primary } ?? .primary)
             WeightStat(label: "Записей", value: loaded ? sorted.count.formatted() : "—")
-            WeightStat(label: "Калорий сегодня", value: todayCalories?.formatted(.number.precision(.fractionLength(0))) ?? "—")
+            WeightStat(label: "Калорий сегодня", value: todayCalories.map { diaryNumber($0, digits: 0...0) } ?? "—")
         }
     }
 
-    private var chartCard: some View {
+    private func chartCard(weights sorted: [Weight]) -> some View {
         let snapshot = WeightSnapshot(weights: sorted, range: range)
         return VStack(alignment: .leading, spacing: 16) {
-            ViewThatFits(in: .horizontal) {
-                HStack { chartTitle; Spacer(); chartAction }
-                VStack(alignment: .leading, spacing: 8) { chartTitle; chartAction }
-            }
             rangePicker
             if !loaded {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 180)
@@ -114,20 +111,6 @@ struct DashboardView<Header: View>: View {
             }
         }
         .weightCard()
-    }
-
-    private var chartTitle: some View {
-        Text("График веса")
-            .expFont(.headline)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("Динамика веса")
-    }
-
-    private var chartAction: some View {
-        Button("Добавить", systemImage: "plus", action: addWeight)
-            .buttonStyle(.glass)
-            .controlSize(.small)
-            .accessibilityLabel("Добавить вес")
     }
 
     private func chartSummary(average: Double, period: DateInterval) -> some View {
@@ -156,39 +139,51 @@ struct DashboardView<Header: View>: View {
     }
 
     private var periodPicker: some View {
-        Picker("Период", selection: $range) {
-            ForEach(WeightRange.allCases) { value in
+        Picker("Период", selection: Binding(get: { range }, set: { selectedRange = $0 })) {
+            ForEach(WeightRange.allCases.filter { isProMode || $0 != .day }) { value in
                 Text(value.title).accessibilityLabel(value.accessibleTitle).tag(value)
             }
         }
     }
 
-    private var history: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func history(weights sorted: [Weight]) -> some View {
+        let newestID = sorted.last?.id
+        return VStack(alignment: .leading, spacing: 10) {
             Text("История").expFont(.headline).accessibilityAddTraits(.isHeader)
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(sorted.reversed())) { weight in
-                    if weight.id != sorted.last?.id { Divider() }
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(weightValue(weight.kg)).expFont(.body, weight: .medium).monospacedDigit()
-                            if let date = DiaryDay.date(weight.date) {
-                                Text(date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "ru_RU"))))
-                                    .expFont(.footnote).foregroundStyle(.secondary)
-                            } else {
-                                Text(weight.date).expFont(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        ExpIconButton(title: "Удалить запись веса", icon: "xmark", color: .secondary, role: .destructive) {
-                            pendingRemoval = weight
-                        }
+                ForEach(sorted.reversed()) { weight in
+                    VStack(alignment: .leading, spacing: 0) {
+                        if weight.id != newestID { Divider() }
+                        historyRow(weight)
                     }
-                    .padding(.vertical, 5)
                 }
             }
         }
         .weightCard()
+    }
+
+    private func historyRow(_ weight: Weight) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(weightValue(weight.kg)).expFont(.body, weight: .medium).monospacedDigit()
+                if let date = DiaryDay.date(weight.date) {
+                    Text(date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "ru_RU"))))
+                        .expFont(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Text(weight.date).expFont(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+        }
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("weight.history.\(weight.id)")
+        .recordSwipeDelete(.weight(weight.id), radius: ExpCalcStyle.smallCardRadius) {
+            deletionUndo.schedule(.weight(weight.id), title: "Запись веса удалена") {
+                try await api.deleteWeight(id: weight.id)
+            }
+        }
     }
 
     private func load() async {
@@ -201,7 +196,7 @@ struct DashboardView<Header: View>: View {
             if !Task.isCancelled { issue = error.localizedDescription }
         }
         if let entries = try? await daily, !Task.isCancelled {
-            todayCalories = entries.reduce(0) { $0 + ($1.product.caloriesPer100g ?? 0) * $1.grams / 100 }
+            todayEntries = entries
         }
         if !Task.isCancelled { loaded = true }
     }
@@ -407,15 +402,6 @@ private struct WeightGraph: View {
     }
 }
 
-private func measurementWord(_ count: Int) -> String {
-    if (11...14).contains(count % 100) { return "записей" }
-    switch count % 10 {
-    case 1: return "запись"
-    case 2...4: return "записи"
-    default: return "записей"
-    }
-}
-
 private func weightValue(_ weight: Double, signed: Bool = false) -> String {
     let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
     return weight.formatted(signed ? format.sign(strategy: .always()) : format) + " кг"
@@ -500,10 +486,10 @@ struct WeightEditorView: View {
                         .accessibilityIdentifier("weight.openCalendar")
                     }
                     if let issue { Text(issue).foregroundStyle(.red) }
-                    Button(saving ? "Сохраняю…" : recordForDate == nil ? "Сохранить" : "Обновить запись", action: save)
-                        .buttonStyle(.glassProminent)
-                        .controlSize(.large)
-                        .buttonSizing(.flexible)
+                    ExpPrimaryButton(
+                        title: saving ? "Сохраняю…" : recordForDate == nil ? "Сохранить" : "Обновить запись",
+                        action: save
+                    )
                         .disabled(saving || (DiaryDay.number(kilograms) ?? 0) <= 0)
                 }
                 .weightEditorLayout()
@@ -511,12 +497,8 @@ struct WeightEditorView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(weightCanvas.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Готово") { focused = false }
-                }
-            }
+            .submitLabel(.return)
+            .onSubmit(save)
         }
         .sheet(isPresented: $showsCalendar) {
             DiaryCalendarSheet(day: $date) { showsCalendar = false }
@@ -553,6 +535,8 @@ struct GoalsEditorView: View {
     @State private var protein: String
     @State private var fat: String
     @State private var carbs: String
+    @State private var mode: NutritionGoalMode
+    @State private var showsModeOptions = false
     @State private var saving = false
     @State private var issue: String?
     @FocusState private var focusedField: GoalField?
@@ -566,6 +550,7 @@ struct GoalsEditorView: View {
         _protein = State(initialValue: String(goals.prot))
         _fat = State(initialValue: String(goals.fat))
         _carbs = State(initialValue: String(goals.carb))
+        _mode = State(initialValue: goals.goalMode)
     }
 
     private var draft: Goals? {
@@ -573,24 +558,38 @@ struct GoalsEditorView: View {
               let prot = DiaryDay.number(protein), prot >= 0,
               let fat = DiaryDay.number(fat), fat >= 0,
               let carb = DiaryDay.number(carbs), carb >= 0 else { return nil }
-        return Goals(cal: Double(cal), prot: prot, fat: fat, carb: carb)
+        return Goals(cal: Double(cal), prot: prot, fat: fat, carb: carb, mode: mode)
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    EditorHeading(title: "Цели", subtitle: "Новые нормы КБЖУ действуют со следующего дня.")
-                    field("Калории", unit: "ккал", value: $calories, focus: .calories, keyboard: .numberPad, identifier: "goals.calories")
+                    EditorHeading(title: "Цели", subtitle: "Новые нормы КБЖУ и режим применяются сразу к сегодняшнему дню.")
+                    field("Калории", unit: "ккал", value: $calories, focus: .calories, identifier: "goals.calories")
                     field("Белки", value: $protein, focus: .protein)
                     field("Жиры", value: $fat, focus: .fat)
                     field("Углеводы", value: $carbs, focus: .carbs)
-                    if let issue { Text(issue).foregroundStyle(.red) }
+                    modePicker
                     if focusedField == nil {
-                        saveButton
-                            .buttonStyle(.glassProminent)
-                            .controlSize(.large)
-                            .buttonSizing(.flexible)
+                        ExpPrimaryButton(title: "Сохранить", action: save)
+                            .disabled(!canSave)
+                    }
+                }
+                .overlayPreferenceValue(GoalModeAnchor.self) { anchor in
+                    if showsModeOptions, let anchor {
+                        GeometryReader { geometry in
+                            let row = geometry[anchor]
+                            let width = min(250, row.width - 14)
+                            ZStack(alignment: .topLeading) {
+                                Color.clear.contentShape(Rectangle())
+                                    .onTapGesture { showsModeOptions = false }
+                                modeOptions
+                                    .frame(width: width)
+                                    .frame(height: max(0, row.maxY - 8), alignment: .bottom)
+                                    .offset(x: row.maxX - width - 14)
+                            }
+                        }
                     }
                 }
                 .weightEditorLayout()
@@ -600,28 +599,129 @@ struct GoalsEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть", systemImage: "xmark") { dismiss() }.disabled(saving)
+                    Button("Закрыть", systemImage: "xmark") { dismiss() }
+                        .tint(.primary)
+                        .disabled(saving)
                 }
                 if focusedField != nil {
-                    ToolbarItem(placement: .confirmationAction) { saveButton }
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Готово") { focusedField = nil }
+                    ToolbarItem(placement: .confirmationAction) { compactSaveButton }
                 }
             }
+            .submitLabel(.return)
+            .onSubmit(save)
         }
         .interactiveDismissDisabled(saving)
+        .alert("Не удалось сохранить цель", isPresented: Binding(
+            get: { issue != nil },
+            set: { if !$0 { issue = nil } }
+        )) {
+            Button("Закрыть", role: .cancel) {}
+        } message: {
+            Text(issue ?? "")
+        }
     }
 
-    private var saveButton: some View {
-        Button("Сохранить", action: save).disabled(saving || draft == nil)
+    private var canSave: Bool { !saving && draft != nil }
+
+    private var compactSaveButton: some View {
+        Button(action: save) {
+            Text("Сохранить")
+                .expFont(.headline, weight: .semibold)
+                .foregroundStyle(canSave ? Color.primary : Color.secondary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(ExpCalcStyle.surface, in: Capsule())
+                .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12)) }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSave)
     }
 
-    private func field(_ name: String, unit: String = "г", value: Binding<String>, focus: GoalField, keyboard: UIKeyboardType = .decimalPad, identifier: String? = nil) -> some View {
+    private var modePicker: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Button {
+                focusedField = nil
+                showsModeOptions.toggle()
+            } label: {
+                HStack {
+                    Text("Режим").expFont(.body, weight: .medium)
+                    Spacer(minLength: 8)
+                    Text(modeTitle(mode)).expFont(.body)
+                    Image(systemName: showsModeOptions ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                }
+                .expInputSurface()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Режим цели")
+            .accessibilityValue(modeTitle(mode))
+            .accessibilityIdentifier("goals.mode")
+
+            .anchorPreference(key: GoalModeAnchor.self, value: .bounds) { $0 }
+
+            Text(mode == .gain
+                 ? "Сверх нормы появится более толстая линия того же цвета."
+                 : "Превышение нормы КБЖУ отмечается красным.")
+                .expFont(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .disabled(saving)
+    }
+
+    private var modeOptions: some View {
+        VStack(spacing: 0) {
+            modeOption(.lose)
+            modeOption(.maintain)
+            modeOption(.gain)
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(ExpCalcStyle.surface, in: .rect(cornerRadius: 32))
+        .overlay {
+            RoundedRectangle(cornerRadius: 32)
+                .strokeBorder(Color.primary.opacity(0.12))
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+        .accessibilityAction(.escape) { showsModeOptions = false }
+    }
+
+    private func modeOption(_ option: NutritionGoalMode) -> some View {
+        Button {
+            mode = option
+            showsModeOptions = false
+        } label: {
+            HStack {
+                Image(systemName: "checkmark")
+                    .opacity(mode == option ? 1 : 0)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+                Text(modeTitle(option))
+                Spacer(minLength: 0)
+            }
+            .expFont(.body)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(mode == option ? .isSelected : [])
+    }
+
+    private func modeTitle(_ mode: NutritionGoalMode) -> String {
+        switch mode {
+        case .lose: "Похудение"
+        case .maintain: "Поддержание"
+        case .gain: "Набор"
+        }
+    }
+
+    private func field(_ name: String, unit: String = "г", value: Binding<String>, focus: GoalField, identifier: String? = nil) -> some View {
         EditorNumberField(label: name, unit: unit) {
             TextField("0", text: value)
-                .keyboardType(keyboard)
+                .keyboardType(.numbersAndPunctuation)
                 .focused($focusedField, equals: focus)
                 .accessibilityLabel("\(name), \(unit)")
                 .accessibilityIdentifier(identifier ?? name)
@@ -637,6 +737,14 @@ struct GoalsEditorView: View {
             do { onSaved(try await api.saveGoals(draft)) }
             catch { issue = error.localizedDescription }
         }
+    }
+}
+
+private struct GoalModeAnchor: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
     }
 }
 

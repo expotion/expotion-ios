@@ -50,8 +50,15 @@ struct Goals: Codable, Hashable, Sendable {
     var prot: Double
     var fat: Double
     var carb: Double
+    var mode: NutritionGoalMode? = nil
 
     static let standard = Goals(cal: 2_000, prot: 150, fat: 67, carb: 250)
+    var goalMode: NutritionGoalMode { mode ?? .maintain }
+
+    func hasSameTargets(as other: Goals) -> Bool {
+        cal == other.cal && prot == other.prot && fat == other.fat && carb == other.carb
+            && goalMode == other.goalMode
+    }
 }
 
 struct GoalSnapshot: Sendable {
@@ -67,6 +74,45 @@ struct ProductDraft: Codable, Sendable {
     var proteinPer100g: Double
     var fatPer100g: Double
     var carbsPer100g: Double
+}
+
+enum ProductLimits {
+    static let maxNameLength = 53
+    static let maxBrandLength = 32
+    static let maxCalories = 900
+    static let maxMacro = 100
+
+    static func name(_ value: String) -> String {
+        limitedText(value, maximumLength: maxNameLength)
+    }
+
+    static func brand(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let result = limitedText(value, maximumLength: maxBrandLength)
+        return result.isEmpty ? nil : result
+    }
+
+    static func calories(_ value: Double?) -> Double? { bounded(value, maximum: maxCalories) }
+
+    static func macro(_ value: Double?) -> Double? { bounded(value, maximum: maxMacro) }
+
+    static func validNutrition(calories: Double?, protein: Double?, fat: Double?, carbs: Double?) -> Bool {
+        Self.calories(calories) != nil && [protein, fat, carbs].allSatisfy { macro($0) != nil }
+    }
+
+    static func limitInput(_ input: String, maximumLength: Int) -> String {
+        input.count <= maximumLength ? input : limitedText(input, maximumLength: maximumLength)
+    }
+
+    private static func limitedText(_ input: String, maximumLength: Int) -> String {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(trimmed.prefix(maximumLength)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func bounded(_ value: Double?, maximum: Int) -> Double? {
+        guard let value, value.isFinite, (0...Double(maximum)).contains(value) else { return nil }
+        return value
+    }
 }
 
 struct ProductEstimate: Decodable, Sendable {
@@ -107,14 +153,45 @@ struct RecipeDraft: Encodable, Sendable {
 
 struct VoiceMeal: Decodable, Sendable {
     let transcript: String
-    let mealType: String
     let items: [VoiceMealItem]
 }
 
 struct VoiceMealItem: Decodable, Sendable {
     let name: String
-    let grams: Double
+    let grams: Double?
     let cookingMethod: String?
+    let quantity: Double?
+    let unit: String?
+}
+
+enum VoiceMealUnit: String {
+    case ml, piece, portion, glass, cup
+
+    var label: String {
+        switch self {
+        case .ml: "мл"
+        case .piece: "шт."
+        case .portion: "порц."
+        case .glass: "стак."
+        case .cup: "чаш."
+        }
+    }
+
+    func grams(for quantity: Double, in product: Product?) -> Double? {
+        guard let product, quantity.isFinite, quantity > 0 else { return nil }
+        let keys: Set<String> = switch self {
+        case .ml: ["ml", "milliliter", "millilitre"]
+        case .piece: ["piece", "each", "whole"]
+        case .portion: ["portion", "serving"]
+        case .glass: ["glass"]
+        case .cup: ["cup"]
+        }
+        let servings = [product.serving].compactMap { $0 } + (product.servings ?? [])
+        let ratios = servings.filter { keys.contains($0.key) }.compactMap(\.gramsPerUnit)
+        guard let ratio = ratios.first, ratios.allSatisfy({ $0 == ratio }) else { return nil }
+        let grams = ratio * quantity
+        return grams.isFinite && grams > 0 && grams <= 100_000 ? grams : nil
+    }
 }
 
 func mergeProductSearch(recent: [Product], catalog: [Product], query: String) -> [Product] {
@@ -153,6 +230,9 @@ private func normalizedProductSearch(_ text: String) -> String {
 enum APIError: LocalizedError, Equatable, Sendable {
     case invalidRequest
     case invalidResponse
+    case noReadyRoute
+    case invalidProductNutrition
+    case goalsNotSaved
     case failed(status: Int, message: String)
 
     var errorDescription: String? {
@@ -161,6 +241,12 @@ enum APIError: LocalizedError, Equatable, Sendable {
             "Проверь введённые данные."
         case .invalidResponse:
             "Ответ сервера не удалось прочитать."
+        case .noReadyRoute:
+            "Сервер Expotion недоступен. Попробуй ещё раз."
+        case .invalidProductNutrition:
+            "На 100 г допустимо до \(ProductLimits.maxCalories) ккал и до \(ProductLimits.maxMacro) г каждого из БЖУ."
+        case .goalsNotSaved:
+            "Сервер не подтвердил новые значения. Попробуй сохранить ещё раз."
         case let .failed(status, message):
             message.isEmpty ? "Сервер вернул ошибку (\(status))." : message
         }
@@ -168,18 +254,24 @@ enum APIError: LocalizedError, Equatable, Sendable {
 }
 
 struct APIClient: Sendable {
-    let baseURL: URL
+    static let usesProductionRoutes =
+        Bundle.main.object(forInfoDictionaryKey: "ExpotionAPIEnvironment") as? String == "production"
+
     let userID: String?
+    private let baseURL: URL
     private let session: URLSession
+    private let routes: APIRoutes?
 
     init(
-        baseURL: URL = URL(string: "https://1337.expotion.tech")!,
+        baseURL: URL? = nil,
         userID: String? = nil,
-        session: URLSession = .shared
+        session: URLSession = .shared,
+        routes: APIRoutes? = nil
     ) {
-        self.baseURL = baseURL
+        self.baseURL = baseURL ?? URL(string: "https://1337.expotion.tech")!
         self.userID = userID
         self.session = session
+        self.routes = routes ?? (baseURL == nil && Self.usesProductionRoutes ? .production : nil)
     }
 
     func login(email: String) async throws -> User {
@@ -237,7 +329,15 @@ struct APIClient: Sendable {
     }
 
     func createProduct(_ draft: ProductDraft) async throws -> Product {
-        let result: ProductEnvelope = try await sendJSON("products", method: "POST", body: draft)
+        var normalized = draft
+        normalized.name = ProductLimits.name(draft.name)
+        normalized.brand = ProductLimits.brand(draft.brand)
+        guard !normalized.name.isEmpty else { throw APIError.invalidRequest }
+        guard ProductLimits.validNutrition(
+            calories: draft.caloriesPer100g, protein: draft.proteinPer100g,
+            fat: draft.fatPer100g, carbs: draft.carbsPer100g
+        ) else { throw APIError.invalidProductNutrition }
+        let result: ProductEnvelope = try await sendJSON("products", method: "POST", body: normalized)
         return result.product
     }
 
@@ -286,10 +386,54 @@ struct APIClient: Sendable {
     func saveGoals(_ goals: Goals) async throws -> Goals {
         let update = GoalUpdate(
             cal: goals.cal, prot: goals.prot, fat: goals.fat, carb: goals.carb,
+            mode: goals.mode,
             timeZone: TimeZone.autoupdatingCurrent.identifier
         )
         let result: GoalsEnvelope = try await sendJSON("goals", method: "PUT", body: update)
+        guard result.goals.hasSameTargets(as: goals) else { throw APIError.goalsNotSaved }
         return result.goals
+    }
+
+    func routineDays(from: String, to: String) async throws -> [RoutineDay] {
+        let result: RoutineDaysEnvelope = try await send("routines", query: [
+            .init(name: "from", value: from), .init(name: "to", value: to),
+        ])
+        return result.days
+    }
+
+    func createRoutine(
+        title: String, date: String, recurrence: RoutineRecurrence, weekdays: [Int]? = nil
+    ) async throws -> String {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw APIError.invalidRequest }
+        let result: RoutineIDEnvelope = try await sendJSON(
+            "routines", method: "POST",
+            body: RoutineDraft(title: title, date: date, recurrence: recurrence, weekdays: weekdays)
+        )
+        return result.id
+    }
+
+    func setRoutineCompletion(id: String, date: String, completed: Bool) async throws {
+        let completion = RoutineCompletion(id: id, date: date, completed: completed)
+        _ = try await responseData(
+            "routines/completion", method: "PUT", contentType: "application/json",
+            body: JSONEncoder().encode(completion)
+        )
+    }
+
+    func renameRoutine(id: String, title: String) async throws {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw APIError.invalidRequest }
+        _ = try await responseData(
+            "routines", method: "PATCH", contentType: "application/json",
+            body: JSONEncoder().encode(RoutineRename(id: id, title: title))
+        )
+    }
+
+    func archiveRoutine(id: String, date: String) async throws {
+        _ = try await responseData("routines", method: "DELETE", query: [
+            .init(name: "id", value: id), .init(name: "date", value: date),
+        ])
     }
 
     func recipes() async throws -> [Recipe] {
@@ -298,12 +442,38 @@ struct APIClient: Sendable {
     }
 
     func createRecipe(_ draft: RecipeDraft) async throws -> Recipe {
-        let result: RecipeEnvelope = try await sendJSON("recipes", method: "POST", body: draft)
+        var normalized = draft
+        normalized.name = ProductLimits.name(draft.name)
+        guard normalized.name.count >= 2 else { throw APIError.invalidRequest }
+        let result: RecipeEnvelope = try await sendJSON("recipes", method: "POST", body: normalized)
         return result.recipe
     }
 
     func estimateProduct(name: String, brand: String? = nil) async throws -> ProductEstimate {
-        try await sendJSON("ai-product", method: "POST", body: ["name": name, "brand": brand ?? ""])
+        let name = ProductLimits.name(name)
+        guard name.count >= 2 else { throw APIError.invalidRequest }
+        let result: ProductEstimate = try await sendJSON(
+            "ai-product", method: "POST", body: ["name": name, "brand": ProductLimits.brand(brand) ?? ""]
+        )
+        guard ProductLimits.validNutrition(
+            calories: result.caloriesPer100g, protein: result.proteinPer100g,
+            fat: result.fatPer100g, carbs: result.carbsPer100g
+        ) else { throw APIError.invalidProductNutrition }
+        return result
+    }
+
+    func parseVoiceMeal(transcript: String, partial: Bool) async throws -> VoiceMeal {
+        let transcript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !transcript.isEmpty else { throw APIError.invalidRequest }
+        struct Draft: Encodable {
+            let transcript: String
+            let partial: Bool
+        }
+        return try await send(
+            "voice-meal", method: "POST", contentType: "application/json",
+            body: JSONEncoder().encode(Draft(transcript: transcript, partial: partial)),
+            timeout: partial ? 12 : 30
+        )
     }
 
     func parseVoiceMeal(
@@ -349,7 +519,55 @@ struct APIClient: Sendable {
         body: Data? = nil,
         timeout: TimeInterval = 60
     ) async throws -> Response {
-        let endpoint = baseURL.appendingPathComponent("api").appendingPathComponent(path)
+        let data = try await responseData(
+            path, method: method, query: query, contentType: contentType, body: body, timeout: timeout
+        )
+        do {
+            return try JSONDecoder().decode(Response.self, from: data)
+        } catch {
+            throw APIError.invalidResponse
+        }
+    }
+
+    private func responseData(
+        _ path: String,
+        method: String,
+        query: [URLQueryItem] = [],
+        contentType: String? = nil,
+        body: Data? = nil,
+        timeout: TimeInterval = 60
+    ) async throws -> Data {
+        guard let routes else {
+            return try await performData(path, origin: baseURL, method: method, query: query,
+                                     contentType: contentType, body: body, timeout: timeout)
+        }
+
+        let first = try await routes.origin()
+        do {
+            return try await performData(path, origin: first, method: method, query: query,
+                                     contentType: contentType, body: body, timeout: timeout)
+        } catch {
+            guard APIRoutes.shouldSwitch(after: error), !Task.isCancelled else { throw error }
+            await routes.failed(first)
+            // A write may have reached the server even when its response was lost.
+            guard method == "GET", let second = try? await routes.origin(), second != first else {
+                throw error
+            }
+            do {
+                return try await performData(path, origin: second, method: method, query: query,
+                                         contentType: contentType, body: body, timeout: timeout)
+            } catch {
+                if APIRoutes.shouldSwitch(after: error), !Task.isCancelled { await routes.failed(second) }
+                throw error
+            }
+        }
+    }
+
+    private func performData(
+        _ path: String, origin: URL, method: String, query: [URLQueryItem],
+        contentType: String?, body: Data?, timeout: TimeInterval
+    ) async throws -> Data {
+        let endpoint = origin.appendingPathComponent("api").appendingPathComponent(path)
         guard var address = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
             throw APIError.invalidRequest
         }
@@ -357,26 +575,26 @@ struct APIClient: Sendable {
         guard let url = address.url else { throw APIError.invalidRequest }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = method
+        if routes != nil { request.httpShouldHandleCookies = false }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(userID, forHTTPHeaderField: "x-user-id")
         if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         request.httpBody = body
 
-        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        let delegate = routes == nil ? nil : APIRequestRedirectDelegate.shared
+        let (data, response) = try await session.data(for: request, delegate: delegate)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
-        let decoder = JSONDecoder()
         guard (200..<300).contains(http.statusCode) else {
-            let message = (try? decoder.decode(ErrorEnvelope.self, from: data))?.error ?? ""
+            let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error ?? ""
             throw APIError.failed(status: http.statusCode, message: message)
         }
-        do {
-            return try decoder.decode(Response.self, from: data)
-        } catch {
-            throw APIError.invalidResponse
-        }
+        return data
     }
 }
 
+private struct RoutineDaysEnvelope: Decodable { let days: [RoutineDay] }
+private struct RoutineIDEnvelope: Decodable { let id: String }
 private struct NewEntry: Encodable { let productId: String; let grams: Double; let date: String }
 private struct EntryEdit: Encodable { let id: String; let grams: Double; let productId: String? }
 private struct NewWeight: Encodable { let kg: Double; let date: String }
@@ -398,6 +616,7 @@ private struct GoalUpdate: Encodable {
     let prot: Double
     let fat: Double
     let carb: Double
+    let mode: NutritionGoalMode?
     let timeZone: String
 }
 private struct RecipesEnvelope: Decodable { let recipes: [Recipe] }

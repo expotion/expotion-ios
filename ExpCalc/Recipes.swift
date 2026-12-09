@@ -20,9 +20,10 @@ struct RecipeEditorView: View {
         var weight: Double? { recipeWeight(grams) }
 
         var nutrition: RecipeNutrition? {
-            guard let calories = product.caloriesPer100g, let protein = product.proteinPer100g,
-                  let fat = product.fatPer100g, let carbs = product.carbsPer100g,
-                  [calories, protein, fat, carbs].allSatisfy({ $0.isFinite && $0 >= 0 })
+            guard let calories = ProductLimits.calories(product.caloriesPer100g),
+                  let protein = ProductLimits.macro(product.proteinPer100g),
+                  let fat = ProductLimits.macro(product.fatPer100g),
+                  let carbs = ProductLimits.macro(product.carbsPer100g)
             else { return nil }
             return RecipeNutrition(calories: calories, protein: protein, fat: fat, carbs: carbs)
                 .scaled(by: (weight ?? 0) / 100)
@@ -37,9 +38,9 @@ struct RecipeEditorView: View {
     }
 
     private var canSave: Bool {
-        (2...160).contains(name.trimmingCharacters(in: .whitespacesAndNewlines).count)
+        ProductLimits.name(name).count >= 2
             && !ingredients.isEmpty && ingredients.allSatisfy { $0.weight != nil && $0.nutrition != nil }
-            && cookedWeight != nil && !saving
+            && nutritionPer100g?.isValidPer100g == true && !saving
     }
 
     private var totals: RecipeNutrition? {
@@ -48,29 +49,40 @@ struct RecipeEditorView: View {
         return nutrition.reduce(RecipeNutrition(), +)
     }
 
+    private var nutritionPer100g: RecipeNutrition? {
+        guard let cookedWeight, let totals else { return nil }
+        return totals.scaled(by: 100 / cookedWeight)
+    }
+
     var body: some View {
         MealPopup(title: "Новое блюдо", subtitle: "Состав, вес и КБЖУ", close: { if !saving { dismiss() } }) {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Название блюда").expFont(.subheadline).foregroundStyle(.secondary)
-                    TextField("Рагу из лосося", text: $name).expInputSurface()
+                    TextField("Рагу из лосося", text: Binding(
+                        get: { name },
+                        set: { name = ProductLimits.limitInput($0, maximumLength: ProductLimits.maxNameLength) }
+                    )).expInputSurface()
                 }
                 ingredientsSection
                 weightSection
-                if let cookedWeight, let totals { nutritionSummary(totals, cookedWeight: cookedWeight) }
-                if let error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
-                Button {
-                    Task { await save() }
-                } label: {
-                    Text(saving ? "Сохраняем…" : "Создать блюдо")
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .fontWeight(.semibold)
+                if let per100g = nutritionPer100g, let totals {
+                    if per100g.isValidPer100g {
+                        nutritionSummary(totals, per100g: per100g)
+                    } else {
+                        Text("Проверь вес готового блюда. \(APIError.invalidProductNutrition.localizedDescription)")
+                            .expFont(.footnote).foregroundStyle(.red)
+                    }
                 }
-                .buttonStyle(.glassProminent)
-                .tint(ExpCalcStyle.green)
+                if let error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
+                ExpPrimaryButton(title: saving ? "Сохраняем…" : "Создать блюдо") {
+                    Task { await save() }
+                }
                 .disabled(!canSave)
             }
             .disabled(saving)
+            .submitLabel(.return)
+            .onSubmit { Task { await save() } }
         }
         .sheet(isPresented: $choosingProduct) {
             MealProductPicker(api: api) { product in
@@ -91,7 +103,7 @@ struct RecipeEditorView: View {
             ForEach($ingredients) { $ingredient in
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text(ingredient.product.name).expFont(.subheadline, weight: .semibold)
+                        Text(ProductLimits.name(ingredient.product.name)).expFont(.subheadline, weight: .semibold)
                         Spacer()
                         Button("Удалить", role: .destructive) {
                             let id = ingredient.id
@@ -120,7 +132,7 @@ struct RecipeEditorView: View {
                     .frame(maxWidth: .infinity, minHeight: 35)
             }
             .buttonStyle(.glass)
-            .tint(ExpCalcStyle.green)
+            .tint(.primary)
             .disabled(ingredients.count >= 50)
         }
     }
@@ -134,7 +146,7 @@ struct RecipeEditorView: View {
                     Button("Взять сумму ингредиентов") { finishedWeight = "" }
                         .expFont(.caption)
                         .buttonStyle(.borderless)
-                        .tint(ExpCalcStyle.green)
+                        .tint(.primary)
                 }
             }
             HStack {
@@ -149,15 +161,15 @@ struct RecipeEditorView: View {
         }
     }
 
-    private func nutritionSummary(_ totals: RecipeNutrition, cookedWeight: Double) -> some View {
+    private func nutritionSummary(_ totals: RecipeNutrition, per100g: RecipeNutrition) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 10) {
                 nutritionBlock("Всё блюдо", values: totals)
-                nutritionBlock("На 100 г", values: totals.scaled(by: 100 / cookedWeight))
+                nutritionBlock("На 100 г", values: per100g)
             }
             VStack(spacing: 10) {
                 nutritionBlock("Всё блюдо", values: totals)
-                nutritionBlock("На 100 г", values: totals.scaled(by: 100 / cookedWeight))
+                nutritionBlock("На 100 г", values: per100g)
             }
         }
     }
@@ -185,12 +197,11 @@ struct RecipeEditorView: View {
                 ingredient.weight.map { RecipeDraft.Ingredient(productId: ingredient.product.id, grams: $0) }
             }
             let recipe = try await api.createRecipe(RecipeDraft(
-                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                name: ProductLimits.name(name),
                 ingredients: selected,
                 finishedWeight: cookedWeight
             ))
             onCreated(recipe.product)
-            dismiss()
         } catch {
             self.error = error.localizedDescription
         }
@@ -202,6 +213,10 @@ private struct RecipeNutrition {
     var protein = 0.0
     var fat = 0.0
     var carbs = 0.0
+
+    var isValidPer100g: Bool {
+        ProductLimits.validNutrition(calories: calories, protein: protein, fat: fat, carbs: carbs)
+    }
 
     static func + (left: Self, right: Self) -> Self {
         Self(calories: left.calories + right.calories, protein: left.protein + right.protein,
@@ -264,11 +279,11 @@ struct MealProductPicker: View {
                     ForEach(visibleResults) { product in
                         Button { Task { await select(product) } } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(product.name).foregroundStyle(.primary)
-                                if let brand = product.brand, !brand.isEmpty {
+                                Text(ProductLimits.name(product.name)).foregroundStyle(.primary)
+                                if let brand = ProductLimits.brand(product.brand) {
                                     Text(brand).expFont(.caption).foregroundStyle(.secondary)
                                 }
-                                if let calories = product.caloriesPer100g {
+                                if let calories = ProductLimits.calories(product.caloriesPer100g) {
                                     Text("\(calories.formatted(.number.precision(.fractionLength(0...1)))) ккал на 100 г")
                                         .expFont(.caption2).foregroundStyle(.secondary)
                                 }
