@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 struct TrackerView: View {
-    let api: APIClient
+    @State var api: APIClient
     let email: String
     let onLogout: () -> Void
 
@@ -381,6 +381,12 @@ struct TrackerView: View {
     private func loadGoals() async {
         let requestedDay = selectedDay
         let requestedRevision = goalsRevision
+        if goalDay != requestedDay, let saved = await api.diary.cachedGoals(requestedDay) {
+            guard !Task.isCancelled, selectedDay == requestedDay, goalsRevision == requestedRevision else { return }
+            goalDay = requestedDay
+            dailyGoals = saved.daily
+            currentGoals = saved.current
+        }
         goalsError = nil
         do {
             let snapshot = try await api.goals(date: requestedDay)
@@ -399,6 +405,8 @@ struct TrackerView: View {
         signingOut = true
         showsNutritionActivity = false
         Task {
+            ProductSearchCache.shared.clear()
+            await api.diary.signOut()
             await nutritionSurfaces.signOut()
             onLogout()
         }
@@ -582,6 +590,8 @@ private struct JournalView<Header: View>: View {
     @ViewBuilder let header: () -> Header
     @State private var entries: [Entry] = []
     @Environment(RecordDeletionUndo.self) private var deletionUndo
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var checkedDay: String?
     @State private var loadedDay: String?
     @State private var issue: String?
 
@@ -600,8 +610,13 @@ private struct JournalView<Header: View>: View {
         .contentMargins(.bottom, bottomInset, for: .scrollContent)
         .recordSwipeContainer()
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
-        .task(id: "\(key):\(revision)") { await load() }
-        .task(id: "\(key):\(revision):\(goalsRevision)") { await prefetchSummaries() }
+        .task(id: "\(key):\(revision):\(scenePhase)") {
+            if scenePhase == .active { await load() }
+        }
+        .task(id: "\(key):\(goalsRevision)") {
+            do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+            await prefetchSummaries()
+        }
         .onChange(of: loadedSummary, initial: true) { _, summary in
             if let summary { summaryCache[summary.key] = summary }
         }
@@ -659,7 +674,12 @@ private struct JournalView<Header: View>: View {
                     .buttonStyle(.glass)
                     .tint(.primary)
             }
-            if let issue {
+            if loadedDay == key && (issue != nil || goalsError != nil) {
+                Button("Показаны сохранённые данные · Обновить") {
+                    retryGoals()
+                    Task { await load() }
+                }.expFont(.caption).foregroundStyle(.secondary)
+            } else if let issue {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Не удалось загрузить дневник").expFont(.headline)
                     Text(issue).foregroundStyle(.secondary)
@@ -667,9 +687,9 @@ private struct JournalView<Header: View>: View {
                         .buttonStyle(.glass)
                         .tint(.primary)
                 }.expCard()
-            } else if loadedDay != key {
+            } else if loadedDay != key && checkedDay == key {
                 ProgressView().frame(maxWidth: .infinity).expCard()
-            } else if shownEntries.isEmpty {
+            } else if loadedDay == key && shownEntries.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "book").font(.title2).foregroundStyle(.secondary)
                     Text("Тут пока пусто").expFont(.headline)
@@ -736,7 +756,7 @@ private struct JournalView<Header: View>: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
                 .expCard()
-        } else {
+        } else if checkedDay == key && loadedDay != key {
             loadingSummary
         }
     }
@@ -884,7 +904,7 @@ private struct JournalView<Header: View>: View {
         .expCard(padding: 14, horizontalPadding: ExpCalcStyle.diaryCardContentInset, radius: ExpCalcStyle.mediumCardRadius)
         .recordSwipeDelete(.meal(entry.id), radius: ExpCalcStyle.mediumCardRadius) {
             deletionUndo.schedule(.meal(entry.id), title: "Запись питания удалена") {
-                try await api.deleteEntry(id: entry.id)
+                try await api.deleteEntry(id: entry.id, date: entry.date)
                 onMealDeleted()
             }
         }
@@ -910,6 +930,13 @@ private struct JournalView<Header: View>: View {
 
     private func load() async {
         let requestedDay = key
+        let saved = await api.diary.cachedEntries(requestedDay)
+        guard !Task.isCancelled, requestedDay == key else { return }
+        if let saved {
+            entries = saved
+            loadedDay = requestedDay
+        }
+        checkedDay = requestedDay
         issue = nil
         do {
             let result = try await api.entries(date: requestedDay)
