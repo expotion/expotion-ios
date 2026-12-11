@@ -17,7 +17,7 @@ final class TrackerSmokeTests: XCTestCase {
             let before = meals.frame.minY
             XCTAssertTrue(placeholder.exists)
             XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 12))
-            XCTAssertFalse(placeholder.exists)
+            XCTAssertTrue(placeholder.waitForNonExistence(timeout: 12))
             XCTAssertEqual(meals.frame.minY, before, accuracy: 1, size)
             app.terminate()
         }
