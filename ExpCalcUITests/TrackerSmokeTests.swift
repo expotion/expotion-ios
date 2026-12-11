@@ -2,6 +2,24 @@ import XCTest
 
 final class TrackerSmokeTests: XCTestCase {
     @MainActor
+    func testDiaryRelaunchWithoutNetwork() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+        let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
+        XCTAssertTrue(meal.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 8))
+        app.terminate()
+        app.launchArguments.append("-offlineDiaryFixture")
+        app.launch()
+        XCTAssertTrue(app.buttons["Показаны сохранённые данные · Обновить"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["diary.calorieGoal"].exists)
+        XCTAssertTrue(meal.exists)
+        XCTAssertTrue(app.staticTexts["165"].exists)
+    }
+
+    @MainActor
     func testCreateProductWithAIFromMenuAndSavePortion() {
         continueAfterFailure = false
         let app = XCUIApplication()

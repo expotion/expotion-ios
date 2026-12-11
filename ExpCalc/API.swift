@@ -260,6 +260,7 @@ struct APIClient: Sendable {
     let userID: String?
     private let baseURL: URL
     private let session: URLSession
+    let diary: DiaryCache
     private let routes: APIRoutes?
 
     init(
@@ -270,6 +271,7 @@ struct APIClient: Sendable {
     ) {
         self.baseURL = baseURL ?? URL(string: "https://1337.expotion.tech")!
         self.userID = userID
+        diary = DiaryCache(userID: userID, environment: baseURL?.absoluteString ?? (Self.usesProductionRoutes ? "production" : "development"))
         self.session = session
         self.routes = routes ?? (baseURL == nil && Self.usesProductionRoutes ? .production : nil)
     }
@@ -282,8 +284,10 @@ struct APIClient: Sendable {
     }
 
     func entries(date: String) async throws -> [Entry] {
-        let result: EntriesEnvelope = try await send("entries", query: [.init(name: "date", value: date)])
-        return result.entries
+        try await diary.entries(date) { [self] in
+            let result: EntriesEnvelope = try await send("entries", query: [.init(name: "date", value: date)])
+            return result.entries
+        }
     }
 
     func entries(from: String, to: String) async throws -> [Entry] {
@@ -300,6 +304,7 @@ struct APIClient: Sendable {
         let result: EntryEnvelope = try await sendJSON(
             "entries", method: "POST", body: NewEntry(productId: productID, grams: grams, date: date)
         )
+        await diary.change(date, id: result.entry.id, entry: result.entry)
         return result.entry
     }
 
@@ -314,11 +319,13 @@ struct APIClient: Sendable {
               productID == nil || result.entry.product.id == productID else {
             throw APIError.invalidResponse
         }
+        await diary.change(result.entry.date, id: result.entry.id, entry: result.entry)
         return result.entry
     }
 
-    func deleteEntry(id: String) async throws {
+    func deleteEntry(id: String, date: String) async throws {
         try await delete("entries", id: id)
+        await diary.change(date, id: id, entry: nil)
     }
 
     func searchProducts(query: String, limit: Int = 50) async throws -> [Product] {
@@ -376,11 +383,13 @@ struct APIClient: Sendable {
     }
 
     func goals(date: String) async throws -> GoalSnapshot {
-        let result: GoalsEnvelope = try await send("goals", query: [
-            .init(name: "date", value: date),
-            .init(name: "timeZone", value: TimeZone.autoupdatingCurrent.identifier),
-        ])
-        return GoalSnapshot(daily: result.goals, current: result.currentGoals ?? result.goals)
+        try await diary.goals(date) { [self] in
+            let result: GoalsEnvelope = try await send("goals", query: [
+                .init(name: "date", value: date),
+                .init(name: "timeZone", value: TimeZone.autoupdatingCurrent.identifier),
+            ])
+            return GoalSnapshot(daily: result.goals, current: result.currentGoals ?? result.goals)
+        }
     }
 
     func saveGoals(_ goals: Goals) async throws -> Goals {
@@ -391,6 +400,7 @@ struct APIClient: Sendable {
         )
         let result: GoalsEnvelope = try await sendJSON("goals", method: "PUT", body: update)
         guard result.goals.hasSameTargets(as: goals) else { throw APIError.goalsNotSaved }
+        await diary.savedGoals(result.goals, today: DiaryDay.key(.now))
         return result.goals
     }
 
@@ -537,29 +547,80 @@ struct APIClient: Sendable {
         body: Data? = nil,
         timeout: TimeInterval = 60
     ) async throws -> Data {
-        guard let routes else {
-            return try await performData(path, origin: baseURL, method: method, query: query,
-                                     contentType: contentType, body: body, timeout: timeout)
+        let requestTimeout = method == "GET" ? min(timeout, 5) : timeout
+        @Sendable func request(_ origin: URL) async throws -> Data {
+            try await performData(path, origin: origin, method: method, query: query,
+                                  contentType: contentType, body: body, timeout: requestTimeout)
+        }
+        guard let routes else { return try await request(baseURL) }
+        let first = try await routes.origin()
+        if method == "GET" {
+            return try await read(routes: routes, first: first, request: request)
+        }
+        // A write may have reached the server even when its response was lost.
+        do {
+            return try await request(first)
+        } catch {
+            if APIRoutes.shouldSwitch(after: error), !Task.isCancelled { await routes.failed(first) }
+            throw error
+        }
+    }
+
+    private func read(
+        routes: APIRoutes, first: URL,
+        request: @escaping @Sendable (URL) async throws -> Data
+    ) async throws -> Data {
+        enum Event: Sendable {
+            case slow
+            case success(URL, Data)
+            case failed(URL, Error)
+            case noAlternative
+        }
+        @Sendable func attempt(_ origin: URL) async -> Event {
+            do { return .success(origin, try await request(origin)) }
+            catch { return .failed(origin, error) }
         }
 
-        let first = try await routes.origin()
-        do {
-            return try await performData(path, origin: first, method: method, query: query,
-                                     contentType: contentType, body: body, timeout: timeout)
-        } catch {
-            guard APIRoutes.shouldSwitch(after: error), !Task.isCancelled else { throw error }
-            await routes.failed(first)
-            // A write may have reached the server even when its response was lost.
-            guard method == "GET", let second = try? await routes.origin(), second != first else {
-                throw error
+        return try await withThrowingTaskGroup(of: Event.self) { group in
+            defer { group.cancelAll() }
+            group.addTask { await attempt(first) }
+            group.addTask {
+                try await Task.sleep(for: .milliseconds(800))
+                return .slow
             }
-            do {
-                return try await performData(path, origin: second, method: method, query: query,
-                                         contentType: contentType, body: body, timeout: timeout)
-            } catch {
-                if APIRoutes.shouldSwitch(after: error), !Task.isCancelled { await routes.failed(second) }
-                throw error
+            var startedBackup = false
+            var backupUnavailable = false
+            var failure: Error?
+            while let event = try await group.next() {
+                try Task.checkCancellation()
+                switch event {
+                case let .success(origin, data):
+                    group.cancelAll()
+                    if origin != first { await routes.prefer(origin) }
+                    return data
+                case let .failed(origin, error):
+                    guard APIRoutes.shouldSwitch(after: error) else { throw error }
+                    await routes.failed(origin)
+                    if let failure { throw failure }
+                    if backupUnavailable { throw error }
+                    failure = error
+                case .noAlternative:
+                    if let failure { throw failure }
+                    backupUnavailable = true
+                case .slow:
+                    break
+                }
+                if !startedBackup {
+                    startedBackup = true
+                    group.addTask {
+                        guard let second = try? await routes.origin(excluding: first) else {
+                            return .noAlternative
+                        }
+                        return await attempt(second)
+                    }
+                }
             }
+            throw APIError.noReadyRoute
         }
     }
 

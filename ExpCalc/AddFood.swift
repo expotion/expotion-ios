@@ -29,6 +29,7 @@ struct AddFoodView: View {
     @State private var recentEntries: [Entry] = []
     @State private var catalog: [Product] = []
     @State private var catalogQuery: String?
+    @State private var catalogRefreshing = false
     @State private var searchError: String?
     @State private var recentError: String?
     @State private var recentLoading = true
@@ -362,7 +363,7 @@ struct AddFoodView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("food.result.\(product.id)")
                 }
-            } else if (term.isEmpty && recentLoading) || (!term.isEmpty && catalogQuery != term) {
+            } else if (term.isEmpty && recentLoading) || (!term.isEmpty && (catalogRefreshing || catalogQuery != term)) {
                 ProgressView(term.isEmpty ? "Загружаем историю" : "Ищем продукты")
                     .frame(maxWidth: .infinity).padding(.vertical, 45)
             } else if term.isEmpty ? recentError == nil : searchError == nil {
@@ -380,9 +381,14 @@ struct AddFoodView: View {
     private func loadRecent() async {
         defer { recentLoading = false }
         let today = Date.now
+        let todayKey = DiaryDay.key(today)
         let from = Calendar.current.date(byAdding: .day, value: -13, to: today) ?? today
+        recentError = nil
+        let cached = await api.diary.recentEntries(from: DiaryDay.key(from), through: todayKey)
+        if !cached.isEmpty, !Task.isCancelled { recentEntries = cached }
         do {
-            let entries = try await api.entries(from: DiaryDay.key(from), to: DiaryDay.key(today))
+            try Task.checkCancellation()
+            let entries = try await api.entries(from: DiaryDay.key(from), to: todayKey)
             try Task.checkCancellation()
             recentEntries = entries
         } catch where !Task.isCancelled {
@@ -398,31 +404,34 @@ struct AddFoodView: View {
     }
 
     private func search(_ query: String) async {
-        guard !query.isEmpty else {
-            catalog = []
-            catalogQuery = nil
-            searchError = nil
-            return
-        }
-        if catalogQuery == query, searchError == nil { return }
-        catalogQuery = nil
+        guard !Task.isCancelled, query == term else { return }
+        if catalogQuery == query, !catalogRefreshing, searchError == nil { return }
+        let cache = ProductSearchCache.shared
+        catalog = cache.preview(query, userID: api.userID)
+        catalogQuery = query
+        searchError = nil
+        catalogRefreshing = !query.isEmpty
+        guard !query.isEmpty else { return }
+
+        let code = BarcodeQuery.exactCode(query)
         do {
             try await Task.sleep(for: .milliseconds(220))
             let products: [Product]
-            if let code = BarcodeQuery.exactCode(query) {
+            if let code {
                 products = try await BarcodeQuery.lookup(code, api: api).map { [$0] } ?? []
             } else {
                 products = try await api.searchProducts(query: query)
             }
-            try Task.checkCancellation()
+            guard !Task.isCancelled, query == term else { return }
+            if code == nil { cache.store(products, query: query, userID: api.userID) }
             catalog = products
-            searchError = nil
-            catalogQuery = query
-        } catch where !Task.isCancelled {
-            catalog = []
+            catalogRefreshing = false
+        } catch {
+            guard !Task.isCancelled, query == term else { return }
+            // Keep usable local matches visible when the refresh fails.
             searchError = "Каталог недоступен."
-            catalogQuery = query
-        } catch {}
+            catalogRefreshing = false
+        }
     }
 
     private func choose(_ product: Product) {
@@ -501,6 +510,47 @@ struct AddFoodView: View {
     }
 }
 
+/// In-memory suggestions only. A successful response always replaces the preview.
+@MainActor
+final class ProductSearchCache {
+    static let shared = ProductSearchCache()
+
+    private struct Result {
+        let term: String
+        let products: [Product]
+        let expires: ContinuousClock.Instant
+    }
+
+    private var owner: String?
+    private var results: [Result] = []
+
+    func clear() {
+        owner = nil
+        results.removeAll()
+    }
+
+    func store(_ products: [Product], query: String, userID: String?, now: ContinuousClock.Instant = .now) {
+        guard let userID, !userID.isEmpty, !query.isEmpty, BarcodeQuery.exactCode(query) == nil else { return }
+        if owner != userID { clear() }
+        owner = userID
+        let term = query.lowercased()
+        results.removeAll { $0.expires <= now || $0.term == term }
+        results.insert(Result(term: term, products: Array(products.prefix(50)), expires: now.advanced(by: .seconds(600))), at: 0)
+        if results.count > 12 { results.removeLast() }
+    }
+
+    func preview(_ query: String, userID: String?, now: ContinuousClock.Instant = .now) -> [Product] {
+        guard let userID, owner == userID, !query.isEmpty, BarcodeQuery.exactCode(query) == nil else { return [] }
+        let term = query.lowercased()
+        let valid = results.filter { $0.expires > now }
+        if let exact = valid.first(where: { $0.term == term }) { return exact.products }
+        // Filter nearby searches once per edit, never during scrolling or layout.
+        let candidates = valid.filter { $0.term.hasPrefix(term) || term.hasPrefix($0.term) }.prefix(3)
+        let matches = mergeProductSearch(recent: candidates.flatMap(\.products), catalog: [], query: term)
+        return Array(matches.prefix(50))
+    }
+}
+
 private struct SearchRequest: Hashable {
     let query: String
     let retry: Int
@@ -545,7 +595,7 @@ struct EditFoodEntryView: View {
                 onClose: { dismiss() },
                 onDelete: {
                     deletionUndo.schedule(.meal(entry.id), title: "Запись питания удалена") {
-                        try await api.deleteEntry(id: entry.id)
+                        try await api.deleteEntry(id: entry.id, date: entry.date)
                         onDeleted()
                     }
                     dismiss()
