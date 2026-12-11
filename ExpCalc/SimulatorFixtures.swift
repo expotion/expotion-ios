@@ -5,7 +5,8 @@ enum SimulatorFixtures {
     static let api: APIClient = {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FixtureProtocol.self]
-        return APIClient(baseURL: URL(string: "https://fixture.invalid")!, userID: "simulator", session: URLSession(configuration: config))
+        let userID = ProcessInfo.processInfo.arguments.contains("-slowDiaryFixture") ? UUID().uuidString : "simulator"
+        return APIClient(baseURL: URL(string: "https://fixture.invalid")!, userID: userID, session: URLSession(configuration: config))
     }()
 }
 

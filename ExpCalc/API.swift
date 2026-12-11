@@ -254,6 +254,11 @@ struct APIClient: Sendable {
 
     func entries(date: String) async throws -> [Entry] {
         try await diary.entries(date) { [self] in
+            #if DEBUG
+            if baseURL.host == "fixture.invalid", ProcessInfo.processInfo.arguments.contains("-slowDiaryFixture") {
+                try await Task.sleep(for: .seconds(7))
+            }
+            #endif
             let result: EntriesEnvelope = try await send("entries", query: [.init(name: "date", value: date)])
             return result.entries
         }
