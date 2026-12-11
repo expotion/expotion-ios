@@ -759,7 +759,7 @@ private struct JournalView<Header: View>: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
                 .expCard()
-        } else if checkedDay == key && loadedDay != key {
+        } else {
             loadingSummary
         }
     }
@@ -770,9 +770,12 @@ private struct JournalView<Header: View>: View {
     }
 
     private var loadingSummary: some View {
-        ProgressView()
-            .frame(maxWidth: .infinity)
-            .expCard(padding: ExpCalcStyle.diaryCardContentInset)
+        SummaryView(entries: [], goals: goals ?? .standard, editGoals: {})
+            .redacted(reason: .placeholder)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Загрузка итогов дня")
+            .accessibilityIdentifier("diary.summaryPlaceholder")
     }
 
     private var daySwipe: some Gesture {
@@ -918,14 +921,16 @@ private struct SummaryView: View {
         let calories = total(\.caloriesPer100g)
         let progress = NutritionProgress(value: calories, goal: goals.cal, mode: goals.goalMode)
         VStack(alignment: .leading, spacing: 18) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 10) {
-                    calorieTotal(calories)
-                    Spacer(minLength: 0)
-                    ring(progress)
-                }
+            // The ring must not move to a new row when the calorie digits change.
+            if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 12) {
                     calorieTotal(calories)
+                    ring(progress)
+                }
+            } else {
+                HStack(alignment: .center, spacing: 10) {
+                    calorieTotal(calories)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     ring(progress)
                 }
             }
@@ -949,6 +954,8 @@ private struct SummaryView: View {
             Button(action: editGoals) {
                 Label("Цель: \(format(goals.cal, 0)) ккал", systemImage: "pencil")
                     .expFont(.caption, weight: .medium)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.75)
             }
             .buttonStyle(.glass)
             .tint(.primary)
@@ -957,6 +964,8 @@ private struct SummaryView: View {
                 .monospacedDigit().tracking(-1.5).lineLimit(1).minimumScaleFactor(0.55)
             Text("из \(format(goals.cal, 0)) · осталось \(format(max(0, goals.cal - calories), 0))")
                 .expFont(.footnote).foregroundStyle(.secondary)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(0.75)
         }
     }
 

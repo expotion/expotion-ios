@@ -2,6 +2,28 @@ import XCTest
 
 final class TrackerSmokeTests: XCTestCase {
     @MainActor
+    func testDiarySummaryStableHeight() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryXXXL"] {
+            app.launchArguments = [
+                "-expcalcSmokeTest", "-slowDiaryFixture", "-expcalc.proMode", "YES",
+                "-UIPreferredContentSizeCategoryName", size
+            ]
+            app.launch()
+            let placeholder = app.descendants(matching: .any)["diary.summaryPlaceholder"].firstMatch
+            XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
+            let meals = app.staticTexts["Приёмы пищи"]
+            let before = meals.frame.minY
+            XCTAssertTrue(placeholder.exists)
+            XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 12))
+            XCTAssertFalse(placeholder.exists)
+            XCTAssertEqual(meals.frame.minY, before, accuracy: 1, size)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testDiaryRelaunchWithoutNetwork() {
         continueAfterFailure = false
         let app = XCUIApplication()
