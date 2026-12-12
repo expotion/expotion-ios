@@ -1,19 +1,9 @@
 import SwiftUI
-import UIKit
 
 struct TrackerAddChooser: View {
-    let addButtonCenterY: CGFloat?
     let select: (TrackerQuickAction) -> Void
     let search: () -> Void
     let close: () -> Void
-    @State private var contentBottomY: CGFloat?
-
-    private let actionHeight = ExpCalcStyle.addButtonSize
-
-    private var actionBottomPadding: CGFloat {
-        guard let addButtonCenterY, let contentBottomY else { return 36 }
-        return max(6, contentBottomY - addButtonCenterY - actionHeight / 2)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -30,27 +20,28 @@ struct TrackerAddChooser: View {
                 ExpIconButton(title: "Закрыть", icon: "xmark", action: close)
             }
 
+            HStack(spacing: 10) {
+                ExpPrimaryButton(title: "Добавить приём", icon: "plus", action: search)
+                    .accessibilityIdentifier("tracker.addProduct")
+                ExpIconButton(title: "Штрихкод", icon: "barcode.viewfinder", size: ExpCalcStyle.addButtonSize) {
+                    select(.barcode)
+                }
+                .accessibilityIdentifier("tracker.addBarcode")
+            }
+
             ScrollView {
                 VStack(spacing: 10) {
                     option("Вес", "Запись веса на сегодня", "scalemass") { select(.weight) }
                     option("Новое блюдо", "Ингредиенты, общий вес и КБЖУ", "book.closed") { select(.recipe) }
                     option("Новый продукт", "Имя, бренд, КБЖУ на 100 г", "carrot") { select(.product) }
                     option("Голосом", "Расскажи, что съел — ИИ разберёт", "mic") { select(.voice) }
-                    option("Штрихкод", "Отсканировать упаковку", "barcode.viewfinder") { select(.barcode) }
                 }
                 .padding(.bottom, 8)
             }
-
-            ExpPrimaryButton(title: "Добавить приём", icon: "plus", action: search)
-            .accessibilityIdentifier("tracker.addProduct")
-            .padding(.bottom, actionBottomPadding)
         }
         .padding(.horizontal, 24)
         .padding(.top, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            ScreenFrameReader { contentBottomY = $0.maxY }
-        }
     }
 
     private func option(_ title: String, _ subtitle: String, _ icon: String, action: @escaping () -> Void) -> some View {
@@ -77,47 +68,5 @@ struct TrackerAddChooser: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityHint(subtitle)
-    }
-}
-
-struct ScreenFrameReader: UIViewRepresentable {
-    let onFrame: (CGRect) -> Void
-
-    func makeUIView(context: Context) -> ScreenFrameView {
-        let view = ScreenFrameView()
-        view.isUserInteractionEnabled = false
-        view.onFrame = onFrame
-        return view
-    }
-
-    func updateUIView(_ view: ScreenFrameView, context: Context) {
-        view.onFrame = onFrame
-        view.reportFrame()
-    }
-
-    final class ScreenFrameView: UIView {
-        var onFrame: ((CGRect) -> Void)?
-        private var lastFrame: CGRect?
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            reportFrame()
-        }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            reportFrame()
-        }
-
-        func reportFrame() {
-            guard let window, !bounds.isEmpty else { return }
-            let frame = window.convert(convert(bounds, to: window), to: window.screen.coordinateSpace)
-            guard frame != lastFrame else { return }
-            lastFrame = frame
-            Task { @MainActor [weak self] in
-                guard let self, lastFrame == frame else { return }
-                onFrame?(frame)
-            }
-        }
     }
 }
