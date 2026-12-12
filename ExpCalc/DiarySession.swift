@@ -172,16 +172,33 @@ final class DiarySession {
         failure = nil
     }
 
-    func logout() async {
+    @discardableResult
+    func logout() -> Task<Void, Never>? {
+        guard state.guestToken == nil else { return nil }
         let old = state.auth
         do { try vault.clear() }
-        catch { failure = "Не удалось завершить сеанс."; return }
+        catch {
+            failure = "Не удалось завершить сеанс."
+            return nil
+        }
         defaults.removeObject(forKey: prefix + ".userID")
         defaults.removeObject(forKey: prefix + ".email")
         state = State()
+        revision = UUID()
+        loginEmail = ""
         recovery = false
-        if let old { Task { try? await api.authenticated(old).logout() } }
+        failure = nil
         loading = false
-        await start()
+        // Never block the guest UI on the old account's network request.
+        return Task {
+            async let revoke: Void? = revokeSession(old)
+            await start()
+            _ = await revoke
+        }
+    }
+
+    private func revokeSession(_ previous: AuthSession?) async -> Void? {
+        guard let previous else { return nil }
+        return try? await api.authenticated(previous).logout()
     }
 }

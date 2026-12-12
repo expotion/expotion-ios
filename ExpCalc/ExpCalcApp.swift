@@ -116,7 +116,7 @@ private struct SessionView: View {
         Group {
             if let api = session.current {
                 TrackerView(api: api, email: session.account?.email ?? "",
-                            onLogout: { Task { await session.logout() } },
+                            onLogout: { session.logout() },
                             onLogin: session.account == nil ? { login = true } : nil)
                     .id(session.revision)
             } else if session.recovery && session.failure == nil {
@@ -125,6 +125,11 @@ private struct SessionView: View {
                     ExpPrimaryButton(title: "Войти") { login = true }
                     if session.canRetryGuest {
                         Button("Повторить загрузку дневника") { Task { await session.start() } }
+                    } else {
+                        Button("Выйти из аккаунта", role: .destructive) {
+                            NutritionSurfaces().signOut()
+                            session.logout()
+                        }
                     }
                 }.padding(24)
             } else if let failure = session.failure {

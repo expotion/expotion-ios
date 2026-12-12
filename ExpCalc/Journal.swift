@@ -306,7 +306,7 @@ struct TrackerView: View {
                 .navigationDestination(for: ProfileRoute.self) { route in
                     switch route {
                     case .account:
-                        ProfileAccountView(icon: Self.appIcon, email: email)
+                        ProfileAccountView(icon: Self.appIcon, email: email, onLogout: signOut)
                     case .proSettings:
                         TrackerProSettings(isEnabled: $isProMode)
                     case .activitySettings:
@@ -459,12 +459,10 @@ struct TrackerView: View {
         guard !signingOut else { return }
         signingOut = true
         showsNutritionActivity = false
-        Task {
-            ProductSearchCache.shared.clear()
-            await api.diary.signOut()
-            await nutritionSurfaces.signOut()
-            onLogout()
-        }
+        ProductSearchCache.shared.clear()
+        Task { await api.diary.signOut() }
+        nutritionSurfaces.signOut()
+        onLogout()
     }
 
     private func refresh() {
@@ -518,6 +516,7 @@ private struct ProfileIdentityRow: View {
 private struct ProfileAccountView: View {
     let icon: Image
     let email: String
+    let onLogout: () -> Void
     @State private var confirmingDeletion = false
     @State private var showingDeletionAvailability = false
 
@@ -525,6 +524,13 @@ private struct ProfileAccountView: View {
         List {
             Section {
                 ProfileIdentityRow(icon: icon, email: email)
+            }
+            Section {
+                Button(role: .destructive, action: onLogout) {
+                    ProfileSettingRow(title: "Выйти из аккаунта", icon: "rectangle.portrait.and.arrow.right", color: .red)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("account.logout")
             }
         }
         .listStyle(.insetGrouped)
