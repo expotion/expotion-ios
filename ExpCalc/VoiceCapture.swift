@@ -29,7 +29,7 @@ struct VoiceCaptureView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             if let errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.circle")
+                Label(errorMessage, fixedSymbol: "exclamationmark.circle", size: 15)
                     .expFont(.footnote)
                     .foregroundStyle(.red)
                     .frame(maxWidth: .infinity, alignment: .leading)

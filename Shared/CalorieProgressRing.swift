@@ -1,5 +1,11 @@
 import SwiftUI
 
+private extension NutritionProgress {
+    var highlightsGain: Bool { mode == .gain && overflow > 0 }
+}
+
+private let gainBaseTint = Color.white.opacity(0.28)
+
 struct CalorieProgressRing<ProgressStyle: ShapeStyle>: View {
     let progress: NutritionProgress
     let width: CGFloat
@@ -10,6 +16,9 @@ struct CalorieProgressRing<ProgressStyle: ShapeStyle>: View {
         ZStack {
             Circle().strokeBorder(track, lineWidth: width)
             arc(progress.base, width: width, style: baseStyle)
+                .overlay {
+                    if progress.highlightsGain { Circle().strokeBorder(gainBaseTint, lineWidth: width) }
+                }
             if progress.mode == .gain {
                 arc(progress.overflow, width: width * 1.5, style: baseStyle)
             } else {
@@ -22,13 +31,13 @@ struct CalorieProgressRing<ProgressStyle: ShapeStyle>: View {
     @ViewBuilder
     private func arc(_ fraction: Double, width: CGFloat, style: some ShapeStyle) -> some View {
         if fraction >= 1 {
-            Circle().strokeBorder(style, lineWidth: width)
+            Circle().stroke(style, lineWidth: width).padding(self.width / 2)
         } else if fraction > 0 {
             Circle()
                 .trim(from: 0, to: fraction)
                 .stroke(style, style: StrokeStyle(lineWidth: width, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .padding(width / 2)
+                .padding(self.width / 2)
         }
     }
 }
@@ -44,6 +53,9 @@ struct NutritionProgressBar<Fill: ShapeStyle>: View {
             Capsule().fill(track)
                 .overlay(alignment: .leading) {
                     Capsule().fill(color)
+                        .overlay {
+                            if progress.highlightsGain { Capsule().fill(gainBaseTint) }
+                        }
                         .frame(width: geometry.size.width * progress.base)
                 }
                 .overlay(alignment: .leading) {

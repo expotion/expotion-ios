@@ -5,6 +5,13 @@ private struct OpenRecordSwipeKey: EnvironmentKey {
     static let defaultValue: Binding<RecordDeletionUndo.ID?>? = nil
 }
 
+private extension RecordDeletionUndo.ID {
+    var allowsFullSwipe: Bool {
+        if case .meal = self { return true }
+        return false
+    }
+}
+
 extension View {
     @ViewBuilder
     func recordSwipeContainer() -> some View {
@@ -18,7 +25,7 @@ extension View {
     @ViewBuilder
     func recordSwipeDelete(_ id: RecordDeletionUndo.ID, radius: CGFloat, action: @escaping () -> Void) -> some View {
         if #available(iOS 27, *) {
-            swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            swipeActions(edge: .trailing, allowsFullSwipe: id.allowsFullSwipe) {
                 Button("Удалить", systemImage: "trash", role: .destructive, action: action)
             }
         } else {
@@ -49,6 +56,7 @@ private extension EnvironmentValues {
 private struct RecordSwipeDelete: ViewModifier {
     @Environment(\.openRecordSwipe) private var openRow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var rowWidth: CGFloat = 0
     @State private var offset: CGFloat?
     @State private var initialOffset: CGFloat = 0
 
@@ -77,8 +85,7 @@ private struct RecordSwipeDelete: ViewModifier {
             .background(alignment: .trailing) {
                 if reveal > 0 {
                     Button(role: .destructive, action: remove) {
-                        Image(systemName: "trash.fill")
-                            .font(.body.weight(.semibold))
+                        ExpSymbol("trash.fill", weight: .semibold)
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -92,6 +99,9 @@ private struct RecordSwipeDelete: ViewModifier {
             }
             .contentShape(Rectangle())
             .clipped()
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                if id.allowsFullSwipe { rowWidth = width }
+            }
             .gesture(RecordSwipePan(isOpen: isOpen, update: update))
             .animation(animation, value: isOpen)
             .onDisappear {
@@ -106,8 +116,13 @@ private struct RecordSwipeDelete: ViewModifier {
             if !isOpen { openRow?.wrappedValue = nil }
             offset = initialOffset
         case .changed:
-            offset = min(actionWidth, max(0, initialOffset - translation))
+            offset = min(max(actionWidth, rowWidth), max(0, initialOffset - translation))
         case .ended:
+            if id.allowsFullSwipe, rowWidth > 0, initialOffset - translation >= rowWidth * 0.65 {
+                offset = nil
+                remove()
+                return
+            }
             withAnimation(animation) {
                 openRow?.wrappedValue = reveal >= actionWidth / 2 ? id : nil
                 offset = nil

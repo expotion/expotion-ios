@@ -1,6 +1,6 @@
 import SwiftUI
 
-private struct WaterEntry: Codable, Identifiable {
+struct WaterEntry: Codable, Identifiable {
     var id = UUID()
     let milliliters: Int
     let hour: Int
@@ -16,6 +16,8 @@ private struct WaterEntry: Codable, Identifiable {
 struct WaterTracker: View {
     let day: Date
     private let entriesKey: String
+    private let onMutation: () -> Void
+    private let onDismiss: () -> Void
     @AppStorage private var storedEntries: Data
     @AppStorage private var goal: Int
     @Binding private var showWater: Bool
@@ -24,8 +26,10 @@ struct WaterTracker: View {
     @Environment(RecordDeletionUndo.self) private var undo
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(day: Date, userID: String?, showWater: Binding<Bool>) {
+    init(day: Date, userID: String?, showWater: Binding<Bool>, onMutation: @escaping () -> Void, onDismiss: @escaping () -> Void) {
         self.day = day
+        self.onMutation = onMutation
+        self.onDismiss = onDismiss
         _showWater = showWater
         let account = userID ?? "local"
         let key = "expcalc.water.\(account)"
@@ -44,7 +48,7 @@ struct WaterTracker: View {
 
     var body: some View {
         waterCard(title: "Вода", openDetails: { showWater = true }) { diaryEditor = .entry }
-        .sheet(isPresented: $showWater) {
+        .sheet(isPresented: $showWater, onDismiss: onDismiss) {
             detail
                 .presentationBackground(ExpCalcStyle.canvas)
                 .presentationDragIndicator(.hidden)
@@ -82,7 +86,7 @@ struct WaterTracker: View {
                             Label {
                                 Text("\(entry.milliliters.formatted()) мл")
                             } icon: {
-                                Image(systemName: "drop")
+                                ExpSymbol("drop")
                                     .foregroundStyle(.blue)
                                     .accessibilityHidden(true)
                             }
@@ -118,8 +122,7 @@ struct WaterTracker: View {
                     Button("Цель по воде", systemImage: "target") { editor = .goal }
                     Button("Другой объём", systemImage: "drop") { editor = .entry }
                 } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.body.weight(.semibold))
+                    ExpSymbol("slider.horizontal.3", weight: .semibold)
                         .foregroundStyle(.secondary)
                         .frame(width: 44, height: 44)
                         .glassEffect(.regular.interactive(), in: .circle)
@@ -181,6 +184,7 @@ struct WaterTracker: View {
         WaterInput(mode: mode, goal: goal) { milliliters, time in
             if mode == .goal {
                 goal = milliliters
+                onMutation()
                 return true
             }
             return addEntry(milliliters: milliliters, at: time)
@@ -198,6 +202,7 @@ struct WaterTracker: View {
             let entries = try JSONDecoder().decode([WaterEntry].self, from: data)
             let updated = try JSONEncoder().encode(entries.filter { $0.id != id })
             storage.set(updated, forKey: key)
+            onMutation()
         }
     }
 
@@ -215,6 +220,7 @@ struct WaterTracker: View {
     private func saveEntries(_ updated: [WaterEntry]) -> Bool {
         guard let data = try? JSONEncoder().encode(updated) else { return false }
         storedEntries = data
+        onMutation()
         return true
     }
 
@@ -252,13 +258,12 @@ struct WaterTracker: View {
 
         return VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Label(title, systemImage: "drop.fill")
+                Label(title, fixedSymbol: "drop.fill", size: 16)
                     .expFont(.subheadline, weight: .semibold)
                     .foregroundStyle(.blue)
                 if showsChevron {
                     Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .expFont(.footnote, weight: .semibold)
+                    ExpSymbol("chevron.right", size: 15, weight: .semibold)
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }

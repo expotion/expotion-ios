@@ -69,7 +69,8 @@ final class TrackerSmokeTests: XCTestCase {
         amount.typeText("5")
         XCTAssertTrue(app.buttons["saveFoodAmount"].isEnabled)
         saveFromNumberPad(app.buttons["saveFoodAmount"], in: app)
-        XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 8))
+        let createdRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", name, "5 г")).firstMatch
+        XCTAssertTrue(createdRow.waitForExistence(timeout: 8))
     }
 
     @MainActor
@@ -105,6 +106,77 @@ final class TrackerSmokeTests: XCTestCase {
         let save = app.buttons["saveNewProduct"]
         XCTAssertTrue(save.isEnabled)
         save.tap()
+    }
+
+    @MainActor
+    func testActionSpacingTracksTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        var previousStep: CGFloat = 0
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityM"] {
+            app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "NO",
+                                   "-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            app.buttons["meal.add.breakfast"].tap()
+            assertSearchAboveKeyboard(app.textFields["foodSearch"], in: app)
+            let camera = app.buttons["food.mode.camera"]
+            let barcode = app.buttons["food.mode.barcode"]
+            let voice = app.buttons["food.mode.voice"]
+            let step = barcode.frame.midX - camera.frame.midX
+            XCTAssertEqual(step, voice.frame.midX - barcode.frame.midX, accuracy: 1)
+            XCTAssertGreaterThan(step, previousStep)
+            previousStep = step
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testUnifiedCamera() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "NO", "-labelFixture"]
+        app.launch()
+        app.buttons["meal.add.breakfast"].tap()
+        let search = app.textFields["foodSearch"]
+        assertSearchAboveKeyboard(search, in: app)
+        let camera = app.buttons["food.mode.camera"]
+        XCTAssertTrue(camera.isHittable)
+        let initialActions = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'food.mode.'")).allElementsBoundByIndex
+        XCTAssertEqual(initialActions.count, 6)
+        let steps = zip(initialActions, initialActions.dropFirst()).map { $1.frame.midX - $0.frame.midX }
+        XCTAssertLessThanOrEqual((steps.max() ?? 0) - (steps.min() ?? 0), 2)
+        XCTAssertTrue(app.buttons["food.basket"].exists)
+        XCTAssertTrue(app.buttons["food.finish"].exists)
+        search.typeText("g")
+        XCTAssertTrue(camera.waitForNonExistence(timeout: 3))
+        search.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(camera.waitForExistence(timeout: 3))
+        search.typeText("grech")
+        XCTAssertTrue(camera.waitForNonExistence(timeout: 3))
+        let row = app.buttons["food.result.buckwheat"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.swipeUp()
+        XCTAssertTrue(camera.waitForExistence(timeout: 5))
+        let actions = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'food.mode.'")).allElementsBoundByIndex
+        XCTAssertEqual(actions.map(\.label), ["Поиск", "Камера", "Штрихкод", "Голос", "Создать", "Блюдо"])
+        let position = camera.frame
+        row.swipeUp()
+        XCTAssertEqual(camera.frame, position)
+        let apply = app.buttons["camera.applyNutrition"]
+        camera.tap()
+        XCTAssertTrue(apply.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["barcode.camera.manual"].exists)
+        let back = app.buttons["barcode.camera.back"]
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5))
+        app.buttons["food.mode.barcode"].tap()
+        XCTAssertTrue(apply.waitForExistence(timeout: 6))
+        apply.tap()
+        XCTAssertTrue(app.textFields["newProduct.name"].waitForExistence(timeout: 6))
+        XCTAssertEqual(app.textFields["Калории"].value as? String, "245")
+        XCTAssertEqual(app.textFields["Белки, г"].value as? String, "10")
+        XCTAssertEqual(app.textFields["Жиры, г"].value as? String, "5")
+        XCTAssertEqual(app.textFields["Углеводы, г"].value as? String, "40")
     }
 
     @MainActor
@@ -177,6 +249,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertEqual(name.value as? String, "Draft barcode")
 
         scan.tap()
+        XCTAssertTrue(app.buttons["barcode.camera.manual"].waitForExistence(timeout: 5))
         app.buttons["barcode.camera.manual"].tap()
         let manual = app.textFields["barcode-input"]
         assertSearchAboveKeyboard(manual, in: app)
@@ -192,6 +265,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertEqual(brand.value as? String, "Draft brand")
 
         scan.tap()
+        XCTAssertTrue(app.buttons["barcode.camera.manual"].waitForExistence(timeout: 5))
         app.buttons["barcode.camera.manual"].tap()
         assertSearchAboveKeyboard(manual, in: app)
         manual.typeText("00009999")
@@ -244,8 +318,184 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertLessThan(meal.frame.midY, water.frame.midY)
         if !meal.isHittable { app.swipeUp() }
         XCTAssertFalse(next.isEnabled)
-        meal.swipeLeft()
+        meal.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: meal.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.5)))
         XCTAssertTrue(app.buttons["Удалить"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testRemoveFocusedServing() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+        app.buttons["tracker.menu"].tap()
+        app.buttons["Создать продукт"].tap()
+        let add = app.buttons["newProduct.addServing"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        let title = app.textFields["newProduct.servingName"]
+        for editWeight in [false, true] {
+            if !add.isHittable { app.swipeUp() }
+            add.tap()
+            app.buttons["Своё название порции"].firstMatch.tap()
+            XCTAssertTrue(title.waitForExistence(timeout: 5))
+            title.tap()
+            if editWeight {
+                title.typeText("Cup")
+                let grams = app.textFields["newProduct.customWeight"]
+                grams.tap()
+                grams.typeText("75")
+            }
+            app.buttons[editWeight ? "Удалить · Cup" : "Удалить · Название порции"].tap()
+            XCTAssertTrue(title.waitForNonExistence(timeout: 4))
+            XCTAssertTrue(add.exists)
+            XCTAssertEqual(app.state, .runningForeground)
+        }
+    }
+
+    @MainActor
+    func testCustomServing() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "NO"]
+        app.launch()
+        app.buttons["meal.add.breakfast"].tap()
+        let search = app.textFields["foodSearch"]
+        assertSearchAboveKeyboard(search, in: app)
+        search.typeText("grech")
+        app.buttons["food.result.buckwheat"].tap()
+        let amount = app.textFields["foodAmount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        amount.typeText("150")
+        let picker = app.segmentedControls["food.meal"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertEqual(picker.buttons.count, 4)
+        XCTAssertTrue(picker.buttons["Завтрак"].isSelected)
+        picker.buttons["Перекус"].tap()
+        XCTAssertTrue(picker.buttons["Перекус"].isSelected)
+        app.buttons["food.editCopy"].tap()
+        let name = app.textFields["newProduct.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Гречка")
+        XCTAssertFalse(app.textFields["newProduct.barcode"].exists)
+        let addUnit = app.buttons["newProduct.addServing"]
+        if !addUnit.isHittable { app.swipeUp() }
+        addUnit.tap()
+        app.buttons["Своё название порции"].firstMatch.tap()
+        let title = app.textFields["newProduct.servingName"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText("My Bowl")
+        let grams = app.textFields["newProduct.customWeight"]
+        grams.tap()
+        grams.typeText("75")
+        let save = app.buttons["saveNewProduct"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        let portion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "My Bowl", "75")).firstMatch
+        XCTAssertTrue(portion.waitForExistence(timeout: 6))
+        portion.tap()
+        XCTAssertEqual(app.textFields["foodAmount"].value as? String, "2")
+        XCTAssertTrue(picker.buttons["Перекус"].isSelected)
+        let add = app.buttons["saveFoodAmount"]
+        if !add.isHittable { app.swipeUp() }
+        add.tap()
+        let basket = app.buttons["food.basket"]
+        XCTAssertTrue(basket.waitForExistence(timeout: 5))
+        XCTAssertEqual(basket.value as? String, "1")
+    }
+
+    @MainActor
+    func testCopyProductAndSelectSnack() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+        let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
+        XCTAssertTrue(meal.waitForExistence(timeout: 8))
+        if !meal.isHittable { app.swipeUp() }
+        meal.tap()
+        let picker = app.segmentedControls["food.meal"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertEqual(picker.buttons.count, 4)
+        XCTAssertTrue(picker.buttons["Завтрак"].isSelected)
+        picker.buttons["Перекус"].tap()
+        XCTAssertTrue(picker.buttons["Перекус"].isSelected)
+        app.buttons["food.editCopy"].tap()
+        let name = app.textFields["newProduct.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Гречка")
+        XCTAssertFalse(app.textFields["newProduct.barcode"].exists)
+        let addUnit = app.buttons["newProduct.addServing"]
+        if !addUnit.isHittable { app.swipeUp() }
+        addUnit.tap()
+        app.buttons["Порция"].firstMatch.tap()
+        let mass = app.textFields["newProduct.serving.portion"]
+        XCTAssertTrue(mass.waitForExistence(timeout: 5))
+        let create = app.buttons["saveNewProduct"]
+        XCTAssertFalse(create.isEnabled)
+        mass.tap()
+        mass.typeText("75")
+        if !create.isHittable { app.swipeUp() }
+        create.tap()
+        let portion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Порция", "75")).firstMatch
+        XCTAssertTrue(portion.waitForExistence(timeout: 6))
+        portion.tap()
+        XCTAssertEqual(app.textFields["foodAmount"].value as? String, "2")
+        XCTAssertTrue(picker.buttons["Перекус"].isSelected)
+        app.buttons["saveFoodAmount"].tap()
+        let snack = app.buttons["meal.snack"]
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "165"), evaluatedWith: snack)
+        waitForExpectations(timeout: 8)
+        XCTAssertTrue(app.buttons["meal.breakfast"].label.contains("Нет записей"))
+    }
+
+    @MainActor
+    func testMealSections() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+        let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
+        XCTAssertTrue(meal.waitForExistence(timeout: 8))
+        let breakfast = app.buttons["meal.breakfast"]
+        breakfast.tap()
+        XCTAssertFalse(meal.exists)
+        breakfast.tap()
+        XCTAssertTrue(meal.waitForExistence(timeout: 3))
+        meal.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: meal.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)))
+        let undo = app.buttons["recordDeletion.undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 3))
+        XCTAssertFalse(meal.exists)
+        undo.tap()
+        XCTAssertTrue(meal.waitForExistence(timeout: 3))
+        meal.press(forDuration: 0.8)
+        app.buttons["Перенести"].tap()
+        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Обед", "meal.lunch")).firstMatch.tap()
+        let lunch = app.buttons["meal.lunch"]
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "ккал"), evaluatedWith: lunch)
+        waitForExpectations(timeout: 5)
+        let add = app.buttons["meal.add.dinner"]
+        if !add.isHittable { app.swipeUp() }
+        add.tap()
+        let search = app.textFields["foodSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        search.typeText("grech")
+        let result = app.buttons["food.result.buckwheat"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        result.tap()
+        let grams = app.textFields["foodAmount"]
+        XCTAssertTrue(grams.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.segmentedControls["food.meal"].buttons["Ужин"].isSelected)
+        grams.typeText("125")
+        XCTAssertTrue(app.buttons["saveFoodAmount"].isHittable)
+        XCTAssertLessThan(app.buttons["saveFoodAmount"].frame.maxY, app.staticTexts["сейчас"].frame.minY)
+        saveFromNumberPad(app.buttons["saveFoodAmount"], in: app)
+        let dinner = app.buttons["meal.dinner"]
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "ккал"), evaluatedWith: dinner)
+        waitForExpectations(timeout: 8)
     }
 
     @MainActor
@@ -420,6 +670,59 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testStandardMealBasket() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "NO"]
+        app.launch()
+        app.buttons["meal.add.breakfast"].tap()
+        let search = app.textFields["foodSearch"]
+        assertSearchAboveKeyboard(search, in: app)
+        search.typeText("grech")
+        let quick = app.buttons["food.quick.buckwheat"]
+        XCTAssertTrue(quick.waitForExistence(timeout: 5))
+        quick.tap()
+        let amount = app.textFields["food.quick.amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        amount.tap()
+        amount.typeText("75")
+        app.buttons["food.quick.add"].tap()
+        let basket = app.buttons["food.basket"]
+        XCTAssertEqual(basket.value as? String, "1")
+        app.buttons["food.menu"].tap()
+        app.buttons["Отсканировать штрихкод"].tap()
+        let scannerBack = app.buttons["barcode.camera.back"]
+        XCTAssertTrue(scannerBack.waitForExistence(timeout: 5))
+        scannerBack.tap()
+        XCTAssertTrue(scannerBack.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["food.mode.voice"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["food.voice"].isHittable)
+        app.buttons["food.voice"].tap()
+        XCTAssertTrue(app.staticTexts["Запись голосом"].waitForExistence(timeout: 5))
+        app.buttons["Закрыть"].firstMatch.tap()
+        XCTAssertTrue(basket.waitForExistence(timeout: 5))
+        XCTAssertEqual(basket.value as? String, "1")
+        search.tap()
+        search.typeText("grech")
+        app.buttons["food.result.buckwheat"].tap()
+        let grams = app.textFields["foodAmount"]
+        XCTAssertTrue(grams.waitForExistence(timeout: 5))
+        grams.typeText("125")
+        saveFromNumberPad(app.buttons["saveFoodAmount"], in: app)
+        XCTAssertTrue(basket.waitForExistence(timeout: 5))
+        XCTAssertEqual(basket.value as? String, "2")
+        basket.tap()
+        XCTAssertTrue(app.textFields["food.basket.grams"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["food.basket.close"].tap()
+        app.buttons["food.mealMenu"].tap()
+        app.buttons["Обед"].firstMatch.tap()
+        app.buttons["food.finish"].tap()
+        let lunch = app.buttons["meal.lunch"]
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "220"), evaluatedWith: lunch)
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
     func testStandardModeSearchAndProPreference() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -446,53 +749,23 @@ final class TrackerSmokeTests: XCTestCase {
         }
 
         XCTAssertTrue(profileTab.waitForExistence(timeout: 8))
-        let addMeal = app.buttons["tracker.add"]
-        XCTAssertTrue(addMeal.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["tracker.add"].exists)
         XCTAssertTrue(bottomTabs.buttons["Дашборд"].exists)
         XCTAssertGreaterThan(bottomTabs.frame.midY, app.frame.midY)
-        XCTAssertFalse(app.buttons["tracker.search"].exists)
-
-        let addFrame = addMeal.frame
-        let addPoint = app.coordinate(withNormalizedOffset: .zero).withOffset(
-            CGVector(dx: addFrame.midX - app.frame.minX, dy: addFrame.midY - app.frame.minY)
-        )
-        addPoint.tap()
-        let meal = app.buttons["tracker.addProduct"]
-        XCTAssertTrue(meal.waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["Отмена"].exists)
-        XCTAssertTrue(app.buttons["Закрыть"].exists)
-        let includesAddPoint = NSPredicate { _, _ in
-            meal.frame.contains(CGPoint(x: addFrame.midX, y: addFrame.midY))
-        }
-        expectation(for: includesAddPoint, evaluatedWith: nil)
-        waitForExpectations(timeout: 5)
-        addPoint.tap()
+        app.buttons["meal.add.breakfast"].tap()
         let search = app.textFields["foodSearch"]
         assertSearchAboveKeyboard(search, in: app)
-        let searchTitle = app.staticTexts["Поиск продуктов"]
-        let closeSearch = app.buttons["Закрыть"]
-        XCTAssertTrue(searchTitle.exists)
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "Поиск в обычном режиме"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
-
+        app.buttons["food.openScanner"].tap()
+        let back = app.buttons["barcode.camera.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 8))
+        back.tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
         search.typeText("grech")
         let result = app.buttons["food.result.buckwheat"]
         XCTAssertTrue(result.waitForExistence(timeout: 8))
         XCTAssertLessThan(result.frame.midY, search.frame.midY)
-        XCTAssertTrue(searchTitle.exists)
-        let closeFrame = closeSearch.frame
-        let dragStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38))
-        let dragEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.33))
-        dragStart.press(forDuration: 0.05, thenDragTo: dragEnd)
-        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: searchTitle)
-        waitForExpectations(timeout: 5)
-        XCTAssertEqual(closeSearch.frame, closeFrame)
-        search.tap()
-        search.typeText("x")
-        XCTAssertTrue(searchTitle.waitForExistence(timeout: 5))
-        closeSearch.tap()
+        app.buttons["food.finish"].tap()
         XCTAssertTrue(profileTab.waitForExistence(timeout: 8))
         profileTab.tap()
         proSettings.tap()
@@ -538,9 +811,13 @@ final class TrackerSmokeTests: XCTestCase {
 
         app.buttons["tracker.voice"].tap()
         XCTAssertTrue(app.staticTexts["Запись голосом"].waitForExistence(timeout: 8))
-        let startRecording = app.buttons["Начать запись"]
-        XCTAssertTrue(startRecording.isHittable)
-        XCTAssertGreaterThan(startRecording.frame.midY, app.frame.height * 0.75)
+        // Voice recording starts automatically when microphone permission is available.
+        let recordingControl = app.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Начать запись", "Остановить запись"]
+        )).firstMatch
+        XCTAssertTrue(recordingControl.waitForExistence(timeout: 5))
+        XCTAssertTrue(recordingControl.isHittable)
+        XCTAssertGreaterThan(recordingControl.frame.midY, app.frame.height * 0.75)
         let voiceScreenshot = XCTAttachment(screenshot: app.screenshot())
         voiceScreenshot.name = "Панель голосовой записи"
         voiceScreenshot.lifetime = .keepAlways

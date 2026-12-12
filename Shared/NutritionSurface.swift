@@ -76,6 +76,8 @@ enum NutritionSurfaceStore {
 
 enum NutritionShortcut: String {
     case meal, barcode, diary, routine
+    case addRoutine = "add-routine"
+    case weight, voice, breakfast, lunch, dinner, snack, water, more
 
     var url: URL { URL(string: "expotion-dev://\(rawValue)")! }
 

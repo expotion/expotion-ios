@@ -47,6 +47,36 @@ final class NutritionSurfacesTests: XCTestCase {
     }
 
     @MainActor
+    func testHomeWidgetLinksOpenWeightWaterAndRoutineEditor() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+
+        open("weight", in: app)
+        XCTAssertTrue(app.textFields["weight.kg"].waitForExistence(timeout: 8))
+        open("water", in: app)
+        XCTAssertTrue(app.buttons["Настройки воды"].waitForExistence(timeout: 8))
+        open("add-routine", in: app)
+        XCTAssertTrue(app.textFields["routine.title"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testHomeWidgetMealAndMoreLinks() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "NO"]
+        app.launch()
+
+        open("dinner", in: app)
+        let menu = app.buttons["food.mealMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        XCTAssertTrue(menu.label.contains("Ужин"))
+        open("more", in: app)
+        XCTAssertTrue(app.buttons["Записать вес"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
     private func open(_ destination: String, in app: XCUIApplication) {
         app.open(URL(string: "expotion-dev://\(destination)")!)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
