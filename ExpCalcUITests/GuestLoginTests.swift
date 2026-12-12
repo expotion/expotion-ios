@@ -1,13 +1,28 @@
 import XCTest
+import UIKit
 
 final class GuestLoginTests: XCTestCase {
     @MainActor
-    func testGuestCanCancelThenSignInWithLeadingZeroCode() {
+    private func launchGuest(suite: UUID? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-guestLoginFixture", "-expcalc.proMode", "YES"]
+        if let suite {
+            app.launchArguments += ["-guestLoginSuite", suite.uuidString]
+        }
         app.launch()
+        return app
+    }
 
+    @MainActor
+    private func openGuestLogin(suite: UUID? = nil, dismissTip: Bool = false) -> XCUIApplication {
+        let app = launchGuest(suite: suite)
+        if dismissTip {
+            let tip = app.buttons["diary.guestLogin"]
+            XCTAssertTrue(tip.waitForExistence(timeout: 8))
+            app.buttons["diary.dismissGuestTip"].tap()
+            XCTAssertTrue(tip.waitForNonExistence(timeout: 5))
+        }
         let profile = app.buttons["tracker.tab.profile"]
         XCTAssertTrue(profile.waitForExistence(timeout: 8))
         profile.tap()
@@ -18,31 +33,174 @@ final class GuestLoginTests: XCTestCase {
         XCTAssertFalse(account.exists)
         login.tap()
 
+        XCTAssertTrue(app.textFields["login.email"].waitForExistence(timeout: 8))
+        return app
+    }
+
+    @MainActor
+    private func requestCode(_ address: String, in app: XCUIApplication) {
         let email = app.textFields["login.email"]
+        XCTAssertTrue(email.waitForExistence(timeout: 8))
+        email.tap()
+        email.typeText(address)
+        let submit = app.buttons["login.submit"]
+        let agreement = app.switches["login.agree"].firstMatch
+        XCTAssertTrue(agreement.waitForExistence(timeout: 5))
+        XCTAssertTrue(submit.exists)
+        XCTAssertFalse(submit.isEnabled)
+        let control = agreement.switches.firstMatch
+        (control.exists ? control : agreement).tap()
+        XCTAssertTrue(submit.isEnabled)
+        submit.tap()
+        XCTAssertTrue(app.textFields["login.code"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func capture(_ app: XCUIApplication, name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    func testGuestTipOpensLoginAndStaysDismissedAfterRelaunch() {
+        let app = launchGuest(suite: UUID())
+        let tip = app.buttons["diary.guestLogin"]
+        let close = app.buttons["diary.dismissGuestTip"]
+        let email = app.textFields["login.email"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 8))
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 8))
+        capture(app, name: "Подсказка о синхронизации в дневнике")
+        tip.tap()
         XCTAssertTrue(email.waitForExistence(timeout: 8))
         app.buttons["login.cancel"].tap()
         XCTAssertTrue(email.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(login.waitForExistence(timeout: 5))
-        XCTAssertFalse(account.exists)
-        login.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        XCTAssertTrue(tip.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(close.exists)
+        XCTAssertFalse(email.exists)
 
-        XCTAssertTrue(email.waitForExistence(timeout: 8))
-        email.tap()
-        email.typeText("qa@example.invalid")
-        app.buttons["login.submit"].tap()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 8))
+        XCTAssertFalse(tip.waitForExistence(timeout: 2))
+        XCTAssertFalse(close.exists)
+        app.buttons["tracker.tab.profile"].tap()
+        XCTAssertTrue(app.buttons["profile.login"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testGmailShortcutAndChangeAddress() {
+        let app = openGuestLogin()
+        capture(app, name: "Вход по почте")
+        let address = "expotion.fixture@gmail.com"
+        requestCode(address, in: app)
+        let gmail = app.buttons["login.gmail"]
+        XCTAssertTrue(gmail.waitForExistence(timeout: 5))
+        capture(app, name: "Подтверждение кода Gmail")
+        app.buttons["login.change"].tap()
+        let email = app.textFields["login.email"]
+        XCTAssertTrue(email.waitForExistence(timeout: 5))
+        XCTAssertEqual(email.value as? String, address)
+        XCTAssertFalse(gmail.exists)
+        XCTAssertFalse(app.textFields["login.code"].exists)
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    @MainActor
+    func testPendingCodeSurvivesRelaunchUntilCancelled() {
+        let app = openGuestLogin(suite: UUID())
+        requestCode("relaunch@example.invalid", in: app)
+        app.terminate()
+        app.launch()
 
         let code = app.textFields["login.code"]
         XCTAssertTrue(code.waitForExistence(timeout: 8))
         let resend = app.buttons["login.resend"]
         XCTAssertTrue(resend.waitForExistence(timeout: 5))
         XCTAssertFalse(resend.isEnabled)
-        let verify = app.buttons["login.verify"]
-        XCTAssertFalse(verify.isEnabled)
+        app.buttons["login.cancel"].tap()
+        XCTAssertTrue(code.waitForNonExistence(timeout: 5))
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["tracker.tab.profile"].waitForExistence(timeout: 8))
+        XCTAssertFalse(code.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.textFields["login.email"].exists)
+        XCTAssertFalse(app.buttons["login.cancel"].exists)
+    }
+
+    @MainActor
+    func testReturnWithCopiedCodeHandlesPasteOrSystemDenial() {
+        let app = openGuestLogin()
+        requestCode("paste@example.invalid", in: app)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5)
+                      || app.state == .runningBackgroundSuspended)
+
+        UIPasteboard.general.setItems(
+            [["public.utf8-plain-text": "012345"]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)]
+        )
+        app.activate()
+
+        // iOS can remember a previous decision and skip the system prompt.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allowPaste = NSPredicate(format: "label IN %@", ["Allow Paste", "Разрешить вставку"])
+        for host in [springboard, app] {
+            let allow = host.alerts.buttons.matching(allowPaste).firstMatch
+            if allow.waitForExistence(timeout: 3) {
+                allow.tap()
+                break
+            }
+        }
+
+        XCTAssertEqual(app.state, .runningForeground)
+        if app.staticTexts["login.pasteUnavailable"].exists {
+            // The simulator can deny cross-app paste without displaying a prompt.
+            capture(app, name: "Отказ iOS — доступен ручной ввод")
+            let field = app.textFields["login.code"]
+            field.tap()
+            field.typeText("012345")
+        }
+        XCTAssertTrue(app.textFields["login.code"].waitForNonExistence(timeout: 8))
+        app.buttons["tracker.tab.profile"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["profile.account"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["profile.login"].exists)
+    }
+    #endif
+
+    @MainActor
+    func testGuestCanCancelThenSignInWithLeadingZeroCode() {
+        let app = openGuestLogin(dismissTip: true)
+        let profile = app.buttons["tracker.tab.profile"]
+        let login = app.buttons["profile.login"]
+        let account = app.descendants(matching: .any)["profile.account"]
+        let email = app.textFields["login.email"]
+        app.buttons["login.cancel"].tap()
+        XCTAssertTrue(email.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(login.waitForExistence(timeout: 5))
+        XCTAssertFalse(account.exists)
+        login.tap()
+
+        requestCode("qa@example.invalid", in: app)
+        XCTAssertFalse(app.buttons["login.gmail"].exists)
+
+        let code = app.textFields["login.code"]
+        let resend = app.buttons["login.resend"]
+        XCTAssertTrue(resend.waitForExistence(timeout: 5))
+        XCTAssertFalse(resend.isEnabled)
         code.tap()
-        code.typeText("012345")
-        XCTAssertTrue(verify.isEnabled)
-        verify.tap()
+        code.typeText("01234")
+        XCTAssertTrue(code.exists)
+        code.typeText("5")
         XCTAssertTrue(code.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["diary.guestLogin"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["diary.dismissGuestTip"].exists)
         profile.tap()
 
         XCTAssertTrue(account.waitForExistence(timeout: 8))
@@ -54,6 +212,8 @@ final class GuestLoginTests: XCTestCase {
         XCTAssertTrue(logout.waitForExistence(timeout: 5))
         logout.tap()
         XCTAssertTrue(logout.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["diary.guestLogin"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["diary.dismissGuestTip"].exists)
         XCTAssertTrue(profile.waitForExistence(timeout: 5))
         profile.tap()
         XCTAssertTrue(login.waitForExistence(timeout: 5))
