@@ -466,6 +466,7 @@ struct APIClient: Sendable {
     }
 
     func routineDays(from: String, to: String) async throws -> [RoutineDay] {
+        await HomeActionsHandler.flushMarks(userID: userID)
         let result: RoutineDaysEnvelope = try await send("routines", query: [
             .init(name: "from", value: from), .init(name: "to", value: to),
         ])
@@ -484,11 +485,11 @@ struct APIClient: Sendable {
         return result.id
     }
 
-    func setRoutineCompletion(id: String, date: String, completed: Bool) async throws {
+    func setRoutineCompletion(id: String, date: String, completed: Bool, timeout: TimeInterval = 60) async throws {
         let completion = RoutineCompletion(id: id, date: date, completed: completed)
         _ = try await responseData(
             "routines/completion", method: "PUT", contentType: "application/json",
-            body: JSONEncoder().encode(completion)
+            body: JSONEncoder().encode(completion), timeout: timeout
         )
     }
 

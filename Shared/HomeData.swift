@@ -15,6 +15,14 @@ struct HomeTask: Codable, Hashable, Identifiable, Sendable {
     var completed: Bool
 }
 
+struct PendingMark: Codable, Hashable, Sendable {
+    var token = UUID()
+    let id: String
+    let date: String
+    var confirmed: Bool
+    var desired: Bool
+}
+
 // Kept separate from the size-limited ActivityKit payload. No account credentials.
 struct HomeData: Codable, Hashable, Sendable {
     var sessionID = UUID()
@@ -32,6 +40,7 @@ struct HomeData: Codable, Hashable, Sendable {
     var water: Double = 0
     var waterGoal: Double = 2_000
     var tasks: [HomeTask] = []
+    var pendingMarks: [PendingMark]?
 
     static var preview: Self {
         Self(day: Calendar.current.startOfDay(for: .now), expert: true, meals: [
@@ -71,6 +80,7 @@ struct HomeData: Codable, Hashable, Sendable {
         let offset = calendar.dateComponents([.day], from: calendar.startOfDay(for: day), to: today).day ?? 7
         guard offset != 0 else { return self }
         var result = Self(sessionID: sessionID, day: today, expert: expert, hasWeight: hasWeight, waterGoal: waterGoal)
+        result.pendingMarks = pendingMarks
         if (1..<30).contains(offset) {
             result.dailyWeights = Array(weightSeries(.month).dropFirst(offset)) + Array(repeating: nil, count: offset)
         }

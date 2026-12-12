@@ -1,6 +1,25 @@
 import Foundation
 
 extension HomeData {
+    mutating func toggleRoutine(_ id: String) throws -> UUID {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else { throw CancellationError() }
+        let date = DiaryDay.key(day)
+        var edits = pendingMarks ?? []
+        let token: UUID
+        let completed = tasks[index].completed
+        if let i = edits.firstIndex(where: { $0.id == id && $0.date == date }) {
+            edits[i].desired = !completed
+            token = edits[i].token
+        } else {
+            let mark = PendingMark(id: id, date: date, confirmed: completed, desired: !completed)
+            edits.append(mark)
+            token = mark.token
+        }
+        tasks[index].completed = !completed
+        pendingMarks = edits
+        return token
+    }
+
     mutating func updateWater(userID: String?, defaults: UserDefaults = .standard) {
         struct Portion: Decodable { let milliliters: Int }
         let prefix = "expcalc.water.\(userID ?? "local")"

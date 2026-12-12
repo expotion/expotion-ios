@@ -78,6 +78,25 @@ struct HomeDataTests {
         #expect(home.weightSeries(.sixMonths).count == 6)
     }
 
+    @Test func routineTapsCoalesceAndSurviveRestart() throws {
+        var home = HomeData.preview
+        let token = try home.toggleRoutine("workout")
+        #expect(home.tasks[1].completed)
+        #expect(home.pendingMarks?.first?.desired == true)
+        home = try JSONDecoder().decode(HomeData.self, from: JSONEncoder().encode(home))
+        let second = try home.toggleRoutine("workout")
+        #expect(second == token)
+        #expect(!home.tasks[1].completed)
+        #expect(home.pendingMarks?.count == 1)
+        #expect(home.pendingMarks?.first?.confirmed == false)
+        #expect(home.pendingMarks?.first?.desired == false)
+        let other = try home.toggleRoutine("walk")
+        #expect(other != token)
+        let next = home.rolled(to: try #require(Calendar.current.date(byAdding: .day, value: 1, to: home.day)))
+        #expect(next.tasks.isEmpty)
+        #expect(next.pendingMarks == home.pendingMarks)
+    }
+
     @Test func waterIsLocalToAccountAndDay() throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))

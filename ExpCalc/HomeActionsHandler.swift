@@ -1,13 +1,18 @@
 import ActivityKit
 import Foundation
 import WidgetKit
+import UIKit
 
 @MainActor
 enum HomeActionsHandler {
-    private static func context(day: Date, session: String) -> (String, HomeData)? {
+    private static var activeUser: String? {
         let key = APIClient.usesProductionRoutes ? "expcalc.production.userID" : "expcalc.userID"
+        return UserDefaults.standard.string(forKey: key)
+    }
+
+    private static func context(day: Date, session: String) -> (String, HomeData)? {
         guard Calendar.current.isDateInToday(day),
-              let userID = UserDefaults.standard.string(forKey: key), !userID.isEmpty,
+              let userID = activeUser, !userID.isEmpty,
               let data = HomeData.load(), data.sessionID.uuidString == session else { return nil }
         return (userID, data.rolled(to: day))
     }
@@ -24,50 +29,92 @@ enum HomeActionsHandler {
         NutritionSurfaces().refreshWater(userID: userID)
     }
 
-    // A routine refresh can begin before the PUT and finish after it.
+    // Persist the desired state and the checkmark together. A suspended app
+    // resumes the idempotent PUT before accepting a new server snapshot.
     private(set) static var completionRevision = 0
+    private static var workers: [UUID: Task<Void, Never>] = [:]
+    private static var surfaceUpdate: Task<Void, Never>?
 
-    // WidgetKit can execute the same rendered intent twice before its next timeline.
-    // Order taps per task and read the last confirmed state after the preceding PUT.
-    private static var pending: [String: Task<Void, Error>] = [:]
-
-    static func toggleTask(day: Date, session: String, id: String) async throws {
-        let previous = pending[id]
-        let operation = Task {
-            _ = await previous?.result
-            try await applyToggle(day: day, session: session, id: id)
-        }
-        pending[id] = operation
-        defer {
-            if pending[id] == operation { pending[id] = nil }
-        }
-        try await operation.value
-    }
-
-    private static func applyToggle(day: Date, session: String, id: String) async throws {
-        defer { WidgetCenter.shared.reloadAllTimelines() }
+    static func toggleTask(day: Date, session: String, id: String) throws {
         guard let (userID, initial) = context(day: day, session: session),
               initial.expert, UserDefaults.standard.bool(forKey: "expcalc.proMode"),
-              let task = initial.tasks.first(where: { $0.id == id }) else { throw CancellationError() }
-        let completed = !task.completed
+              initial.day == Calendar.current.startOfDay(for: day) else { throw CancellationError() }
+        var home = initial
+        let token = try home.toggleRoutine(id)
+        publish(home)
+        start(token, userID: userID, session: home.sessionID)
+    }
 
-        try await APIClient(userID: userID).setRoutineCompletion(id: id, date: DiaryDay.key(day), completed: completed)
+    private static func start(_ token: UUID, userID: String, session: UUID) {
+        guard workers[token] == nil else { return }
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Routine completion") {
+            workers[token]?.cancel()
+        }
+        workers[token] = Task {
+            defer {
+                workers[token] = nil
+                if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+            }
+            // Combine rapid taps before sending the final state.
+            try? await Task.sleep(for: .milliseconds(120))
+            while !Task.isCancelled, activeUser == userID, let home = HomeData.load(), home.sessionID == session,
+                  let mark = home.pendingMarks?.first(where: { $0.token == token }) {
+                var confirmed = mark.confirmed
+                do {
+                    try await APIClient(userID: userID).setRoutineCompletion(
+                        id: mark.id, date: mark.date, completed: mark.desired, timeout: 7
+                    )
+                    confirmed = mark.desired
+                } catch {
+                    if Task.isCancelled { return }
+                }
+                guard var current = HomeData.load(), current.sessionID == session,
+                      var edits = current.pendingMarks,
+                      let i = edits.firstIndex(where: { $0.token == token }) else { return }
+                if edits[i].desired != mark.desired {
+                    edits[i].confirmed = confirmed
+                    current.pendingMarks = edits
+                    HomeData.save(current)
+                    continue
+                }
+                edits.remove(at: i)
+                current.pendingMarks = edits.isEmpty ? nil : edits
+                if confirmed != mark.desired, DiaryDay.key(current.day) == mark.date,
+                   let index = current.tasks.firstIndex(where: { $0.id == mark.id }) {
+                    current.tasks[index].completed = confirmed
+                    publish(current)
+                    WidgetCenter.shared.reloadTimelines(ofKind: "expotion.home.day")
+                } else {
+                    HomeData.save(current)
+                }
+                return
+            }
+        }
+    }
 
-        // Never replace edits to other rows or a new user's snapshot after the network round trip.
-        guard let (currentID, current) = context(day: day, session: session),
-              currentID == userID, current.expert,
-              let index = current.tasks.firstIndex(where: { $0.id == id }) else { return }
-        var updated = current
-        updated.tasks[index].completed = completed
+    static func flushMarks(userID: String?) async {
+        guard let userID, userID == activeUser, let home = HomeData.load(), let marks = home.pendingMarks else { return }
+        for mark in marks { start(mark.token, userID: userID, session: home.sessionID) }
+        for mark in marks { await workers[mark.token]?.value }
+    }
+
+    private static func publish(_ home: HomeData) {
         completionRevision &+= 1
-        HomeData.save(updated)
-
+        HomeData.save(home)
         guard var snapshot = NutritionSurfaceStore.load(), Calendar.current.isDateInToday(snapshot.day) else { return }
-        snapshot.upcomingRoutines = updated.tasks.lazy.filter { !$0.completed }.prefix(4).map { String($0.title.prefix(120)) }
+        snapshot.upcomingRoutines = home.tasks.lazy.filter { !$0.completed }.prefix(4).map(\.title)
         NutritionSurfaceStore.save(snapshot)
-        for activity in Activity<NutritionActivityAttributes>.activities where activity.content.state.day == snapshot.day {
-            guard context(day: day, session: session) != nil else { return }
-            await activity.update(ActivityContent(state: snapshot, staleDate: activity.content.staleDate))
+        // WidgetKit refreshes the tapped widget on return from perform().
+        surfaceUpdate?.cancel()
+        surfaceUpdate = Task {
+            try? await Task.sleep(for: .milliseconds(90))
+            guard !Task.isCancelled, HomeData.load()?.sessionID == home.sessionID,
+                  let latest = NutritionSurfaceStore.load(), latest.day == snapshot.day else { return }
+            WidgetCenter.shared.reloadTimelines(ofKind: "expotion.lock.routine")
+            for activity in Activity<NutritionActivityAttributes>.activities where activity.content.state.day == latest.day {
+                guard !Task.isCancelled else { return }
+                await activity.update(ActivityContent(state: latest, staleDate: activity.content.staleDate))
+            }
         }
     }
 }
