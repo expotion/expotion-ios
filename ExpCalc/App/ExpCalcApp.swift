@@ -1,0 +1,108 @@
+import ExpotionDesign
+import TipKit
+import SwiftUI
+import UIKit
+
+@main
+struct ExpCalcApp: App {
+    @UIApplicationDelegateAdaptor(ExpCalcAppDelegate.self) private var appDelegate
+
+    init() {
+        try? Tips.configure()
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            ExpCalcRootView()
+                .environment(NutritionShortcutRouter.shared)
+
+        }
+    }
+}
+
+private struct ExpCalcRootView: View {
+    var body: some View {
+        Group {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-expcalcSmokeTest") {
+                TrackerView(api: SimulatorFixtures.api, email: "qa@example.invalid", onLogout: {})
+                    .tint(Color(red: 0.09, green: 0.57, blue: 0.27))
+            } else {
+                SessionView()
+            }
+            #else
+            SessionView()
+            #endif
+        }
+        .expFont(.body)
+    }
+}
+
+private struct SessionView: View {
+    @State private var session: DiarySession = {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-guestLoginFixture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            let suite = UserDefaults.standard.string(forKey: "guestLoginSuite").flatMap(UUID.init(uuidString:))?.uuidString ?? UUID().uuidString
+            return DiarySession(api: SimulatorFixtures.api, defaults: UserDefaults(suiteName: suite)!)
+        }
+        #endif
+        return DiarySession()
+    }()
+    @State private var login = false
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        Group {
+            if let api = session.current {
+                TrackerView(api: api, email: session.account?.email ?? "",
+                            onLogout: { session.logout() },
+                            onLogin: session.account == nil ? { login = true } : nil)
+                    .id(session.revision)
+            } else if session.recovery && session.failure == nil {
+                VStack(spacing: 16) {
+                    Text("Чтобы восстановить доступ к дневнику, подтвердите почту.")
+                    ExpPrimaryButton(title: "Войти") { login = true }
+                    if session.canRetryGuest {
+                        Button("Повторить загрузку дневника") { Task { await session.start() } }
+                    } else {
+                        Button("Выйти из аккаунта", role: .destructive) {
+                            NutritionSurfaces().signOut()
+                            session.logout()
+                        }
+                    }
+                }.padding(24)
+            } else if let failure = session.failure {
+                VStack(spacing: 16) {
+                    Text(failure)
+                    Button("Повторить") { Task { await session.start() } }
+                }.padding(24)
+            } else {
+                ProgressView()
+            }
+        }
+        .task { [session] in
+            ConnectionPresenter.shared.verifyRecovery = { [weak session] reads in
+                guard let session else { return false }
+                guard await session.resumeAfterConnectionFailure() else { return false }
+                guard let api = session.current else { return session.recovery }
+                let currentReads = reads.values.filter { $0.owner == api.userID }.map(\.request)
+                return await api.canResume(currentReads)
+            }
+            await session.start()
+            if session.pendingLogin != nil && (session.account == nil || session.recovery) {
+                login = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
+            Task { await SessionSync.connectionRestored(session) }
+        }
+        .task(id: "\(phase)-\(session.revision)") {
+            guard phase == .active else { return }
+            await SessionSync.runWhileActive(session)
+        }
+        .sheet(isPresented: $login, onDismiss: session.cancelLogin) {
+            EmailLoginSheet(request: session.request, verify: session.verify, initialEmail: session.loginEmail,
+                            pending: session.pendingLogin, cancelPending: session.cancelLogin)
+        }
+    }
+}

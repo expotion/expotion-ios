@@ -23,12 +23,20 @@ final class TimedWeightTests: XCTestCase {
         save.tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
 
-        let row = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "weight.history.timed-")).firstMatch
-        for _ in 0..<3 where !row.isHittable { app.swipeUp() }
+        // A grouped row only identifies the latest measurement. The fixture may
+        // contain a later sample, especially when testing shortly after midnight.
+        let archive = app.buttons["weight.archive"]
+        for _ in 0..<3 where !archive.isHittable { app.swipeUp() }
+        archive.tap()
+        let row = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "weight.measurement.timed-")
+        ).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertTrue(row.label.contains("71"))
         XCTAssertTrue(row.label.contains(":"))
+        let close = app.buttons["weight.archive.close"]
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
 
         let day = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Д", "День")).firstMatch
         for _ in 0..<3 where !day.isHittable { app.swipeDown() }

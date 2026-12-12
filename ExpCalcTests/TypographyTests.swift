@@ -1,3 +1,4 @@
+import ExpotionDesign
 import SwiftUI
 import Testing
 @testable import ExpCalc

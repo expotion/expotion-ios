@@ -1,0 +1,2 @@
+// Explicit opt-in for a local Expotion Dev device build. Writes affect live accounts.
+EXPOTION_API_ENVIRONMENT = production

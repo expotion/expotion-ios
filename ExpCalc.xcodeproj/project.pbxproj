@@ -8,6 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		E00000000000000000000071 /* ExpotionWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E00000000000000000000029 /* ExpotionWidgets.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		D30000000000000000000001 /* ExpotionDomain in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000001 /* ExpotionDomain */; };
+		D30000000000000000000002 /* ExpotionDomain in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000002 /* ExpotionDomain */; };
+		D30000000000000000000003 /* ExpotionDesign in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000003 /* ExpotionDesign */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -93,6 +96,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D30000000000000000000001 /* ExpotionDomain in Frameworks */,
+				D30000000000000000000003 /* ExpotionDesign in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -114,6 +119,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D30000000000000000000002 /* ExpotionDomain in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -167,6 +173,7 @@
 				E0000000000000000000002B /* Shared */,
 			);
 			name = ExpCalc;
+			packageProductDependencies = (D20000000000000000000001 /* ExpotionDomain */, D20000000000000000000003 /* ExpotionDesign */,);
 			productName = ExpCalc;
 			productReference = E00000000000000000000024 /* ExpCalc.app */;
 			productType = "com.apple.product-type.application";
@@ -230,6 +237,7 @@
 				E0000000000000000000002B /* Shared */,
 			);
 			name = ExpotionWidgets;
+			packageProductDependencies = (D20000000000000000000002 /* ExpotionDomain */,);
 			productName = ExpotionWidgets;
 			productReference = E00000000000000000000029 /* ExpotionWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
@@ -270,6 +278,7 @@
 				};
 			};
 			buildConfigurationList = E00000000000000000000051 /* Build configuration list for PBXProject "ExpCalc" */;
+			packageReferences = (D10000000000000000000001 /* ExpotionDomain */, D10000000000000000000002 /* ExpotionDesign */,);
 			developmentRegion = ru;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -395,6 +404,20 @@
 			targetProxy = E00000000000000000000045 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		D10000000000000000000001 /* ExpotionDomain */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/ExpotionDomain;
+		};
+		D10000000000000000000002 /* ExpotionDesign */ = {isa = XCLocalSwiftPackageReference; relativePath = Packages/ExpotionDesign; };
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		D20000000000000000000001 /* ExpotionDomain */ = {isa = XCSwiftPackageProductDependency; package = D10000000000000000000001 /* ExpotionDomain */; productName = ExpotionDomain; };
+		D20000000000000000000002 /* ExpotionDomain */ = {isa = XCSwiftPackageProductDependency; package = D10000000000000000000001 /* ExpotionDomain */; productName = ExpotionDomain; };
+		D20000000000000000000003 /* ExpotionDesign */ = {isa = XCSwiftPackageProductDependency; package = D10000000000000000000002 /* ExpotionDesign */; productName = ExpotionDesign; };
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		E00000000000000000000061 /* Debug */ = {
@@ -564,6 +587,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = Y65V6KJ64C;
 				GENERATE_INFOPLIST_FILE = YES;
+				EXPOTION_API_ENVIRONMENT = development;
 				INFOPLIST_FILE = Configuration/Widgets-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Expotion;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -591,6 +615,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = Y65V6KJ64C;
 				GENERATE_INFOPLIST_FILE = YES;
+				EXPOTION_API_ENVIRONMENT = development;
 				INFOPLIST_FILE = Configuration/Widgets-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Expotion;
 				LD_RUNPATH_SEARCH_PATHS = (

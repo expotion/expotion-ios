@@ -42,6 +42,12 @@ struct HomeData: Codable, Hashable, Sendable {
     var tasks: [HomeTask] = []
     var pendingMarks: [PendingMark]?
 
+    static let activityTaskLimit = 4
+
+    var upcomingRoutineTitles: [String] {
+        tasks.lazy.filter { !$0.completed }.prefix(Self.activityTaskLimit).map(\.title)
+    }
+
     static var preview: Self {
         Self(day: Calendar.current.startOfDay(for: .now), expert: true, meals: [
             HomeMeal(calories: 428, names: ["Омлет с овощами", "Банан"]),
@@ -98,7 +104,7 @@ struct HomeData: Codable, Hashable, Sendable {
         return result
     }
 
-    private static let key = "home.widget.snapshot"
+    private static let key = AppEnvironment.key("home.widget.snapshot")
 
     static func load() -> Self? {
         guard let data = UserDefaults(suiteName: NutritionSurfaceStore.group)?.data(forKey: key),

@@ -15,10 +15,10 @@ struct RoutineInbox {
         var edits: [PendingMark]
     }
 
-    private var file: URL { directory.appendingPathComponent("routine-inbox.json") }
+    private var file: URL { directory.appendingPathComponent(AppEnvironment.key("routine-inbox.json")) }
 
     private func locked<T>(_ work: () throws -> T) throws -> T {
-        let fd = open(directory.appendingPathComponent("routine-inbox.lock").path, O_CREAT | O_RDWR, 0o600)
+        let fd = open(directory.appendingPathComponent(AppEnvironment.key("routine-inbox.lock")).path, O_CREAT | O_RDWR, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
         defer { close(fd) }
         guard flock(fd, LOCK_EX) == 0 else { throw CocoaError(.fileWriteUnknown) }

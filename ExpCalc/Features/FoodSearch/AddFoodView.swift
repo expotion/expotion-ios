@@ -1,0 +1,442 @@
+import ExpotionDesign
+import SwiftUI
+
+struct TrackerSearchContext {
+    let close: () -> Void
+    var opensMenu = false
+}
+
+struct FoodDiarySnapshot {
+    let entries: [Entry]?
+    let goals: Goals?
+}
+
+struct AddFoodView: View {
+    let api: APIClient
+    let day: String
+    let onSaved: () -> Void
+    private let onProductSelected: ((Product) -> Void)?
+    private let trackerSearch: TrackerSearchContext?
+    private let diarySnapshot: FoodDiarySnapshot?
+    private let onScannerVisibility: (Bool) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("expcalc.proMode") private var isProMode = false
+    @FocusState private var searching: Bool
+    @State private var model: FoodSearchModel
+    @State private var navigation: FoodSearchCoordinator
+    @State private var scanner: FoodSearchScanner
+    @State private var basket = MealBasket()
+    @State private var meal: MealType
+    @State private var finishError: String?
+    private var collecting: Bool { trackerSearch != nil }
+    private var source: DiaryProductSource { DiaryProductSource(api: api) }
+    private var term: String { model.term }
+
+    init(
+        api: APIClient,
+        day: String,
+        initialMeal: MealType? = nil,
+        initialProduct: Product? = nil,
+        opensScanner: Bool = false,
+        onProductSelected: ((Product) -> Void)? = nil,
+        trackerSearch: TrackerSearchContext? = nil,
+        diarySnapshot: FoodDiarySnapshot? = nil,
+        focusesSearchOnEntry: Bool = true,
+        onScannerVisibility: @escaping (Bool) -> Void = { _ in },
+        onSaved: @escaping () -> Void
+    ) {
+        self.api = api
+        self.day = day
+        self.onProductSelected = onProductSelected
+        self.trackerSearch = trackerSearch
+        _meal = State(initialValue: initialMeal ?? MealType.inferred(at: .now))
+        self.diarySnapshot = diarySnapshot
+        self.onSaved = onSaved
+        self.onScannerVisibility = onScannerVisibility
+        let entries = day == DiaryDay.key(.now) ? diarySnapshot?.entries : nil
+        _model = State(initialValue: FoodSearchModel(entries: entries ?? []))
+        _navigation = State(initialValue: FoodSearchCoordinator(
+            initialProduct: initialProduct,
+            focusOnEntry: focusesSearchOnEntry && initialProduct == nil && !opensScanner
+        ))
+        _scanner = State(initialValue: FoodSearchScanner(opensScanner: opensScanner))
+    }
+
+    var body: some View {
+        @Bindable var navigation = navigation
+        return NavigationStack(path: $navigation.path) {
+            searchPage
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: FoodSelection.self) { item in
+                    portion(item.product, onBack: {
+                        navigation.back(animated: !collecting)
+                    }, onClose: {
+                        if collecting { returnToSearch() } else { close() }
+                    })
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
+                    model.retry += 1
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .offlineSyncFinished)) { _ in
+                    model.retry += 1
+                }
+                .task(id: model.retry) { await model.loadRecent(from: source) }
+                .task(id: SearchRequest(query: term, retry: model.retry)) { await model.search(term, in: source) }
+                .onChange(of: term) { _, _ in
+                    navigation.hasScrolledSearch = false
+                    navigation.quickID = nil
+                }
+                .onChange(of: meal) { _, _ in navigation.draftMeal = nil }
+                .onChange(of: searching) { _, active in
+                    if active { navigation.quickID = nil } else { navigation.editedSearch = false }
+                }
+                .sheet(isPresented: Binding(
+                    get: { navigation.sheet != nil },
+                    set: { if !$0 { navigation.sheet = nil } }
+                ), onDismiss: applySheetResult) {
+                    sheetContent
+                }
+        }
+        .disabled(basket.saving)
+        .alert("Не удалось сохранить приём", isPresented: Binding(
+            get: { finishError != nil }, set: { if !$0 { finishError = nil } }
+        )) { Button("OK") {} } message: { Text(finishError ?? "") }
+        .opacity(scanner.showsEntryCamera ? 0 : 1)
+        .accessibilityHidden(scanner.showsCamera || scanner.showsManualBarcode)
+        .allowsHitTesting(!scanner.showsCamera && !scanner.showsManualBarcode)
+        .overlay {
+            if scanner.showsManualBarcode {
+                BarcodeLookupPage(
+                    api: api, onBack: scanner.showCamera,
+                    onSelect: { product in
+                        scanner.completed()
+                        choose(product)
+                    },
+                    onMissing: { presentBarcodeEditor($0) },
+                    onScan: scanner.showCamera
+                )
+                .background(ExpCalcStyle.canvas.ignoresSafeArea())
+            }
+        }
+        .overlay {
+            if scanner.showsCamera {
+                BarcodeCameraOverlay(
+                    onCode: { resolve($0, fromCamera: true, label: $1) },
+                    onNutrition: { presentBarcodeEditor(BarcodeQuery.exactCode(term) ?? "", label: $0) },
+                    onName: { name in
+                        scanner.completed()
+                        model.query = name
+                        searching = true
+                    },
+                    onBack: { scanner.dismiss(closeSearch: close) },
+                    onManual: scanner.showManualInput,
+                    resolving: scanner.resolving
+                )
+            } else if scanner.resolving, navigation.sheet == nil {
+                BarcodeLoadingIndicator()
+            }
+        }
+        .animation(.easeInOut(duration: FoodSearchLayout.cameraTransition), value: scanner.showsCamera)
+        .onChange(of: scanner.showsEntryCamera, initial: true) { _, visible in onScannerVisibility(visible) }
+        .onDisappear { scanner.cancel() }
+        .alert("Не удалось открыть продукт", isPresented: navigation.sheet == nil ? actionErrorPresented : .constant(false)) {
+            Button("OK", role: .cancel) { scanner.errorMessage = nil }
+        } message: {
+            Text(scanner.errorMessage ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private var sheetContent: some View {
+        switch navigation.sheet {
+        case let .editor(name, barcode, label):
+            if onProductSelected != nil || collecting {
+                ProductEditorView(
+                    api: api, day: day, name: name, barcode: barcode, label: label,
+                    onExistingSelected: { product in
+                        navigation.dismissSheet(then: .select(product))
+                    }
+                ) { product in
+                    navigation.dismissSheet(then: .select(product))
+                }
+            } else {
+                ProductCreationSheet(api: api, day: day, name: name, barcode: barcode, label: label, onPortionSaved: {
+                    onSaved()
+                    close()
+                }) { product in
+                    editorPortion(product)
+                }
+            }
+        case .basket:
+            MealBasketView(basket: basket, meal: meal)
+                .presentationBackground(ExpCalcStyle.canvas)
+        case .recipe:
+            RecipeEditorView(api: api) { product in
+                navigation.dismissSheet(then: .select(product))
+            }
+        case let .voice(recordImmediately):
+            VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, recordImmediately: recordImmediately, onCollect: { items in
+                for (product, grams) in items { basket.add(product, grams: grams) }
+                navigation.sheet = nil
+                returnToSearch()
+            })
+        case .weight:
+            WeightEditorView(api: api, day: DiaryDay.date(day) ?? .now) {
+                navigation.sheet = nil
+                onSaved()
+            }
+            .presentationDetents([.height(FoodSearchLayout.weightEditorHeight(expert: isProMode)), .large])
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private var actionErrorPresented: Binding<Bool> {
+        Binding(get: { scanner.errorMessage != nil }, set: { if !$0 { scanner.errorMessage = nil } })
+    }
+
+    private func editorPortion(_ product: Product) -> some View {
+        NavigationStack {
+            portion(product, onBack: { navigation.sheet = nil }, onClose: {
+                navigation.dismissSheet(then: .close)
+            })
+        }
+    }
+
+    private func portion(
+        _ product: Product,
+        onBack: @escaping () -> Void,
+        onClose: @escaping () -> Void
+    ) -> some View {
+        @Bindable var navigation = navigation
+        let diary = PortionDiary(api: api, day: day, snapshot: diarySnapshot, pending: basket.items)
+        return FoodAmountForm(
+            product: product,
+            title: "Порция",
+            buttonTitle: collecting ? "Добавить" : "Добавить в дневник",
+            initialMeal: collecting ? meal : nil,
+            diary: diary,
+            onBack: onBack,
+            onClose: onClose,
+            draftGrams: $navigation.draftGrams, draftMeal: $navigation.draftMeal
+        ) { product, grams, meal in
+            if collecting {
+                self.meal = meal
+                basket.add(product, grams: grams)
+                returnToSearch()
+                return
+            }
+            try await diary.add(product, grams: grams, meal: meal)
+            onSaved()
+            onClose()
+        }
+    }
+
+    private var searchPage: some View {
+        VStack(spacing: 8) {
+            if collecting {
+                MealSearchHeader(count: basket.items.count, meal: $meal, saving: basket.saving,
+                                 showActions: !searching || !navigation.editedSearch || term.isEmpty, review: {
+                    searching = false
+                    navigation.quickID = nil
+                    navigation.sheet = .basket
+                }, finish: finishMeal, perform: perform)
+            } else {
+                FoodPageHeader(title: navigation.hasScrolledSearch ? nil : "Поиск продуктов") {
+                    FoodIconButton(title: "Новый продукт", icon: "plus") {
+                        searching = false
+                        let code = BarcodeQuery.exactCode(term)
+                        navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
+                    }
+                    .accessibilityIdentifier("food.newProduct")
+                    .disabled(scanner.resolving)
+                    FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
+                        .accessibilityIdentifier("food.close")
+                }
+            }
+            FoodSearchResults(
+                api: api,
+                model: model,
+                navigation: navigation,
+                searching: $searching,
+                collecting: collecting,
+                resolving: scanner.resolving,
+                choose: choose,
+                onQuickAdd: { product, grams in
+                    basket.add(product, grams: grams)
+                    returnToSearch()
+                }
+            )
+            .scrollBounceBehavior(.always)
+            .contentMargins(.bottom, ExpCalcStyle.composerScrollInset, for: .scrollContent)
+        }
+            .frame(maxWidth: FoodSearchLayout.maximumWidth)
+            .overlay(alignment: .bottom) {
+                TrackerComposer(
+                    identifierPrefix: "food",
+                    fadesAtKeyboard: searching,
+                    showsQuickActions: trackerSearch != nil,
+                    opensMenuOnEntry: trackerSearch?.opensMenu == true,
+                    select: selectSearchAction
+                ) {
+                    searchField.padding(.vertical, 8)
+                }
+                .disabled(scanner.resolving)
+            }
+            .frame(maxWidth: .infinity)
+            .background(ExpCalcStyle.canvas.ignoresSafeArea())
+            .task {
+                guard navigation.focusOnEntry else { return }
+                navigation.focusOnEntry = false
+                await Task.yield()
+                searching = true
+            }
+    }
+
+    private func perform(_ action: MealSearchAction) {
+        navigation.quickID = nil
+        searching = action == .search
+        switch action {
+        case .search: break
+        case .camera, .barcode: openScanner()
+        case .voice: navigation.sheet = .voice(recordImmediately: false)
+        case .product:
+            let code = BarcodeQuery.exactCode(term)
+            navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
+        case .recipe: navigation.sheet = .recipe
+        }
+    }
+
+    private func returnToSearch() {
+        model.query = ""
+        navigation.returnToSearch()
+        Task { @MainActor in
+            await Task.yield()
+            if navigation.sheet == nil && navigation.path.isEmpty { searching = true }
+        }
+    }
+
+    private func finishMeal() {
+        guard !basket.saving else { return }
+        guard !basket.items.isEmpty else { close(); return }
+        searching = false
+        let count = basket.items.count
+        Task {
+            do {
+                try await basket.save(api: api, day: day, meal: meal)
+                onSaved()
+                close()
+            } catch {
+                if count != basket.items.count { onSaved() }
+                guard let message = ConnectionRegion.inlineMessage(for: error) else { return }
+                finishError = "Осталось сохранить: \(basket.items.count). \(message)"
+            }
+        }
+    }
+
+    private func selectSearchAction(_ action: TrackerQuickAction) {
+        if collecting {
+            switch action {
+            case .voice:
+                navigation.quickID = nil
+                searching = false
+                navigation.sheet = .voice(recordImmediately: true)
+            case .barcode: perform(.barcode)
+            case .weight:
+                navigation.quickID = nil
+                searching = false
+                navigation.sheet = .weight
+            case .recipe: perform(.recipe)
+            case .product: perform(.product)
+            }
+        } else if case .barcode = action {
+            openScanner()
+        }
+    }
+
+    private var searchField: some View {
+        TextField("Поиск продукта", text: Binding(
+            get: { model.query },
+            set: { value in
+                if value != model.query { navigation.editedSearch = true }
+                model.query = value
+            }
+        ))
+            .expFont(.body)
+            .submitLabel(.search)
+            .focused($searching)
+            .accessibilityIdentifier("foodSearch")
+    }
+
+    private func openScanner() {
+        navigation.quickID = nil
+        searching = false
+        scanner.showCamera()
+    }
+
+    private func presentBarcodeEditor(_ barcode: String, label: LabelNutrition = LabelNutrition()) {
+        scanner.completed()
+        searching = false
+        navigation.sheet = .editor(name: BarcodeQuery.exactCode(term) == nil ? term : "", barcode: barcode, label: label)
+    }
+
+    private func close() {
+        scanner.cancel()
+        searching = false
+        if let trackerSearch {
+            trackerSearch.close()
+        } else {
+            dismiss()
+        }
+    }
+
+    private func choose(_ product: Product) {
+        navigation.rememberSelection()
+        if product.catalog == true, let barcode = product.barcode {
+            searching = false
+            resolve(barcode)
+        } else {
+            select(product)
+        }
+    }
+
+    private func select(_ product: Product) {
+        if let onProductSelected {
+            onProductSelected(product)
+            close()
+        } else {
+            navigation.present(product, animated: !collecting) { searching = false }
+        }
+    }
+
+    private func resolve(_ barcode: String, fromCamera: Bool = false, label: LabelNutrition = LabelNutrition()) {
+        scanner.resolve(
+            barcode,
+            fromCamera: fromCamera,
+            using: source.resolveBarcode,
+            onMatch: select,
+            onMissing: { presentBarcodeEditor(barcode, label: label) }
+        )
+    }
+
+    private func applySheetResult() {
+        switch navigation.takeSheetResult() {
+        case .close: close()
+        case .select(let product): select(product)
+        case nil: break
+        }
+    }
+}
+
+private struct SearchRequest: Hashable {
+    let query: String
+    let retry: Int
+}
+
+private enum FoodSearchLayout {
+    static let maximumWidth: CGFloat = 680
+    static let cameraTransition: TimeInterval = 0.25
+
+    static func weightEditorHeight(expert: Bool) -> CGFloat { expert ? 410 : 330 }
+}
