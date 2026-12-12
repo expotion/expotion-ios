@@ -1,0 +1,204 @@
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class DiarySession {
+    private struct State: Codable {
+        var guestToken: String?
+        var auth: AuthSession?
+        var verifyingEmail: String?
+        var waterSource: String?
+    }
+
+    private let defaults: UserDefaults
+    private let prefix: String
+    private let vault: SessionVault
+    private let api: APIClient
+    private var state = State()
+    private var loading = false
+    private(set) var revision = UUID()
+    private(set) var recovery = false
+    private(set) var failure: String?
+    private(set) var loginEmail = ""
+    var canRetryGuest: Bool { state.guestToken != nil }
+    var account: User? { state.guestToken == nil ? state.auth?.user : nil }
+    var userID: String? { recovery || failure != nil ? nil : state.auth?.user.id }
+    var current: APIClient? {
+        guard userID != nil, let auth = state.auth else { return nil }
+        return api.authenticated(auth) { [weak self] in await self?.expired(auth) }
+    }
+
+    init(api: APIClient = APIClient(), defaults: UserDefaults = .standard,
+         production: Bool = APIClient.usesProductionRoutes) {
+        self.api = api
+        self.defaults = defaults
+        prefix = production ? "expcalc.production" : "expcalc"
+        // A fresh install must never pick up a previous installation's guest.
+        let key = prefix + ".installation"
+        let installation = defaults.string(forKey: key) ?? UUID().uuidString
+        defaults.set(installation, forKey: key)
+        vault = SessionVault(service: prefix + ".session." + installation)
+    }
+
+    private func persist(_ next: State) throws {
+        try vault.save(JSONEncoder().encode(next))
+        if next.auth?.sessionToken != state.auth?.sessionToken { revision = UUID() }
+        state = next
+    }
+
+    func start() async {
+        guard !loading else { return }
+        loading = true
+        defer { loading = false }
+        failure = nil
+        do {
+            if let data = try vault.load() {
+                state = try JSONDecoder().decode(State.self, from: data)
+            } else if let id = defaults.string(forKey: prefix + ".userID"), !id.isEmpty {
+                // Older builds stored a public identifier, never a server session.
+                loginEmail = defaults.string(forKey: prefix + ".email") ?? ""
+                recovery = true
+                return
+            } else {
+                var rng = SystemRandomNumberGenerator()
+                let token = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max, using: &rng)) }.joined()
+                try persist(State(guestToken: token))
+            }
+            if state.waterSource != nil { try finishTransfer() }
+            if state.verifyingEmail != nil {
+                try await openGuest()
+            } else if let auth = state.auth {
+                do {
+                    _ = try await api.authenticated(auth).currentUser()
+                } catch APIError.failed(status: 401, message: _) {
+                    try await renew(auth)
+                } catch APIError.invalidResponse {
+                    throw APIError.invalidResponse
+                } catch {
+                    // A temporary network error must not discard the stored session.
+                }
+            } else {
+                try await openGuest()
+            }
+        } catch {
+            failure = "Не удалось открыть дневник. Попробуйте ещё раз."
+        }
+    }
+
+    private func openGuest() async throws {
+        guard let token = state.guestToken else { throw APIError.invalidRequest }
+        do {
+            let auth = try await api.guest(token: token)
+            guard state.guestToken == token, state.auth == nil || state.auth?.user.id == auth.user.id else {
+                throw APIError.invalidResponse
+            }
+            try persist(State(guestToken: token, auth: auth))
+            recovery = false
+        } catch APIError.failed(status: 409, message: _) {
+            loginEmail = state.verifyingEmail ?? ""
+            recovery = true
+        }
+    }
+
+    private func expired(_ auth: AuthSession) async {
+        guard !loading, state.auth?.sessionToken == auth.sessionToken, state.verifyingEmail == nil else { return }
+        loading = true
+        defer { loading = false }
+        do { try await renew(auth) }
+        catch { failure = "Не удалось обновить сеанс. Попробуйте ещё раз." }
+    }
+
+    private func renew(_ auth: AuthSession) async throws {
+        guard state.auth?.sessionToken == auth.sessionToken else { return }
+        if state.guestToken != nil {
+            recovery = true
+            try await openGuest()
+        } else {
+            loginEmail = auth.user.email
+            recovery = true
+        }
+    }
+
+    func request(_ email: String) async throws -> Int {
+        try await api.requestCode(email: email)
+    }
+
+    func verify(_ email: String, _ code: String) async throws {
+        let before = state
+        if before.guestToken != nil {
+            // Recover from a lost response with the same guest and a fresh code.
+            var pending = before
+            pending.verifyingEmail = before.verifyingEmail ?? email
+            try persist(pending)
+        }
+        let auth: AuthSession
+        do {
+            let client = before.guestToken != nil ? before.auth.map { api.authenticated($0) } ?? api : api
+            auth = try await client.verify(email: email, code: code, guestToken: before.guestToken)
+        } catch {
+            if before.guestToken != nil {
+                switch error {
+                case is EmailRateLimit, APIError.failed(status: 400, message: _), APIError.failed(status: 426, message: _):
+                    try persist(before)
+                case APIError.failed(status: 401, message: _):
+                    try await openGuest()
+                default:
+                    loginEmail = state.verifyingEmail ?? email
+                    recovery = true
+                }
+            }
+            throw error
+        }
+        do {
+            try persist(State(auth: auth, waterSource: before.guestToken == nil ? nil : before.auth?.user.id))
+            try finishTransfer()
+        } catch {
+            recovery = true
+            failure = "Не удалось завершить перенос. Повторите загрузку дневника."
+            throw error
+        }
+    }
+
+    private func finishTransfer() throws {
+        guard let user = state.auth?.user else { throw APIError.invalidResponse }
+        if let source = state.waterSource {
+            try GuestWater.merge(guestID: source, userID: user.id, defaults: defaults)
+            try persist(State(auth: state.auth))
+        }
+        defaults.set(user.email, forKey: prefix + ".email")
+        defaults.set(user.id, forKey: prefix + ".userID")
+        loginEmail = ""
+        recovery = false
+        failure = nil
+    }
+
+    @discardableResult
+    func logout() -> Task<Void, Never>? {
+        guard state.guestToken == nil else { return nil }
+        let old = state.auth
+        do { try vault.clear() }
+        catch {
+            failure = "Не удалось завершить сеанс."
+            return nil
+        }
+        defaults.removeObject(forKey: prefix + ".userID")
+        defaults.removeObject(forKey: prefix + ".email")
+        state = State()
+        revision = UUID()
+        loginEmail = ""
+        recovery = false
+        failure = nil
+        loading = false
+        // Never block the guest UI on the old account's network request.
+        return Task {
+            async let revoke: Void? = revokeSession(old)
+            await start()
+            _ = await revoke
+        }
+    }
+
+    private func revokeSession(_ previous: AuthSession?) async -> Void? {
+        guard let previous else { return nil }
+        return try? await api.authenticated(previous).logout()
+    }
+}

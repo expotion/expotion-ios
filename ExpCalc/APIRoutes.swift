@@ -17,15 +17,19 @@ final class APIRequestRedirectDelegate: NSObject, URLSessionTaskDelegate {
 actor APIRoutes {
     typealias Probe = @Sendable (URL) async -> Bool
 
+    static let productionOrigins = [
+        URL(string: "https://api-primary.expotion.tech")!,
+        URL(string: "https://api-primary-cf.expotion.tech")!,
+        URL(string: "https://api-kz.expotion.tech")!,
+        URL(string: "https://api-kz-cf.expotion.tech")!,
+        URL(string: "https://api-reserve.expotion.tech")!,
+        URL(string: "https://api-reserve-cf.expotion.tech")!,
+    ]
+
     static let production: APIRoutes = {
         let monitor = NWPathMonitor()
         let routes = APIRoutes(
-            origins: [
-                URL(string: "https://api-primary.expotion.tech")!,
-                URL(string: "https://api-primary-cf.expotion.tech")!,
-                URL(string: "https://api-reserve.expotion.tech")!,
-                URL(string: "https://api-reserve-cf.expotion.tech")!,
-            ],
+            origins: productionOrigins,
             monitor: monitor,
             probe: probeReadiness
         )
