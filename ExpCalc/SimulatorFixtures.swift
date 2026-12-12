@@ -53,6 +53,8 @@ private final class FixtureStore: @unchecked Sendable {
     private let shortBarcodeProduct = Product(
         id: "barcode-short", name: "Короткий штрихкод", barcode: "00123456", caloriesPer100g: 80
     )
+    private var sessions: [String: User] = [:]
+    private var linkedGuests: [String: String] = [:]
     private var products: [String: Product] = [:]
     private var added: [Entry] = []
     private var edits: [String: Entry] = [:]
@@ -88,7 +90,54 @@ private final class FixtureStore: @unchecked Sendable {
                 : [original]
             let encoder = JSONEncoder()
 
+            let header = request.value(forHTTPHeaderField: "Authorization")
+            func issue(_ user: User) throws -> (Int, Data) {
+                let key = UUID().uuidString
+                sessions["Bearer " + key] = user
+                return (200, try encoder.encode(AuthSession(user: user, sessionToken: key)))
+            }
+            if !url.path.hasPrefix("/api/auth/"), let id = request.value(forHTTPHeaderField: "x-user-id"),
+               (id.hasPrefix("guest-") || id == "fixture-account"), sessions[header ?? ""]?.id != id { return (401, Data()) }
             switch (request.httpMethod, url.path) {
+            case ("GET", "/api/auth/session"):
+                guard let user = sessions[header ?? ""] else { return (401, Data()) }
+                return (200, try encoder.encode(["user": user]))
+            case ("POST", "/api/auth/logout"):
+                sessions.removeValue(forKey: header ?? "")
+                return (200, Data(#"{"ok":true}"#.utf8))
+            case ("POST", "/api/auth"):
+                return (426, Data())
+            case ("POST", "/api/auth/guest"), ("POST", "/api/auth/email/request"), ("POST", "/api/auth/email/verify"):
+                guard request.value(forHTTPHeaderField: "x-user-id") == nil else { return (400, Data()) }
+                let body = try JSONDecoder().decode([String: String].self, from: requestBytes(request))
+                if body["email"] == "upgrade@example.invalid" { return (426, Data()) }
+                if url.path.hasSuffix("/request") {
+                    guard body.count == 1, body["email"] != nil else { return (400, Data()) }
+                    if body["email"] == "limited@example.invalid" {
+                        return (429, Data(#"{"error":"retry","retryAfter":27}"#.utf8))
+                    }
+                    return (200, Data(#"{"ok":true,"retryAfter":60}"#.utf8))
+                }
+                if body["guestToken"] == nil, url.path.hasSuffix("/verify"), body["code"] == "012345",
+                   let email = body["email"], header == nil {
+                    return try issue(User(id: "fixture-account", email: email))
+                }
+                guard let token = body["guestToken"], token.count == 64,
+                      token.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else { return (400, Data()) }
+                if url.path.hasSuffix("/guest") {
+                    guard linkedGuests[token] == nil else { return (409, Data()) }
+                    return try issue(User(id: "guest-" + String(token.prefix(12)), email: "private@example.invalid"))
+                }
+                guard let email = body["email"], body["code"] == "012345" else {
+                    return (400, try encoder.encode(["error": "Неверный код"]))
+                }
+                if let owner = linkedGuests[token], owner != email { return (409, Data()) }
+                let first = linkedGuests[token] == nil
+                if first && sessions[header ?? ""]?.id != "guest-" + String(token.prefix(12)) { return (401, Data()) }
+                sessions.removeValue(forKey: header ?? "")
+                linkedGuests[token] = email
+                if first && email == "lost@example.invalid" { throw URLError(.networkConnectionLost) }
+                return try issue(User(id: "fixture-account", email: email))
             case ("GET", "/api/entries"):
                 let date = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
                 let entries = (added.reversed() + diary).map { edits[$0.id] ?? $0 }

@@ -91,18 +91,19 @@ final class NutritionSurfaces {
         error = nil
     }
 
-    func signOut() async {
+    func signOut() {
         retired = true
         resetActivityPreference()
         NutritionSurfaceStore.save(nil)
         HomeData.save(nil)
         RoutineInbox.shared?.clear()
         WidgetCenter.shared.reloadAllTimelines()
-        await endActivities()
+        let previous = Set(Activity<NutritionActivityAttributes>.activities.map(\.id))
+        Task { await endActivities(ids: previous) }
     }
 
-    private func endActivities() async {
-        for activity in Activity<NutritionActivityAttributes>.activities {
+    private func endActivities(ids: Set<String>? = nil) async {
+        for activity in Activity<NutritionActivityAttributes>.activities where ids?.contains(activity.id) ?? true {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
