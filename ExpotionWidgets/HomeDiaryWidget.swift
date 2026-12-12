@@ -135,11 +135,17 @@ struct HomeProvider: AppIntentTimelineProvider {
     private func entry(_ date: Date, _ config: DiaryConfiguration, _ context: Context, preview: Bool = false) -> HomeEntry {
         let tall: Bool
         if #available(iOS 27, *) { tall = context.family == .systemExtraLargePortrait } else { tall = false }
-        let cached = NutritionSurfaceStore.load()
+        return HomeEntry.make(date, config: config, family: context.family, tall: tall, preview: preview)
+    }
+}
+
+extension HomeEntry {
+    static func make(_ date: Date, config: DiaryConfiguration, family: WidgetFamily, tall: Bool, preview: Bool) -> Self {
+        let cached = preview ? nil : NutritionSurfaceStore.load()
         let current = cached.flatMap { Calendar.current.isDate($0.day, inSameDayAs: date) ? $0 : nil }
         let data = preview ? HomeData.preview : HomeData.load()?.rolled(to: date) ?? .empty(on: date)
         return HomeEntry(date: date, data: data, nutrition: preview ? .preview : current ?? .empty(on: date),
-                         tall: tall, config: config, family: context.family, preview: preview)
+                         tall: tall, config: config, family: family, preview: preview)
     }
 }
 
@@ -160,6 +166,61 @@ struct HomeDiaryWidget: Widget {
         .configurationDisplayName("Мой день")
         .description("КБЖУ, приёмы пищи, вес и рутина. Выбери раздел и нижний блок в настройках виджета.")
         .supportedFamilies(families)
+        .contentMarginsDisabled()
+    }
+}
+
+// Keep the configurable day widget and its installed instances. Give the other
+// two small layouts their own gallery entries with fixed snapshots and routes.
+enum QuickContent: String {
+    case calories, weight
+
+    func entry(at date: Date, preview: Bool) -> HomeEntry {
+        let config = DiaryConfiguration()
+        config.smallContent = self == .calories ? .calories : .weight
+        return HomeEntry.make(date, config: config, family: .systemSmall, tall: false, preview: preview)
+    }
+}
+
+private struct QuickHomeProvider: TimelineProvider {
+    let content: QuickContent
+
+    func placeholder(in context: Context) -> HomeEntry {
+        content.entry(at: .now, preview: true)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (HomeEntry) -> Void) {
+        completion(content.entry(at: .now, preview: context.isPreview))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<HomeEntry>) -> Void) {
+        let now = Date.now
+        let next = Calendar.current.dateInterval(of: .day, for: now)!.end
+        completion(Timeline(entries: [now, next].map { content.entry(at: $0, preview: false) }, policy: .after(next)))
+    }
+}
+
+struct HomeCaloriesWidget: Widget {
+    var body: some WidgetConfiguration { QuickContent.calories.configuration }
+}
+
+struct HomeWeightWidget: Widget {
+    var body: some WidgetConfiguration { QuickContent.weight.configuration }
+}
+
+private extension QuickContent {
+    @MainActor var configuration: some WidgetConfiguration {
+        let content = self
+        return StaticConfiguration(kind: "expotion.home." + content.rawValue, provider: QuickHomeProvider(content: content)) { entry in
+            HomeDiaryView(entry: entry)
+                .containerBackground(.background, for: .widget)
+                .widgetURL(entry.destination.url)
+        }
+        .configurationDisplayName(content == .calories ? "Калории" : "Вес")
+        .description(content == .calories
+            ? "Кольцо дневной цели и оставшиеся калории. Коснись, чтобы добавить еду."
+            : "Последний замер за неделю. Коснись, чтобы записать вес.")
+        .supportedFamilies([.systemSmall])
         .contentMarginsDisabled()
     }
 }

@@ -86,8 +86,10 @@ struct HomeDiaryView: View {
     private func stats(_ scale: CGFloat) -> some View {
         let diameter = (tall ? 96 : 80) * scale
         return HStack(spacing: 16 * scale) {
-            CalorieRing(nutrition: nutrition, compact: false).frame(width: diameter, height: diameter)
-            VStack(spacing: 4 * scale) {
+            CalorieRing(nutrition: nutrition, compact: false,
+                        lineWidth: tall ? diameter * CalorieRing.homeStrokeRatio : nil)
+                .frame(width: diameter, height: diameter)
+            VStack(spacing: (tall ? 10 : 4) * scale) {
                 macro("Белки", nutrition.protein, nutrition.proteinGoal, .green)
                 macro("Жиры", nutrition.fat, nutrition.fatGoal, .orange)
                 macro("Углеводы", nutrition.carbs, nutrition.carbGoal, .purple)
@@ -336,7 +338,7 @@ private extension HomeDiaryView {
                     let size = min(geo.size.width, geo.size.height)
                     let progress = nutrition.calorieProgress
                     ZStack {
-                        CalorieProgressRing(progress: progress, width: size * 0.09,
+                        CalorieProgressRing(progress: progress, width: size * CalorieRing.homeStrokeRatio,
                                             track: .secondary.opacity(0.15),
                                             baseStyle: Color(red: 0, green: 0.71, blue: 0.32))
                         VStack(spacing: size * 0.012) {

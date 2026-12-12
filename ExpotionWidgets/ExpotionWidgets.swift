@@ -5,6 +5,8 @@ import WidgetKit
 @main
 struct ExpotionWidgets: WidgetBundle {
     var body: some Widget {
+        HomeCaloriesWidget()
+        HomeWeightWidget()
         HomeDiaryWidget()
         NutritionSummaryWidget()
         AddMealWidget()
@@ -271,7 +273,9 @@ struct CalorieRing: View {
     let nutrition: NutritionSnapshot
     let compact: Bool
 
-    private var strokeWidth: CGFloat { compact ? 3 : 5 }
+    var lineWidth: CGFloat? = nil
+    static let homeStrokeRatio: CGFloat = 0.09
+    private var strokeWidth: CGFloat { lineWidth ?? (compact ? 3 : 5) }
 
     var body: some View {
         let progress = nutrition.calorieProgress
