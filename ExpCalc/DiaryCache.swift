@@ -222,6 +222,16 @@ actor DiaryCache {
         }
     }
 
+    func knownEntry(_ id: String) -> Entry? {
+        restore()
+        return store.days.values.lazy.flatMap { $0.entries ?? [] }.first { $0.id == id }
+    }
+
+    func knownProduct(_ id: String) -> Product? {
+        restore()
+        return store.days.values.lazy.flatMap { $0.entries ?? [] }.first { $0.product.id == id }?.product
+    }
+
     func cachedEntries(_ day: String) -> [Entry]? {
         restore()
         return store.days[day]?.entries

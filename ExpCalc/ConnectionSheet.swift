@@ -25,12 +25,58 @@ enum ConnectionRegion: String, CaseIterable, Sendable {
     }
 }
 
+enum ConnectionCheck {
+    static let seconds = 25
+
+    static func probe(_ origin: URL) async -> Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-offlineDiaryFixture") { return false }
+        #endif
+        guard origin == APIClient.development else {
+            return await APIRoutes.probeReadiness(origin)
+        }
+        // The development server has no /_expotion/ready. A 401 is expected without credentials.
+        let url = origin.appending(path: "api/auth/session")
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+        request.httpShouldHandleCookies = false
+        guard let (_, response) = try? await URLSession.shared.data(
+            for: request, delegate: APIRequestRedirectDelegate.shared
+        ), let http = response as? HTTPURLResponse, http.url == url else { return false }
+        return http.statusCode == 401 || http.statusCode == 200
+    }
+
+    static func waitForRecovery(
+        origins: [URL], timeout: Duration = .seconds(seconds), interval: Duration = .seconds(5),
+        probe: @escaping APIRoutes.Probe = { await ConnectionCheck.probe($0) }
+    ) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        return await withTaskGroup(of: Bool.self) { group in
+            defer { group.cancelAll() }
+            group.addTask {
+                try? await Task.sleep(until: deadline, clock: clock)
+                return false
+            }
+            for origin in origins {
+                group.addTask {
+                    while !Task.isCancelled, clock.now < deadline {
+                        let next = clock.now.advanced(by: interval)
+                        if await probe(origin) { return !Task.isCancelled && clock.now < deadline }
+                        try? await Task.sleep(until: next, clock: clock)
+                    }
+                    return false
+                }
+            }
+            return await group.next() == true
+        }
+    }
+}
+
 struct ConnectionSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var results: [URL: Bool] = [:]
+    @State private var started = Date.now
     @State private var checking = true
-    var probe: APIRoutes.Probe = { await APIRoutes.probeReadiness($0) }
-    let retry: () -> Void
+    let close: () -> Void
+    let recovered: () -> Void
 
     var body: some View {
         ScrollView {
@@ -43,9 +89,13 @@ struct ConnectionSheet: View {
                 Text("Причина может быть в вашем VPN или интернете.")
                     .foregroundStyle(.secondary).padding(.top, 9)
                 VStack(spacing: 0) {
-                    ForEach(ConnectionRegion.allCases, id: \.self) { region in
-                        if region != .primary { Divider() }
-                        row(region)
+                    if APIClient.usesProductionRoutes {
+                        ForEach(ConnectionRegion.allCases, id: \.self) { region in
+                            if region != .primary { Divider() }
+                            row(region.title, count: region.origins.count)
+                        }
+                    } else {
+                        row("Expotion Dev", count: 1)
                     }
                 }
                 .padding(.horizontal, 15)
@@ -55,9 +105,20 @@ struct ConnectionSheet: View {
                     .fontWeight(.medium)
                 Text("Если после повторного подключения проблема остаётся, обратитесь в [службу технической поддержки](https://expotion.tech/app_support).")
                     .font(.subheadline).foregroundStyle(.secondary).tint(.green).padding(.top, 12)
-                Button(action: retry) {
-                    Text(checking ? "Проверяем подключение…" : "Повторить поиск")
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+                Button {
+                    checking = true
+                    started = .now
+                } label: {
+                    HStack(spacing: 6) {
+                        if checking {
+                            Text("Подключаемся…")
+                            Text(timerInterval: started...started.addingTimeInterval(Double(ConnectionCheck.seconds)))
+                                .monospacedDigit().frame(width: 56)
+                        } else {
+                            Text("Повторить снова")
+                        }
+                    }
+                    .font(.headline).frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.glassProminent).tint(.green)
                 .disabled(checking).padding(.top, 18)
@@ -65,7 +126,7 @@ struct ConnectionSheet: View {
             .font(.callout).multilineTextAlignment(.center)
             .padding(20)
             .overlay(alignment: .topTrailing) {
-                Button { dismiss() } label: {
+                Button(action: close) {
                     Image(systemName: "xmark").font(.system(size: 17, weight: .medium))
                         .frame(width: 44, height: 44)
                 }
@@ -74,49 +135,46 @@ struct ConnectionSheet: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents([.height(646), .large])
-        .task { await check() }
+        .background(Color.white.ignoresSafeArea())
+        .environment(\.colorScheme, .light)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(.white)
+        .task(id: started) {
+            let origins = APIClient.usesProductionRoutes
+                ? ConnectionRegion.allCases.flatMap(\.origins) : [APIClient.development]
+            let ready = await ConnectionCheck.waitForRecovery(origins: origins)
+            guard !Task.isCancelled else { return }
+            if ready {
+                if APIClient.usesProductionRoutes { await APIRoutes.production.networkChanged() }
+                guard !Task.isCancelled else { return }
+                recovered()
+            } else {
+                checking = false
+            }
+        }
     }
 
-    private func row(_ region: ConnectionRegion) -> some View {
-        let origins = region.origins
-        let up = origins.contains { results[$0] == true }
-        let pending = origins.contains { results[$0] == nil }
-        return HStack(spacing: 12) {
+    private func row(_ title: String, count: Int) -> some View {
+        HStack(spacing: 12) {
             Group {
-                if up {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                } else if pending {
+                if checking {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
             }.frame(width: 20)
-            Text(region.title).fontWeight(.medium)
+            Text(title).fontWeight(.medium)
             Spacer()
             HStack(spacing: 7) {
-                ForEach(origins, id: \.self) { url in
-                    Circle().fill(results[url] == true ? Color.green : Color.secondary.opacity(results[url] == nil ? 0.25 : 0.6))
+                ForEach(0..<count, id: \.self) { _ in
+                    Circle().fill(Color.secondary.opacity(checking ? 0.25 : 0.6))
                         .frame(width: 7, height: 7)
                 }
             }
         }
         .frame(minHeight: 47)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(region.title)
-        .accessibilityValue(up ? "Доступно" : pending ? "Проверка" : "Нет ответа")
-    }
-
-    private func check() async {
-        await withTaskGroup(of: (URL, Bool).self) { group in
-            for origin in ConnectionRegion.allCases.flatMap(\.origins) {
-                group.addTask { [probe] in (origin, await probe(origin)) }
-            }
-            for await (url, ready) in group {
-                guard !Task.isCancelled else { return }
-                results[url] = ready
-            }
-        }
-        checking = false
+        .accessibilityLabel(title)
+        .accessibilityValue(checking ? "Проверка" : "Нет ответа")
     }
 }

@@ -73,7 +73,7 @@ final class RecordDeletionUndo {
                 try await commit()
             } catch {
                 hidden.remove(id)
-                failure = error.localizedDescription
+                if let message = ConnectionRegion.inlineMessage(for: error) { failure = message }
             }
         }
     }

@@ -143,6 +143,12 @@ final class DiarySession {
     func verify(_ email: String, _ code: String) async throws {
         let before = state
         if before.guestToken != nil {
+            if let client = current, await OfflineStore.shared.pendingCount(api: client) > 0 {
+                await OfflineStore.shared.sync(api: client)
+                guard await OfflineStore.shared.pendingCount(api: client) == 0 else {
+                    throw APIError.failed(status: 409, message: "Дождитесь синхронизации дневника перед входом.")
+                }
+            }
             if let id = before.auth?.user.id, !recovery, defaults === UserDefaults.standard {
                 await HomeActionsHandler.flushMarks(userID: id)
                 if HomeData.load()?.pendingMarks?.isEmpty == false {

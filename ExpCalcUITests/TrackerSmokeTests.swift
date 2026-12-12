@@ -35,7 +35,12 @@ final class TrackerSmokeTests: XCTestCase {
         app.terminate()
         app.launchArguments.append("-offlineDiaryFixture")
         app.launch()
-        XCTAssertTrue(app.buttons["Показаны сохранённые данные · Обновить"].waitForExistence(timeout: 8))
+        let close = app.buttons["Закрыть"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Повторить снова"].exists)
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Показаны сохранённые данные · Обновить"].exists)
         XCTAssertTrue(app.buttons["diary.calorieGoal"].exists)
         XCTAssertTrue(meal.exists)
         XCTAssertTrue(app.staticTexts["165"].exists)

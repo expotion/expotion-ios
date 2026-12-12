@@ -304,7 +304,7 @@ struct VoiceCaptureView: View {
             } catch is CancellationError {
             } catch {
                 guard !Task.isCancelled else { return }
-                errorMessage = error.localizedDescription
+                errorMessage = ConnectionRegion.inlineMessage(for: error)
             }
         }
     }

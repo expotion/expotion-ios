@@ -68,7 +68,9 @@ struct VoiceMealEditorView: View {
 
     private var pendingRows: [VoiceRow] { rows.filter { !$0.saved } }
     private var canSave: Bool {
-        !pendingRows.isEmpty && pendingRows.allSatisfy { $0.weight != nil && !$0.query.isEmpty } && !saving
+        !pendingRows.isEmpty && pendingRows.allSatisfy {
+            $0.weight != nil && !$0.query.isEmpty && (!ConnectionPresenter.shared.isOffline || $0.product != nil)
+        } && !saving
     }
 
     var body: some View {
@@ -238,7 +240,7 @@ struct VoiceMealEditorView: View {
             transcript = text
             try await recognize(nil)
         } catch {
-            if !Task.isCancelled { self.error = error.localizedDescription }
+            if !Task.isCancelled { self.error = ConnectionRegion.inlineMessage(for: error) }
         }
     }
 
@@ -310,7 +312,7 @@ struct VoiceMealEditorView: View {
                         .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    if row.product != nil && !row.saved {
+                    if row.product != nil && !row.saved && !ConnectionPresenter.shared.isOffline {
                         Button {
                             row.useEstimate = true
                             row.product = nil
@@ -320,7 +322,7 @@ struct VoiceMealEditorView: View {
                         .expFont(.caption)
                     }
                     if row.product == nil && !row.saved {
-                        Text("При сохранении ИИ оценит КБЖУ и создаст продукт.")
+                        Text(ConnectionPresenter.shared.isOffline ? "Выберите сохранённый продукт." : "При сохранении ИИ оценит КБЖУ и создаст продукт.")
                             .expFont(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -539,7 +541,8 @@ struct VoiceMealEditorView: View {
                 _ = try await api.forMeal(meal).addEntry(productID: product.id, grams: weight, date: day)
                 rows[index].saved = true
             } catch {
-                rows[index].error = error.localizedDescription
+                guard !ConnectionRegion.needsCheck(error) else { return }
+                rows[index].error = ConnectionRegion.inlineMessage(for: error)
             }
         }
         if let onCollect {

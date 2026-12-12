@@ -17,6 +17,7 @@ struct TrackerView: View {
     @State private var deferredShortcut: NutritionShortcutRouter.Request?
     @State private var opensMenuOnSearchEntry = false
     @State private var signingOut = false
+    @State private var pendingLogout = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(NutritionShortcutRouter.self) private var shortcuts
     @State private var shortcutSearchID: UUID?
@@ -93,6 +94,17 @@ struct TrackerView: View {
             if scenePhase == .active && !signingOut {
                 await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity, isProMode: isProMode, revision: revision)
             }
+        }
+        .alert("Остались несохранённые изменения", isPresented: $pendingLogout) {
+            Button("Понятно", role: .cancel) {}
+        } message: {
+            Text("Дождитесь синхронизации дневника перед выходом.")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .offlineSyncFinished)) { _ in
+            guard !signingOut else { return }
+            // Refresh snapshots without dismissing an open editor.
+            revision += 1
+            goalsRevision += 1
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             refreshDiaryDate()
@@ -309,6 +321,8 @@ struct TrackerView: View {
                         ProfileAccountView(icon: Self.appIcon, email: email, onLogout: signOut)
                     case .proSettings:
                         TrackerProSettings(isEnabled: $isProMode)
+                    case .cache:
+                        CacheSettings(api: api)
                     case .activitySettings:
                         TrackerActivitySettings(
                             isEnabled: Binding(
@@ -365,6 +379,10 @@ struct TrackerView: View {
                     ProfileSettingRow(title: "Эфир активности", icon: "waveform.path", color: ExpCalcStyle.green)
                 }
                 .accessibilityIdentifier("profile.activitySettings")
+                NavigationLink(value: ProfileRoute.cache) {
+                    ProfileSettingRow(title: "Использование памяти", icon: "internaldrive.fill", color: .indigo)
+                }
+                .accessibilityIdentifier("profile.cache")
                 Button { isGoalsEditorOpen = true } label: {
                     ProfileSettingRow(title: "Цели", icon: "target", color: ExpCalcStyle.green, showsChevron: true)
                 }
@@ -451,18 +469,25 @@ struct TrackerView: View {
             currentGoals = snapshot.current
         } catch {
             guard !Task.isCancelled, selectedDay == requestedDay, goalsRevision == requestedRevision else { return }
-            goalsError = error.localizedDescription
+            goalsError = ConnectionRegion.inlineMessage(for: error)
         }
     }
 
     private func signOut() {
         guard !signingOut else { return }
         signingOut = true
-        showsNutritionActivity = false
-        ProductSearchCache.shared.clear()
-        Task { await api.diary.signOut() }
-        nutritionSurfaces.signOut()
-        onLogout()
+        Task {
+            guard await OfflineStore.shared.pendingCount(api: api) == 0 else {
+                signingOut = false
+                pendingLogout = true
+                return
+            }
+            showsNutritionActivity = false
+            ProductSearchCache.shared.clear()
+            await api.diary.signOut()
+            nutritionSurfaces.signOut()
+            onLogout()
+        }
     }
 
     private func refresh() {
@@ -491,7 +516,7 @@ struct TrackerView: View {
 }
 
 private enum ProfileRoute: Hashable {
-    case account, proSettings, activitySettings
+    case account, proSettings, activitySettings, cache
 }
 
 private struct ProfileIdentityRow: View {
@@ -934,7 +959,7 @@ private struct JournalView<Header: View>: View {
                 if key == entry.date { collapsedMeals.remove(meal) }
                 onMealsChanged()
             } catch {
-                mealError = error.localizedDescription
+                mealError = ConnectionRegion.inlineMessage(for: error)
             }
         }
     }
@@ -1039,7 +1064,7 @@ private struct JournalView<Header: View>: View {
             entries = result
         } catch {
             guard !Task.isCancelled, requestedDay == key else { return }
-            issue = error.localizedDescription
+            issue = ConnectionRegion.inlineMessage(for: error)
         }
     }
 }
