@@ -5,6 +5,7 @@ struct TrackerView: View {
     let api: APIClient
     let email: String
     let onLogout: () -> Void
+    var onLogin: (() -> Void)? = nil
 
     @AppStorage("expcalc.proMode") private var isProMode = false
     @AppStorage("expcalc.nutritionActivity.enabled") private var showsNutritionActivity = false
@@ -282,10 +283,25 @@ struct TrackerView: View {
                     .listRowSeparator(.hidden)
             }
             Section {
-                NavigationLink(value: ProfileRoute.account) {
-                    ProfileIdentityRow(icon: Self.appIcon, email: email)
+                if let onLogin {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Войдите, чтобы сохранить данные").expFont(.headline)
+                        ExpPrimaryButton(title: "Войти") {
+                            Task {
+                                await deletionUndo.finishBeforeLogin()
+                                onLogin()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("profile.login")
+                    }
+                    .padding(.vertical, 6)
+                } else {
+                    NavigationLink(value: ProfileRoute.account) {
+                        ProfileIdentityRow(icon: Self.appIcon, email: email)
+                    }
+                    .accessibilityIdentifier("profile.account")
                 }
-                .accessibilityIdentifier("profile.account")
             }
 
             Section {
@@ -320,10 +336,13 @@ struct TrackerView: View {
                     .buttonStyle(.plain)
                     Text(goalsError).expFont(.footnote).foregroundStyle(.secondary)
                 }
-                Button(role: .destructive, action: signOut) {
-                    ProfileSettingRow(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .red)
+                if onLogin == nil {
+                    Button(role: .destructive, action: signOut) {
+                        ProfileSettingRow(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .red)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("profile.logout")
                 }
-                .buttonStyle(.plain)
             }
         }
         .listStyle(.insetGrouped)

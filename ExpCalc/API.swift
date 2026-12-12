@@ -222,6 +222,11 @@ enum APIError: LocalizedError, Equatable, Sendable {
     }
 }
 
+struct AuthSession: Codable, Sendable {
+    let user: User
+    let sessionToken: String
+}
+
 struct APIClient: Sendable {
     static let usesProductionRoutes =
         Bundle.main.object(forInfoDictionaryKey: "ExpotionAPIEnvironment") as? String == "production"
@@ -230,6 +235,9 @@ struct APIClient: Sendable {
     private let baseURL: URL
     private let session: URLSession
     private let routes: APIRoutes?
+    private var bearer: String?
+    private var expired: (@Sendable () async -> Void)?
+    private static let development = URL(string: "https://1337.expotion.tech")!
 
     init(
         baseURL: URL? = nil,
@@ -237,17 +245,64 @@ struct APIClient: Sendable {
         session: URLSession = .shared,
         routes: APIRoutes? = nil
     ) {
-        self.baseURL = baseURL ?? URL(string: "https://1337.expotion.tech")!
+        self.baseURL = baseURL ?? Self.development
         self.userID = userID
         self.session = session
         self.routes = routes ?? (baseURL == nil && Self.usesProductionRoutes ? .production : nil)
     }
 
-    func login(email: String) async throws -> User {
-        let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !email.isEmpty else { throw APIError.invalidRequest }
-        let response: UserEnvelope = try await sendJSON("auth", method: "POST", body: ["email": email])
+    func authenticated(_ auth: AuthSession, expired: (@Sendable () async -> Void)? = nil) -> APIClient {
+        var client = APIClient(baseURL: baseURL, userID: auth.user.id, session: session, routes: routes)
+        client.bearer = auth.sessionToken
+        client.expired = expired
+        return client
+    }
+
+    private func trusted(_ origin: URL) -> Bool {
+        #if DEBUG
+        if origin.absoluteString == "https://fixture.invalid", session.configuration.protocolClasses?.isEmpty == false {
+            return true
+        }
+        #endif
+        return Self.usesProductionRoutes ? APIRoutes.productionOrigins.contains(origin) : origin == Self.development
+    }
+
+    func currentUser() async throws -> User {
+        let response: UserEnvelope = try await send("auth/session")
+        guard response.user.id == userID else { throw APIError.invalidResponse }
         return response.user
+    }
+
+    func logout() async throws {
+        struct Response: Decodable { let ok: Bool }
+        let response: Response = try await send("auth/logout", method: "POST")
+        guard response.ok else { throw APIError.invalidResponse }
+    }
+
+    func guest(token: String) async throws -> AuthSession {
+        let response: AuthSession = try await sendJSON("auth/guest", method: "POST", body: ["guestToken": token])
+        guard !response.user.id.isEmpty, !response.sessionToken.isEmpty else { throw APIError.invalidResponse }
+        return response
+    }
+
+    func requestCode(email: String) async throws -> Int {
+        struct Response: Decodable { let ok: Bool; let retryAfter: Int? }
+        let response: Response = try await sendJSON("auth/email/request", method: "POST", body: ["email": email])
+        guard response.ok else { throw APIError.invalidResponse }
+        return max(1, response.retryAfter ?? 60)
+    }
+
+    func verify(email: String, code: String, guestToken: String?) async throws -> AuthSession {
+        guard code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }) else {
+            throw APIError.invalidRequest
+        }
+        var body = ["email": email, "code": code]
+        body["guestToken"] = guestToken
+        let response: AuthSession = try await sendJSON("auth/email/verify", method: "POST", body: body)
+        guard !response.user.id.isEmpty, !response.user.email.isEmpty, !response.sessionToken.isEmpty else {
+            throw APIError.invalidResponse
+        }
+        return response
     }
 
     func entries(date: String) async throws -> [Entry] {
@@ -470,19 +525,34 @@ struct APIClient: Sendable {
         guard let url = address.url else { throw APIError.invalidRequest }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = method
-        if routes != nil { request.httpShouldHandleCookies = false }
+        let isAuth = path.hasPrefix("auth/")
+        if bearer != nil || isAuth {
+            guard trusted(origin) else { throw APIError.invalidRequest }
+            request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        }
+        if let bearer, path != "auth/email/request", path != "auth/guest" {
+            request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
+        }
+        if routes != nil || isAuth || bearer != nil { request.httpShouldHandleCookies = false }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(userID, forHTTPHeaderField: "x-user-id")
+        if !isAuth { request.setValue(userID, forHTTPHeaderField: "x-user-id") }
         if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         request.httpBody = body
 
         try Task.checkCancellation()
-        let delegate = routes == nil ? nil : APIRequestRedirectDelegate.shared
+        let delegate = routes == nil && !isAuth && bearer == nil ? nil : APIRequestRedirectDelegate.shared
         let (data, response) = try await session.data(for: request, delegate: delegate)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         let decoder = JSONDecoder()
         guard (200..<300).contains(http.statusCode) else {
-            let message = (try? decoder.decode(ErrorEnvelope.self, from: data))?.error ?? ""
+            if http.statusCode == 401, !isAuth { await expired?() }
+            let failure = try? decoder.decode(ErrorEnvelope.self, from: data)
+            if isAuth && http.statusCode == 426 {
+                throw APIError.failed(status: 426, message: "Обновите Expotion, чтобы войти по коду из письма.")
+            }
+            if isAuth && http.statusCode == 429 { throw EmailRateLimit(seconds: max(1, failure?.retryAfter ?? 60)) }
+            let message = failure?.error ?? ""
             throw APIError.failed(status: http.statusCode, message: message)
         }
         do {
@@ -496,7 +566,8 @@ struct APIClient: Sendable {
 private struct NewEntry: Encodable { let productId: String; let grams: Double; let date: String }
 private struct EntryEdit: Encodable { let id: String; let grams: Double; let productId: String? }
 private struct NewWeight: Encodable { let kg: Double; let date: String }
-private struct ErrorEnvelope: Decodable { let error: String }
+struct EmailRateLimit: Error { let seconds: Int }
+private struct ErrorEnvelope: Decodable { let error: String; let retryAfter: Int? }
 private struct SuccessEnvelope: Decodable { let success: Bool }
 private struct UserEnvelope: Decodable { let user: User }
 private struct EntriesEnvelope: Decodable { let entries: [Entry] }
