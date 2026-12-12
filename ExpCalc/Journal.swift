@@ -639,15 +639,19 @@ private struct JournalView<Header: View>: View {
             HStack(spacing: 6) {
                 ExpIconButton(title: "Предыдущий день", icon: "chevron.left", size: ExpCalcStyle.dayControlSize) { move(-1) }
                 Button { showCalendar = true } label: {
-                    Label(isToday ? "Сегодня" : "Дата", fixedSymbol: "calendar", size: 14)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: dateControlHeight)
+                    ViewThatFits(in: .horizontal) {
+                        Label(isToday ? "Сегодня" : "Дата", fixedSymbol: "calendar", size: 14)
+                            .fixedSize(horizontal: true, vertical: false)
+                        ExpSymbol("calendar", size: 14)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: dateControlHeight)
                 }
                 .expFont(.caption, weight: .medium)
                 .foregroundStyle(.primary)
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .capsule)
+                .accessibilityLabel(isToday ? "Сегодня" : "Дата")
                 .accessibilityIdentifier("diary.calendar")
                 ExpIconButton(title: "Следующий день", icon: "chevron.right", size: ExpCalcStyle.dayControlSize) { move(1) }
                     .disabled(isToday).opacity(isToday ? 0.45 : 1)
@@ -685,7 +689,7 @@ private struct JournalView<Header: View>: View {
             }
         }
     }
-    .frame(maxWidth: 680).padding(.horizontal, 16).padding(.bottom, 12)
+    .frame(maxWidth: textSize.isAccessibilitySize ? 680 : 560).padding(.horizontal, 16).padding(.bottom, 12)
     .frame(maxWidth: .infinity)
     }
 
@@ -1118,6 +1122,8 @@ private struct SummaryView: View {
             HStack(spacing: 4) {
                 Circle().fill(color).frame(width: 6, height: 6)
                 Text(name).expFont(.caption).foregroundStyle(.secondary)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.75)
             }
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(format(value, 1))

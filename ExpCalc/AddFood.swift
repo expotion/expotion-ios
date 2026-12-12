@@ -56,7 +56,7 @@ struct AddFoodView: View {
     @State private var selectedResultOffset: CGFloat?
     @State private var offsetToRestore: CGFloat?
     @State private var hasScrolledSearch = false
-    @State private var keyboardVisible = false
+    @State private var editedSearch = false
     @State private var focusOnEntry: Bool
     @State private var scansOnEntry: Bool
 
@@ -131,7 +131,7 @@ struct AddFoodView: View {
                 }
                 .onChange(of: meal) { _, _ in draftMeal = nil }
                 .onChange(of: searching) { _, active in
-                    if active { quickID = nil }
+                    if active { quickID = nil } else { editedSearch = false }
                 }
                 .sheet(isPresented: Binding(
                     get: { sheet != nil },
@@ -284,7 +284,7 @@ struct AddFoodView: View {
         VStack(spacing: 8) {
             if collecting {
                 MealSearchHeader(count: basket.items.count, meal: $meal, saving: basket.saving,
-                                 showActions: !(searching && keyboardVisible), review: {
+                                 showActions: !searching || !editedSearch || term.isEmpty, review: {
                     searching = false
                     quickID = nil
                     sheet = .basket
@@ -306,6 +306,7 @@ struct AddFoodView: View {
                 .scrollBounceBehavior(.always)
                 .contentMargins(.bottom, ExpCalcStyle.composerScrollInset, for: .scrollContent)
         }
+            .frame(maxWidth: 680)
             .overlay(alignment: .bottom) {
                 TrackerComposer(
                     identifierPrefix: "food",
@@ -317,13 +318,8 @@ struct AddFoodView: View {
                 }
                 .disabled(resolving)
             }
+            .frame(maxWidth: .infinity)
             .background(ExpCalcStyle.canvas.ignoresSafeArea())
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                keyboardVisible = true
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                keyboardVisible = false
-            }
             .task {
                 guard focusOnEntry else { return }
                 focusOnEntry = false
@@ -400,7 +396,13 @@ struct AddFoodView: View {
     }
 
     private var searchField: some View {
-        TextField("Поиск продукта", text: $query)
+        TextField("Поиск продукта", text: Binding(
+            get: { query },
+            set: { value in
+                if value != query { editedSearch = true }
+                query = value
+            }
+        ))
             .expFont(.body)
             .submitLabel(.search)
             .focused($searching)
