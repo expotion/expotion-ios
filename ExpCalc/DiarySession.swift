@@ -10,6 +10,14 @@ final class DiarySession {
         var waterSource: String?
     }
 
+    struct PendingLogin: Codable, Equatable {
+        let email: String
+        let expiresAt: Date
+        let resendAt: Date
+    }
+
+    private let pendingVault: SessionVault
+    private(set) var pendingLogin: PendingLogin?
     private let defaults: UserDefaults
     private let prefix: String
     private let vault: SessionVault
@@ -55,6 +63,7 @@ final class DiarySession {
         let key = prefix + ".installation"
         let installation = defaults.string(forKey: key) ?? UUID().uuidString
         defaults.set(installation, forKey: key)
+        pendingVault = SessionVault(service: prefix + ".login." + installation)
         vault = SessionVault(service: prefix + ".session." + installation)
     }
 
@@ -69,6 +78,9 @@ final class DiarySession {
         defer { loading = false }
         failure = nil
         do {
+            if let saved = try pendingVault.load() {
+                pendingLogin = try? JSONDecoder().decode(PendingLogin.self, from: saved)
+            }
             if let data = try vault.load() {
                 state = try JSONDecoder().decode(State.self, from: data)
             } else if let id = defaults.string(forKey: prefix + ".userID"), !id.isEmpty {
@@ -87,6 +99,7 @@ final class DiarySession {
             } else if let auth = state.auth {
                 do {
                     _ = try await api.authenticated(auth).currentUser()
+                    if state.guestToken == nil && pendingLogin != nil { cancelLogin() }
                 } catch APIError.failed(status: 401, message: _) {
                     try await renew(auth)
                 } catch APIError.invalidResponse {
@@ -137,7 +150,19 @@ final class DiarySession {
     }
 
     func request(_ email: String) async throws -> Int {
-        try await api.requestCode(email: email)
+        let retry = try await api.requestCode(email: email)
+        try Task.checkCancellation()
+        let sent = Date.now
+        let pending = PendingLogin(email: email, expiresAt: sent.addingTimeInterval(600),
+                                   resendAt: sent.addingTimeInterval(TimeInterval(retry)))
+        try pendingVault.save(JSONEncoder().encode(pending))
+        pendingLogin = pending
+        return retry
+    }
+
+    func cancelLogin() {
+        pendingLogin = nil
+        try? pendingVault.clear()
     }
 
     func verify(_ email: String, _ code: String) async throws {
@@ -184,6 +209,7 @@ final class DiarySession {
 
     private func finishTransfer() throws {
         guard let user = state.auth?.user else { throw APIError.invalidResponse }
+        cancelLogin()
         if let source = state.waterSource {
             try DiaryCache.mergeGuest(guestID: source, userID: user.id, environment: api.cacheEnvironment)
             try GuestWater.merge(guestID: source, userID: user.id, defaults: defaults)
@@ -210,6 +236,7 @@ final class DiarySession {
             failure = "Не удалось завершить сеанс."
             return nil
         }
+        cancelLogin()
         defaults.removeObject(forKey: prefix + ".userID")
         defaults.removeObject(forKey: prefix + ".email")
         state = State()

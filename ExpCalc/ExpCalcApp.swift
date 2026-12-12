@@ -1,9 +1,14 @@
+import TipKit
 import SwiftUI
 import UIKit
 
 @main
 struct ExpCalcApp: App {
     @UIApplicationDelegateAdaptor(ExpCalcAppDelegate.self) private var appDelegate
+
+    init() {
+        try? Tips.configure()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -104,7 +109,7 @@ private struct SessionView: View {
     @State private var session: DiarySession = {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-guestLoginFixture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
-            let suite = UUID().uuidString
+            let suite = UserDefaults.standard.string(forKey: "guestLoginSuite").flatMap(UUID.init(uuidString:))?.uuidString ?? UUID().uuidString
             return DiarySession(api: SimulatorFixtures.api, defaults: UserDefaults(suiteName: suite)!)
         }
         #endif
@@ -141,9 +146,15 @@ private struct SessionView: View {
                 ProgressView()
             }
         }
-        .task { await session.start() }
-        .sheet(isPresented: $login) {
-            EmailLoginSheet(request: session.request, verify: session.verify, initialEmail: session.loginEmail)
+        .task {
+            await session.start()
+            if session.pendingLogin != nil && (session.account == nil || session.recovery) {
+                login = true
+            }
+        }
+        .sheet(isPresented: $login, onDismiss: session.cancelLogin) {
+            EmailLoginSheet(request: session.request, verify: session.verify, initialEmail: session.loginEmail,
+                            pending: session.pendingLogin, cancelPending: session.cancelLogin)
         }
     }
 }
