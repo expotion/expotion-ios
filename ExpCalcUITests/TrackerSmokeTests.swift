@@ -605,7 +605,10 @@ final class TrackerSmokeTests: XCTestCase {
         let summary = app.descendants(matching: .any)["water.summary"].firstMatch
         XCTAssertTrue(summary.waitForExistence(timeout: 8))
         let initialValue = summary.value as? String
-        app.buttons["water.quick.50"].tap()
+        let preset = app.buttons["water.quick.50"]
+        for _ in 0..<3 where !preset.isHittable { app.swipeUp() }
+        XCTAssertTrue(preset.isHittable)
+        preset.tap()
         XCTAssertNotEqual(summary.value as? String, initialValue)
         XCTAssertFalse(app.buttons["Отменить"].exists)
 
@@ -631,7 +634,10 @@ final class TrackerSmokeTests: XCTestCase {
 
         let summary = app.descendants(matching: .any)["water.summary"].firstMatch
         XCTAssertTrue(summary.waitForExistence(timeout: 8))
-        app.buttons["water.quick.500"].tap()
+        let preset = app.buttons["water.quick.500"]
+        for _ in 0..<3 where !preset.isHittable { app.swipeUp() }
+        XCTAssertTrue(preset.isHittable)
+        preset.tap()
         let volumeAfterAdding = summary.value as? String
         XCTAssertFalse(app.buttons["recordDeletion.undo"].exists)
         summary.tap()
