@@ -1,6 +1,6 @@
 import SwiftUI
 
-private struct WaterEntry: Codable, Identifiable {
+struct WaterEntry: Codable, Identifiable {
     var id = UUID()
     let milliliters: Int
     let hour: Int

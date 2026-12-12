@@ -58,11 +58,16 @@ final class RecordDeletionUndo {
         failure = nil
     }
 
+    func finishBeforeLogin() async {
+        if let timer, pending.isEmpty { await timer.value }
+        timer?.cancel()
+        await commitPending()
+    }
+
     private func commitPending() async {
         let deletions = pending
         pending.removeAll()
         banner = nil
-        timer = nil
         for (id, commit) in deletions {
             do {
                 try await commit()
