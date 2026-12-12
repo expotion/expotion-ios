@@ -7,12 +7,6 @@ struct ExpCalcApp: App {
     @UIApplicationDelegateAdaptor(ExpCalcAppDelegate.self) private var appDelegate
 
     init() {
-        #if DEBUG
-        let args = ProcessInfo.processInfo.arguments
-        if args.contains("-guestLoginFixture") && args.contains("-resetGuestTip") {
-            try? Tips.resetDatastore()
-        }
-        #endif
         try? Tips.configure()
     }
 

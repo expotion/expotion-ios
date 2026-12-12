@@ -3,23 +3,25 @@ import UIKit
 
 final class GuestLoginTests: XCTestCase {
     @MainActor
-    private func launchGuest(suite: UUID? = nil, resetTip: Bool = false) -> XCUIApplication {
+    private func launchGuest(suite: UUID? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-guestLoginFixture", "-expcalc.proMode", "YES"]
         if let suite {
             app.launchArguments += ["-guestLoginSuite", suite.uuidString]
         }
-        if resetTip { app.launchArguments.append("-resetGuestTip") }
         app.launch()
         return app
     }
 
     @MainActor
-    private func openGuestLogin(suite: UUID? = nil, resetTip: Bool = false) -> XCUIApplication {
-        let app = launchGuest(suite: suite, resetTip: resetTip)
-        if resetTip {
-            XCTAssertTrue(app.buttons["diary.guestLogin"].waitForExistence(timeout: 8))
+    private func openGuestLogin(suite: UUID? = nil, dismissTip: Bool = false) -> XCUIApplication {
+        let app = launchGuest(suite: suite)
+        if dismissTip {
+            let tip = app.buttons["diary.guestLogin"]
+            XCTAssertTrue(tip.waitForExistence(timeout: 8))
+            app.buttons["diary.dismissGuestTip"].tap()
+            XCTAssertTrue(tip.waitForNonExistence(timeout: 5))
         }
         let profile = app.buttons["tracker.tab.profile"]
         XCTAssertTrue(profile.waitForExistence(timeout: 8))
@@ -63,7 +65,7 @@ final class GuestLoginTests: XCTestCase {
 
     @MainActor
     func testGuestTipOpensLoginAndStaysDismissedAfterRelaunch() {
-        let app = launchGuest(suite: UUID(), resetTip: true)
+        let app = launchGuest(suite: UUID())
         let tip = app.buttons["diary.guestLogin"]
         let close = app.buttons["diary.dismissGuestTip"]
         let email = app.textFields["login.email"]
@@ -82,7 +84,6 @@ final class GuestLoginTests: XCTestCase {
         XCTAssertFalse(email.exists)
 
         app.terminate()
-        app.launchArguments.removeAll { $0 == "-resetGuestTip" }
         app.launch()
         XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 8))
         XCTAssertFalse(tip.waitForExistence(timeout: 2))
@@ -174,7 +175,7 @@ final class GuestLoginTests: XCTestCase {
 
     @MainActor
     func testGuestCanCancelThenSignInWithLeadingZeroCode() {
-        let app = openGuestLogin(resetTip: true)
+        let app = openGuestLogin(dismissTip: true)
         let profile = app.buttons["tracker.tab.profile"]
         let login = app.buttons["profile.login"]
         let account = app.descendants(matching: .any)["profile.account"]
@@ -211,6 +212,8 @@ final class GuestLoginTests: XCTestCase {
         XCTAssertTrue(logout.waitForExistence(timeout: 5))
         logout.tap()
         XCTAssertTrue(logout.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["diary.guestLogin"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["diary.dismissGuestTip"].exists)
         XCTAssertTrue(profile.waitForExistence(timeout: 5))
         profile.tap()
         XCTAssertTrue(login.waitForExistence(timeout: 5))

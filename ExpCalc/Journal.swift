@@ -639,7 +639,10 @@ private struct JournalView<Header: View>: View {
     @State private var mealError: String?
     @State private var mealRowFrames: [String: CGRect] = [:]
     @State private var showGuestTip = false
-    private let guestTip = GuestDiaryTip()
+    // A logout creates a new guest diary. A relaunch keeps the same guest ID.
+    private var guestTip: GuestDiaryTip {
+        GuestDiaryTip(id: "guest-diary-login." + (api.userID ?? "local"))
+    }
     @State private var summaryCache: [String: DaySummary] = [:]
     @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
     let api: APIClient
@@ -684,7 +687,7 @@ private struct JournalView<Header: View>: View {
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .contentShape(Rectangle())
         .simultaneousGesture(daySwipe)
-        .task(id: onLogin != nil) {
+        .task(id: onLogin == nil ? nil : guestTip.id) {
             guard onLogin != nil else { return }
             for await show in guestTip.shouldDisplayUpdates {
                 showGuestTip = show
@@ -1185,6 +1188,7 @@ private struct SummaryView: View {
 }
 
 private struct GuestDiaryTip: Tip {
+    let id: String
     var title: Text { Text("Ваш дневник привязан к этому устройству.") }
     var message: Text? {
         Text("\(Text("Войдите в аккаунт").foregroundStyle(ExpCalcStyle.green).fontWeight(.semibold)), чтобы не потерять данные.")
@@ -1232,7 +1236,7 @@ private struct GuestDiaryPrompt: View {
                     .contentShape(Rectangle())
             }
             .padding(5)
-            .accessibilityLabel("Скрыть навсегда на этом устройстве")
+            .accessibilityLabel("Скрыть для этого дневника")
             .accessibilityIdentifier("diary.dismissGuestTip")
         }
         .buttonStyle(.plain)
