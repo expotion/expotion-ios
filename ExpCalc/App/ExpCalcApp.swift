@@ -80,7 +80,7 @@ private struct SessionView: View {
                 ProgressView()
             }
         }
-        .task {
+        .task { [session] in
             ConnectionPresenter.shared.verifyRecovery = { [weak session] reads in
                 guard let session else { return false }
                 guard await session.resumeAfterConnectionFailure() else { return false }
