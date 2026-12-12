@@ -40,7 +40,7 @@ final class NutritionSurfaces {
         if let routines, completionRevision == HomeActionsHandler.completionRevision {
             let items = routines.first { $0.date == key }?.items ?? []
             home.tasks = items.map { HomeTask(id: $0.id, title: String($0.title.prefix(120)), completed: $0.completed) }
-            snapshot.upcomingRoutines = home.tasks.lazy.filter { !$0.completed }.prefix(4).map(\.title)
+            snapshot.upcomingRoutines = home.upcomingRoutineTitles
         } else {
             snapshot.upcomingRoutines = cached?.upcomingRoutines
         }

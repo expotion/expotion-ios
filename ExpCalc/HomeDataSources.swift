@@ -3,10 +3,10 @@ import Foundation
 extension HomeData {
     mutating func updateWater(userID: String?, defaults: UserDefaults = .standard) {
         struct Portion: Decodable { let milliliters: Int }
-        let prefix = "expcalc.water.\(userID ?? "local")"
-        let goal = defaults.integer(forKey: "\(prefix).goal")
-        waterGoal = goal > 0 ? Double(goal) : 2_000
-        let key = "\(prefix).entries.\(DiaryDay.key(day))"
+        let keys = WaterKeys(userID: userID)
+        let goal = defaults.integer(forKey: keys.goal)
+        waterGoal = Double(goal > 0 ? goal : WaterVolume.defaultGoal)
+        let key = keys.entries(dayKey: DiaryDay.key(day))
         let portions = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Portion].self, from: $0) }
         water = portions?.reduce(0.0) { $0 + Double($1.milliliters) } ?? 0
     }

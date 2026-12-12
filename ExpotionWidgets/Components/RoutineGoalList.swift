@@ -1,0 +1,33 @@
+import SwiftUI
+
+struct RoutineGoalList: View {
+    let titles: [String]
+    let compact: Bool
+
+    var body: some View {
+        let visibleTitles = Array(titles.prefix(compact ? 3 : HomeData.activityTaskLimit))
+        VStack(alignment: .leading, spacing: compact ? 2 : 4) {
+            if visibleTitles.isEmpty {
+                Text("Нет незакрытых целей")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            } else {
+                ForEach(visibleTitles.indices, id: \.self) { index in
+                    HStack(spacing: compact ? 3 : 6) {
+                        Image(systemName: "circle")
+                            .font(.system(size: compact ? 6 : 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Text(visibleTitles[index])
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .font(.system(size: compact ? 10 : 14, weight: .medium))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Цели рутины")
+        .accessibilityValue(visibleTitles.isEmpty ? "Нет незакрытых целей" : visibleTitles.joined(separator: ", "))
+    }
+}

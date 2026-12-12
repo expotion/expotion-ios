@@ -2,7 +2,7 @@ import Foundation
 
 struct ProductRepository: Sendable {
     let context: RepositoryContext
-    static let pageSize = 50
+    static let pageSize = CatalogCachePolicy.searchResultLimit
     private static let maximumServingOptions = 15
     private static let maximumServingAmount: Double = 100_000
 

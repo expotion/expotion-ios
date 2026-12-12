@@ -20,13 +20,7 @@ enum HomeActionsHandler {
 
     static func addWater(day: Date, session: String) throws {
         guard let (userID, _) = context(day: day, session: session) else { return }
-        let key = "expcalc.water.\(userID).entries.\(DiaryDay.key(day))"
-        let defaults = UserDefaults.standard
-        var entries = try defaults.data(forKey: key).map { try JSONDecoder().decode([WaterEntry].self, from: $0) } ?? []
-        let time = Calendar.current.dateComponents([.hour, .minute], from: .now)
-        guard let hour = time.hour, let minute = time.minute else { return }
-        entries.append(WaterEntry(milliliters: 250, hour: hour, minute: minute))
-        defaults.set(try JSONEncoder().encode(entries), forKey: key)
+        try WaterDayStore(day: day, userID: userID).add(milliliters: 250, at: .now)
         NutritionSurfaces().refreshWater(userID: userID)
     }
 

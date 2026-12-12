@@ -1,0 +1,101 @@
+import SwiftUI
+
+struct FoodSearchResults: View {
+    @Environment(RecordDeletionUndo.self) private var deletionUndo
+    let api: APIClient
+    let model: FoodSearchModel
+    @Bindable var navigation: FoodSearchCoordinator
+    @FocusState.Binding var searching: Bool
+    let collecting: Bool
+    let resolving: Bool
+    let choose: (Product) -> Void
+    let onQuickAdd: (Product, Double) -> Void
+
+    private static let placeholderInset: CGFloat = 45
+    private var term: String { model.term }
+
+    var body: some View {
+        ScrollView {
+            searchContent.padding(.horizontal, 18)
+        }
+        .scrollPosition($navigation.resultScroll)
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting {
+                navigation.hasScrolledSearch = true
+            }
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+        } action: { _, offset in
+            navigation.updateOffset(offset)
+        }
+        .onAppear(perform: navigation.restoreScroll)
+        .scrollDismissesKeyboard(collecting && searching ? .immediately : .interactively)
+    }
+
+    private var searchContent: some View {
+        let products = model.results { deletionUndo.isHidden(.meal($0)) }
+        return LazyVStack(alignment: .leading, spacing: ExpCalcStyle.productCardSpacing) {
+            if !products.isEmpty {
+                if term.isEmpty {
+                    Text("История продуктов")
+                        .expFont(.caption, weight: .medium).foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                }
+                ForEach(products, id: \.id) { product in
+                    resultCard(product)
+                }
+            } else if model.isLoading {
+                ProgressView(term.isEmpty ? "Загружаем историю" : "Ищем продукты")
+                    .frame(maxWidth: .infinity).padding(.vertical, Self.placeholderInset)
+            } else {
+                Text(term.isEmpty ? "В истории пока нет продуктов" : "По запросу «\(term)» ничего нет")
+                    .expFont(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).multilineTextAlignment(.center)
+                    .padding(.vertical, Self.placeholderInset)
+            }
+
+        }
+        .padding(.bottom, 12)
+        .disabled(resolving)
+    }
+
+    private func resultCard(_ product: Product) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    navigation.quickID = nil
+                    choose(product)
+                } label: {
+                    ProductNutritionRow(product: product)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("food.result.\(product.id)")
+                if collecting {
+                    Button {
+                        searching = false
+                        navigation.quickID = navigation.quickID == product.id ? nil : product.id
+                    } label: {
+                        Image(systemName: navigation.quickID == product.id ? "minus.circle" : "plus.circle")
+                            .font(.system(size: 32, weight: .light))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(ExpCalcStyle.green)
+                    .accessibilityLabel(navigation.quickID == product.id ? "Свернуть" : "Добавить \(product.name)")
+                    .accessibilityIdentifier("food.quick.\(product.id)")
+                }
+            }
+            if navigation.quickID == product.id {
+                Divider()
+                QuickPortion(product: product, api: api) { grams in
+                    onQuickAdd(product, grams)
+                }
+                .id(product.id)
+            }
+        }
+        .padding(13)
+        .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
+    }
+}

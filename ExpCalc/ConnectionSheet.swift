@@ -20,8 +20,7 @@ enum ConnectionRegion: String, CaseIterable, Sendable {
     }
 
     static func needsCheck(_ error: Error) -> Bool {
-        if case APIError.noReadyRoute = error { return true }
-        return APIRoutes.shouldSwitch(after: error)
+        HTTPPolicy.needsCheck(error)
     }
 }
 

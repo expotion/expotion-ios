@@ -12,7 +12,6 @@ struct APIClient: Sendable {
     var managedConnection: Bool { context.session.managedConnection }
     var replaying: Bool { context.replaying }
     var diary: DiaryCache { context.diary }
-    private(set) var selectedMeal: MealType?
 
     init(
         baseURL: URL? = nil,
@@ -36,12 +35,6 @@ struct APIClient: Sendable {
     var onlineOnly: APIClient {
         var client = self
         client.context.replaying = true
-        return client
-    }
-
-    func forMeal(_ meal: MealType) -> APIClient {
-        var client = self
-        client.selectedMeal = meal
         return client
     }
 
@@ -85,12 +78,6 @@ extension APIClient {
 
     func entries(from: String, to: String) async throws -> [Entry] {
         try await diaryRepository.entries(from: from, to: to)
-    }
-
-    func addEntry(productID: String, grams: Double, date: String) async throws -> Entry {
-        try await diaryRepository.addEntry(
-            productID: productID, grams: grams, date: date, meal: selectedMeal ?? MealType.inferred(at: .now)
-        )
     }
 
     func moveEntry(_ entry: Entry, to meal: MealType) async throws -> Entry {

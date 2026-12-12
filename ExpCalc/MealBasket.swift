@@ -33,10 +33,9 @@ final class MealBasket {
     }
 
     func save(api: APIClient, day: String, meal: MealType) async throws {
-        let client = api.forMeal(meal)
         try await save { item in
-            let product = try await materializeMealProduct(item.product, api: client)
-            _ = try await client.addEntry(productID: product.id, grams: item.grams, date: day)
+            let product = try await materializeMealProduct(item.product, api: api)
+            _ = try await api.diaryRepository.addEntry(productID: product.id, grams: item.grams, date: day, meal: meal)
         }
     }
 

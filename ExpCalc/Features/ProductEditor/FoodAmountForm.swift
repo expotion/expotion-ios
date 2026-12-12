@@ -1,0 +1,279 @@
+import SwiftUI
+
+struct FoodAmountForm: View {
+    @Environment(RecordDeletionUndo.self) private var deletionUndo
+    private let original: Product
+    @State private var copySource: Product?
+    @State private var edited: Product?
+    private var product: Product { edited ?? original }
+    let title: String
+    let buttonTitle: String
+    let diary: PortionDiary
+    let onBack: (() -> Void)?
+    let backToDraft: Bool
+    let onClose: () -> Void
+    let onDelete: (() async throws -> Void)?
+    let onSubmit: (Product, Double, MealType) async throws -> Void
+    let onCopy: ((Product) -> Void)?
+    let initialMeal: MealType?
+    @State private var chosenMeal: MealType?
+    @Binding private var draftMeal: MealType?
+    @Binding private var draftGrams: String?
+
+    @State private var selection: PortionSelection
+    @State private var saving = false
+    @State private var failure: String?
+    @State private var dayEntries: [Entry] = []
+    @State private var dayGoals: Goals?
+    @State private var confirmingDelete = false
+    @FocusState private var amountFocused: Bool
+
+    init(
+        product: Product,
+        title: String,
+        buttonTitle: String,
+        initialGrams: Double? = nil,
+        initialMeal: MealType? = nil,
+        onCopy: ((Product) -> Void)? = nil,
+        diary: PortionDiary,
+        onBack: (() -> Void)? = nil,
+        backToDraft: Bool = false,
+        onClose: @escaping () -> Void,
+        onDelete: (() async throws -> Void)? = nil,
+        draftGrams: Binding<String?> = .constant(nil),
+        draftMeal: Binding<MealType?> = .constant(nil),
+        onSubmit: @escaping (Product, Double, MealType) async throws -> Void
+    ) {
+        self.original = product
+        self.title = title
+        self.buttonTitle = buttonTitle
+        self.diary = diary
+        self.onBack = onBack
+        self.backToDraft = backToDraft
+        self.onClose = onClose
+        self.onDelete = onDelete
+        self.onSubmit = onSubmit
+        self.initialMeal = initialMeal
+        self.onCopy = onCopy
+        _draftMeal = draftMeal
+        _chosenMeal = State(initialValue: draftMeal.wrappedValue)
+        _draftGrams = draftGrams
+        _dayEntries = State(initialValue: diary.snapshot?.entries ?? [])
+        _dayGoals = State(initialValue: diary.snapshot?.entries == nil ? nil : diary.snapshot?.goals)
+        let text = draftGrams.wrappedValue ?? initialGrams.map { $0.formatted(.number.grouping(.never)) } ?? ""
+        _selection = State(initialValue: PortionSelection(grams: text))
+    }
+
+    private var amount: Double? { selection.amount }
+    private var defaultServing: ProductServing? { product.defaultServing ?? selection.detailedServing }
+    private var servingOptions: [ProductServing] { selection.options(for: product) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .top, spacing: 8) {
+                        FoodProductTitle(product: product)
+                        Spacer(minLength: 0)
+                        ExpIconButton(title: "Редактировать копию продукта", icon: "pencil", size: ExpCalcStyle.dayControlSize) {
+                            amountFocused = false
+                            var source = product
+                            source.serving = defaultServing
+                            source.servings = servingOptions
+                            copySource = source
+                        }
+                        .accessibilityIdentifier("food.editCopy")
+                        .disabled(saving)
+                    }
+                    FoodProductNutrients(product: product, serving: defaultServing)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
+
+                MealPicker(selection: $chosenMeal, initial: initialMeal)
+                    .disabled(saving)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(onDelete == nil ? "Граммовка" : "Граммы")
+                        .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    if !servingOptions.isEmpty {
+                        quickServingButtons
+                    }
+                    HStack(spacing: 8) {
+                        TextField(selection.selectedServing == nil ? "Граммы" : "Количество", text: $selection.grams, prompt: Text("0"))
+                            .keyboardType(.decimalPad)
+                            .focused($amountFocused)
+                            .multilineTextAlignment(.center)
+                            .expFont(.title2, weight: .semibold).monospacedDigit()
+                            .accessibilityIdentifier("foodAmount")
+                        if servingOptions.isEmpty {
+                            Text("г").foregroundStyle(.secondary)
+                        } else {
+                            servingPicker
+                        }
+                    }
+                    .expInputSurface()
+                }
+
+                if let failure { Text(failure).expFont(.footnote).foregroundStyle(.red) }
+                ExpPrimaryButton(title: saving ? "Сохраняем…" : buttonTitle, action: save)
+                .disabled(amount == nil || saving)
+                .accessibilityIdentifier("saveFoodAmount")
+                if let amount {
+                    PortionNutritionPreview(
+                        product: product,
+                        visibleEntries: dayEntries.filter { !deletionUndo.isHidden(.meal($0.id)) },
+                        pendingItems: diary.pending,
+                        dayGoals: dayGoals,
+                        amount: amount
+                    )
+                }
+                if let onDelete {
+                    Button(role: .destructive) { confirmingDelete = true } label: {
+                        Text("Удалить").frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.glass)
+                    .tint(.primary)
+                    .disabled(saving)
+                    .confirmationDialog("Удалить запись?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                        Button("Удалить", role: .destructive) { submit(onDelete) }
+                    }
+                }
+            }
+            .padding(18)
+        }
+        .safeAreaInset(edge: .top, spacing: 8) {
+            FoodPageHeader(title: title) {
+                if let onBack {
+                    FoodIconButton(title: backToDraft ? "Назад" : "Заменить", icon: backToDraft ? "chevron.left" : "arrow.left.arrow.right") {
+                        draftMeal = chosenMeal
+                        draftGrams = selection.selectedServing == nil ? selection.grams : amount.map(formatServingNumber)
+                        amountFocused = false
+                        onBack()
+                    }
+                    .accessibilityIdentifier(backToDraft ? "newProduct.portionBack" : "food.changeProduct")
+                    .disabled(saving)
+                }
+                FoodIconButton(title: "Закрыть", icon: "xmark", action: onClose)
+                    .accessibilityIdentifier("food.close")
+                    .disabled(saving)
+            }
+        }
+        .background(FoodSurface.canvas.ignoresSafeArea())
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle(title)
+        .toolbar(.hidden, for: .navigationBar)
+        .submitLabel(.return)
+        .onSubmit(save)
+        .interactiveDismissDisabled(saving)
+        .sheet(item: $copySource) { source in
+            ProductEditorView(api: diary.api, day: diary.day, copyFrom: source) { created in
+                if let onCopy { onCopy(created) } else { edited = created }
+                copySource = nil
+            }
+            .presentationBackground(ExpCalcStyle.canvas)
+        }
+        .onChange(of: product.id) { selection.resetServing() }
+        .task(id: product.id) {
+            guard let hydrated = await diary.details(for: product), !Task.isCancelled else { return }
+            selection.detailedServing = hydrated.defaultServing
+            selection.detailedServings = hydrated.servings ?? []
+        }
+        .task {
+#if os(iOS)
+            if onDelete == nil, UIDevice.current.userInterfaceIdiom == .phone {
+                await Task.yield()
+                if !Task.isCancelled { amountFocused = true }
+            }
+#endif
+        }
+        .task {
+            guard diary.snapshot?.entries == nil || diary.snapshot?.goals == nil else { return }
+            async let entries = diary.entries()
+            async let goals = diary.goals()
+            if let (result, targets) = try? await (entries, goals), !Task.isCancelled {
+                dayEntries = result.filter { $0.id != diary.excludedEntryID }
+                dayGoals = targets
+            }
+        }
+    }
+
+    private var servingPicker: some View {
+        Menu {
+            Button {
+                selection.applyServing(nil)
+            } label: {
+                if selection.selectedServing == nil { Label("Граммы", fixedSymbol: "checkmark", size: 12) }
+                else { Text("Граммы") }
+            }
+            ForEach(servingOptions, id: \.self) { serving in
+                Button {
+                    selection.applyServing(serving)
+                } label: {
+                    if selection.selectedServing == serving { Label(serving.unitLabel, fixedSymbol: "checkmark", size: 12) }
+                    else { Text(serving.unitLabel) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(selection.selectedServing?.name ?? "г")
+                    .lineLimit(1)
+                ExpSymbol("chevron.up.chevron.down", size: 11, weight: .semibold)
+            }
+            .expFont(.subheadline, weight: .medium)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 4)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Единица порции")
+        .accessibilityValue(selection.selectedServing?.unitLabel ?? "Граммы")
+        .accessibilityIdentifier("food.serving")
+    }
+
+    private var quickServingButtons: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                quickServingButton(nil)
+                ForEach(servingOptions, id: \.self) { serving in
+                    quickServingButton(serving)
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func quickServingButton(_ serving: ProductServing?) -> some View {
+        let isSelected = selection.selectedServing == serving
+        return Button {
+            selection.applyServing(serving)
+        } label: {
+            Text(serving?.unitLabel ?? "Граммы")
+                .expFont(.subheadline, weight: .medium)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(.glass)
+        .tint(isSelected ? ExpCalcStyle.green : .primary)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func save() {
+        guard let amount else { return }
+        let meal = chosenMeal ?? initialMeal ?? MealType.inferred(at: .now)
+        submit { try await onSubmit(product, amount, meal) }
+    }
+
+    private func submit(_ operation: @escaping () async throws -> Void) {
+        guard !saving else { return }
+        saving = true
+        amountFocused = false
+        failure = nil
+        Task {
+            defer { saving = false }
+            do { try await operation() }
+            catch { failure = ConnectionRegion.inlineMessage(for: error) }
+        }
+    }
+}

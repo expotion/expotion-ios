@@ -1,0 +1,64 @@
+import SwiftUI
+
+struct MealPicker: View {
+    @Binding var selection: MealType?
+    let initial: MealType?
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            let current = selection ?? initial ?? MealType.inferred(at: context.date)
+            Picker("Приём пищи", selection: Binding(get: { current }, set: { selection = $0 })) {
+                ForEach(MealType.allCases, id: \.self) { meal in
+                    Text(meal.title).tag(meal)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .controlSize(.mini)
+            .accessibilityIdentifier("food.meal")
+        }
+    }
+}
+
+enum FoodSurface {
+    static let field = Color(.secondarySystemGroupedBackground)
+    static let canvas = Color(.systemGroupedBackground)
+}
+
+struct FoodPageHeader<Actions: View>: View {
+    let title: String?
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        HStack(alignment: .top) {
+            if let title {
+                Text(title)
+                    .expFont(.title2, weight: .semibold)
+                    .frame(minHeight: ExpCalcStyle.searchControlSize)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: 0)
+            actions()
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+    }
+}
+
+struct FoodIconButton: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .medium))
+                .frame(width: ExpCalcStyle.searchControlSize, height: ExpCalcStyle.searchControlSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel(title)
+    }
+}
