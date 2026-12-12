@@ -1,0 +1,89 @@
+import ExpotionDesign
+import SwiftUI
+
+struct TrackerComposer<Field: View>: View {
+    var identifierPrefix = "tracker"
+    var fadesAtKeyboard = false
+    var showsQuickActions = true
+    var opensMenuOnEntry = false
+    let select: (TrackerQuickAction) -> Void
+    @ViewBuilder let field: () -> Field
+
+    @State private var isMenuOpen = false
+    @State private var openedInitialMenu = false
+    @State private var pendingAction: TrackerQuickAction?
+
+    private let controlSize = ExpCalcStyle.searchControlSize
+
+    var body: some View {
+        GlassEffectContainer(spacing: ExpCalcStyle.composerSpacing) {
+            HStack(spacing: ExpCalcStyle.composerSpacing) {
+                if showsQuickActions {
+                    Button { isMenuOpen = true } label: { icon("ellipsis") }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .accessibilityLabel("Действия")
+                        .accessibilityIdentifier("\(identifierPrefix).menu")
+                        .onAppear {
+                            guard opensMenuOnEntry, !openedInitialMenu else { return }
+                            openedInitialMenu = true
+                            isMenuOpen = true
+                        }
+                        .popover(isPresented: $isMenuOpen, arrowEdge: .bottom) {
+                            TrackerQuickActionMenu { action in
+                                pendingAction = action
+                                isMenuOpen = false
+                            }
+                            .presentationCompactAdaptation(.popover)
+                            .onDisappear(perform: runPendingAction)
+                        }
+                }
+
+                HStack(spacing: 0) {
+                    field()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { select(.barcode) } label: {
+                        ExpSymbol("barcode.viewfinder", size: 19, weight: .medium)
+                            .frame(width: ExpCalcStyle.minimumTapSize, height: controlSize)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Открыть камеру для сканирования штрихкода")
+                    .accessibilityIdentifier("\(identifierPrefix).openScanner")
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 2)
+                .frame(minHeight: controlSize)
+                .glassEffect(.regular.interactive(), in: .capsule)
+
+                if showsQuickActions {
+                    Button { select(.voice) } label: { icon("mic") }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .accessibilityLabel("Заполнить голосом")
+                        .accessibilityIdentifier("\(identifierPrefix).voice")
+                }
+            }
+        }
+        .foregroundStyle(.primary)
+        .frame(maxWidth: ExpCalcStyle.composerMaximumWidth)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(alignment: .bottom) {
+            ExpComposerBackdrop(fadesAtKeyboard: fadesAtKeyboard)
+        }
+    }
+
+    private func runPendingAction() {
+        guard let pendingAction else { return }
+        self.pendingAction = nil
+        select(pendingAction)
+    }
+
+    private func icon(_ name: String) -> some View {
+        ExpSymbol(name, size: 21, weight: .medium)
+            .frame(width: controlSize, height: controlSize)
+            .contentShape(Circle())
+    }
+}

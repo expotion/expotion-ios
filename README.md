@@ -48,7 +48,7 @@ xcodebuild -project ExpCalc.xcodeproj -scheme ExpCalc \
 
 - Run `./scripts/prepare-tinyasr.sh iphoneos` before building for a physical iPhone. See [tinyasr setup and attribution](ThirdParty/TinyASR/NOTICE.md).
 - On an iPhone, select your development team in **Signing & Capabilities** and use bundle identifiers owned by that team. Apply the signing settings to any included extensions as well.
-- The client uses the Expotion API for sign-in and diary sync. The API client is in [`ExpCalc/API.swift`](ExpCalc/API.swift). Use a test account when checking features that modify your diary.
+- The client uses the Expotion API for sign-in and diary sync. The API client is in [`ExpCalc/App/API.swift`](ExpCalc/App/API.swift). Use a test account when checking features that modify your diary.
 
 ## FAQ
 

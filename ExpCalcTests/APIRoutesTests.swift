@@ -7,6 +7,16 @@ import Testing
     private let primary = URL(string: "https://primary.test.invalid")!
     private let reserve = URL(string: "https://reserve.test.invalid")!
 
+    @Test(arguments: [
+        "https://api-relay.expotion.tech", "https://api-relay-cf.expotion.tech",
+        "https://api-zrh.expotion.tech", "https://api-zrh-cf.expotion.tech",
+    ])
+    func selectsRelayWhenItIsTheOnlyReadyProductionOrigin(_ address: String) async throws {
+        let relay = try #require(URL(string: address))
+        let routes = APIRoutes(origins: APIRoutes.productionOrigins) { $0 == relay }
+        #expect(try await routes.origin() == relay)
+    }
+
     @Test func picksFirstReadyOriginAndChecksAgainAfterNetworkChange() async throws {
         let preferred = Mutex(primary)
         let routes = APIRoutes(origins: [reserve, primary]) { origin in
@@ -39,7 +49,7 @@ import Testing
 
     @Test func retriesAReadOnAnotherOriginWithTheSameSession() async throws {
         let client = makeClient()
-        #expect(try await client.weights().isEmpty)
+        #expect(try await client.weightRepository.weights().isEmpty)
         #expect(RouteURLProtocol.observed() == [
             .init(host: "primary.test.invalid", method: "GET", userID: "existing-session"),
             .init(host: "reserve.test.invalid", method: "GET", userID: "existing-session"),
@@ -49,20 +59,20 @@ import Testing
     @Test func doesNotReplayWritesButSwitchesTheNextRequest() async throws {
         let client = makeClient()
         await #expect(throws: APIError.failed(status: 503, message: "")) {
-            _ = try await client.saveWeight(kg: 72, date: "2026-12-04")
+            _ = try await client.weightRepository.saveWeight(kg: 72, date: "2026-12-04")
         }
         #expect(RouteURLProtocol.observed() == [
             .init(host: "primary.test.invalid", method: "POST", userID: "existing-session"),
         ])
-        #expect(try await client.weights().isEmpty)
+        #expect(try await client.weightRepository.weights().isEmpty)
         #expect(RouteURLProtocol.observed().last ==
             .init(host: "reserve.test.invalid", method: "GET", userID: "existing-session"))
     }
 
     @Test func slowReadUsesStandbyAndPromotesItForNextRead() async throws {
         let client = makeClient(.stall)
-        #expect(try await client.weights().isEmpty)
-        #expect(try await client.weights().isEmpty)
+        #expect(try await client.weightRepository.weights().isEmpty)
+        #expect(try await client.weightRepository.weights().isEmpty)
         #expect(RouteURLProtocol.observed().map(\.host) == [
             "primary.test.invalid", "reserve.test.invalid", "reserve.test.invalid"
         ])
@@ -71,13 +81,13 @@ import Testing
 
     @Test func fastReadUsesOnlyOneRequest() async throws {
         let client = makeClient(.success)
-        #expect(try await client.weights().isEmpty)
+        #expect(try await client.weightRepository.weights().isEmpty)
         #expect(RouteURLProtocol.observed().count == 1)
     }
 
     @Test func cancelledReadDoesNotLaunchBackup() async throws {
         let client = makeClient(.stall)
-        let task = Task { try await client.weights() }
+        let task = Task { try await client.weightRepository.weights() }
         for _ in 0..<100 {
             if !RouteURLProtocol.observed().isEmpty { break }
             try await Task.sleep(for: .milliseconds(5))
@@ -169,4 +179,24 @@ private final class RouteURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+}
+
+@Suite struct ConnectionRegionTests {
+    @Test func visibleRoutes() {
+        let regions = ConnectionRegion.allCases
+        #expect(regions.map(\.title) == ["Россия", "Амстердам", "Казахстан", "Цюрих"])
+        for region in regions {
+            let prefix = "https://api-\(region.rawValue)"
+            #expect(region.origins.map(\.absoluteString) == [
+                "\(prefix).expotion.tech", "\(prefix)-cf.expotion.tech"
+            ])
+        }
+    }
+
+    @Test func connectionErrorsOnly() {
+        #expect(ConnectionRegion.needsCheck(APIError.noReadyRoute))
+        #expect(ConnectionRegion.needsCheck(URLError(.notConnectedToInternet)))
+        #expect(!ConnectionRegion.needsCheck(URLError(.cancelled)))
+        #expect(!ConnectionRegion.needsCheck(CancellationError()))
+    }
 }

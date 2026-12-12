@@ -1,0 +1,44 @@
+import SwiftUI
+import WidgetKit
+
+struct NutritionCard: View {
+    let nutrition: NutritionSnapshot
+    let compact: Bool
+
+    var body: some View {
+        HStack(spacing: compact ? 6 : 14) {
+            CalorieRing(nutrition: nutrition, compact: compact)
+                .frame(width: compact ? 46 : 86, height: compact ? 46 : 86)
+
+            Group {
+                if !compact, let routineTitles = nutrition.routineTitles {
+                    Link(destination: NutritionShortcut.routine.url) {
+                        RoutineGoalList(titles: routineTitles, compact: compact)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Открывает рутину")
+                } else {
+                    WidgetMacros(nutrition: nutrition, style: compact ? .lockScreen : .activity, spacing: compact ? 3 : 6)
+                }
+            }
+            .frame(maxWidth: .infinity)
+
+            VStack(spacing: compact ? 4 : 7) {
+                shortcut(.barcode, symbol: "barcode.viewfinder", title: "Штрихкод")
+                shortcut(.meal, symbol: "plus", title: "Добавить приём")
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func shortcut(_ action: NutritionShortcut, symbol: String, title: String) -> some View {
+        Link(destination: action.url) {
+            Image(systemName: symbol)
+                .font(.system(size: compact ? 11 : 17, weight: .semibold))
+                .frame(width: compact ? 22 : 40, height: compact ? 22 : 40)
+                .background(.primary.opacity(compact ? 0.12 : 0.08), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+}

@@ -48,7 +48,7 @@ xcodebuild -project ExpCalc.xcodeproj -scheme ExpCalc \
 
 - Перед сборкой на iPhone выполни `./scripts/prepare-tinyasr.sh iphoneos`. Подробнее в [описании tinyasr](ThirdParty/TinyASR/NOTICE.md).
 - Для запуска на iPhone выбери свою команду разработчика в **Signing & Capabilities** и используй идентификаторы приложений, доступные этой команде. Настрой подпись и для расширений, если они входят в сборку.
-- Для входа и синхронизации дневника приложение использует API Expotion. Клиент API находится в [`ExpCalc/API.swift`](ExpCalc/API.swift). Для проверки действий, которые меняют дневник, используй тестовый аккаунт.
+- Для входа и синхронизации дневника приложение использует API Expotion. Клиент API находится в [`ExpCalc/App/API.swift`](ExpCalc/App/API.swift). Для проверки действий, которые меняют дневник, используй тестовый аккаунт.
 
 ## Частые вопросы
 

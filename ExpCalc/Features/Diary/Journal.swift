@@ -1,0 +1,257 @@
+import ExpotionDesign
+import SwiftUI
+import UIKit
+
+struct TrackerView: View {
+    @State var api: APIClient
+    let email: String
+    let onLogout: () -> Void
+    var onLogin: (() -> Void)? = nil
+
+    @AppStorage("expcalc.proMode") private var isProMode = false
+    @AppStorage("expcalc.nutritionActivity.enabled") private var showsNutritionActivity = false
+    @State private var nutritionSurfaces = NutritionSurfaces()
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(NutritionShortcutRouter.self) private var shortcuts
+    @State private var deletionUndo = RecordDeletionUndo()
+
+    @State private var navigation = TrackerCoordinator()
+    @State private var model = TrackerDayModel()
+    @State private var logout = TrackerLogout()
+
+    var body: some View {
+        ZStack {
+            mainScreen
+                .ignoresSafeArea(.keyboard, edges: navigation.search != nil ? .bottom : [])
+                .opacity(navigation.search != nil && !navigation.isEntryScannerVisible ? 0 : 1)
+                .accessibilityHidden(navigation.search != nil)
+                .allowsHitTesting(navigation.search == nil)
+
+            if let search = navigation.search {
+                AddFoodView(
+                    api: api,
+                    day: DiaryDay.key(model.day),
+                    initialMeal: search.meal,
+                    opensScanner: search.entryPoint == .barcode,
+                    trackerSearch: TrackerSearchContext(close: navigation.closeSearch, opensMenu: search.entryPoint == .menu),
+                    diarySnapshot: search.snapshot,
+                    focusesSearchOnEntry: search.entryPoint != .menu,
+                    onScannerVisibility: { navigation.isEntryScannerVisible = $0 },
+                    onSaved: refresh
+                )
+                .id(search.shortcutID)
+                .recordDeletionUndoBanner(bottomPadding: ExpCalcStyle.composerScrollInset)
+                .background {
+                    if !navigation.isEntryScannerVisible { ExpCalcStyle.canvas.ignoresSafeArea() }
+                }
+                .transition(search.entryPoint == .barcode ? .opacity : .identity)
+            }
+        }
+        .background(ExpCalcStyle.canvas.ignoresSafeArea())
+        .task(id: "\(model.selectedDay):\(model.goalsRevision):\(scenePhase)") {
+            if scenePhase == .active { await model.loadGoals(from: api.goalsRepository) }
+        }
+        .task(id: "\(model.revision):\(model.goalsRevision):\(model.surfaceRevision):\(scenePhase):\(showsNutritionActivity):\(isProMode)") {
+            if scenePhase == .active && !logout.signingOut {
+                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity, isProMode: isProMode, revision: model.revision)
+            }
+        }
+        .alert("Остались несохранённые изменения", isPresented: $logout.pendingLogout) {
+            Button("Понятно", role: .cancel) {}
+        } message: {
+            Text("Дождитесь синхронизации дневника перед выходом.")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .offlineSyncFinished)) { _ in
+            guard !logout.signingOut else { return }
+            // Refresh snapshots without dismissing an open editor.
+            model.syncFinished()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            model.refreshDate()
+            model.refreshSurfaces()
+        }
+        .onChange(of: shortcuts.pending, initial: true) { _, _ in openPendingShortcut() }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { model.refreshDate() }
+            openPendingShortcut()
+        }
+        .fullScreenCover(isPresented: $navigation.isGoalsEditorOpen, onDismiss: showPendingPresentation) {
+            goalsEditor
+        }
+        .sheet(isPresented: Binding(
+            get: { navigation.sheet != nil },
+            set: { if !$0 { navigation.sheet = nil } }
+        ), onDismiss: showPendingPresentation) {
+            if let route = navigation.sheet {
+                Group {
+                    if case .voice = route {
+                        popup(route)
+                    } else {
+                        popup(route).presentationDetents(route.detents(expert: isProMode))
+                    }
+                }
+                .presentationCornerRadius(28)
+                .presentationDragIndicator(.hidden)
+                .presentationBackground(ExpCalcStyle.canvas)
+            }
+        }
+        .environment(deletionUndo)
+    }
+
+    private var mainScreen: some View {
+        TabView(selection: $navigation.activeTab) {
+            Tab(TrackerTab.diary.title, systemImage: TrackerTab.diary.icon, value: .diary) {
+                JournalView(
+                    api: api, day: $model.day, isWaterDetailOpen: $navigation.isWaterDetailOpen, showCalendar: $navigation.isDiaryCalendarOpen,
+                    goals: model.dailyGoals,
+                    goalsError: model.goalsError, retryGoals: retryGoals,
+                    revision: model.revision, goalsRevision: model.goalsRevision,
+                    addMeal: { meal, entries in
+                        navigation.openSearch(.init(
+                            meal: meal,
+                            snapshot: FoodDiarySnapshot(entries: entries, goals: model.dailyGoals)
+                        ))
+                    }, editGoals: { navigation.isGoalsEditorOpen = true },
+                    edit: { navigation.sheet = .edit($0) },
+                    onMealsChanged: { model.recordsChanged() },
+                    onWaterChanged: { nutritionSurfaces.refreshWater(userID: api.userID) },
+                    onSheetDismissed: showPendingPresentation,
+                    onLogin: onLogin,
+                    bottomInset: contentInset,
+                    header: { if isProMode { tabControl } }
+                )
+                .recordDeletionUndoBanner(bottomPadding: undoBottomPadding, isEnabled: !navigation.isWaterDetailOpen)
+                .toolbar(tabBarVisibility, for: .tabBar)
+            }
+            Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
+                DashboardView(api: api, revision: model.revision, isProMode: isProMode, back: { navigation.activeTab = .diary }, addWeight: { navigation.sheet = .weight($0 ?? model.day) }, onWeightChanged: { model.recordsChanged() }, bottomInset: contentInset) {
+                    if isProMode { tabControl }
+                }
+                .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
+                .toolbar(tabBarVisibility, for: .tabBar)
+            }
+            if isProMode {
+                Tab(TrackerTab.routine.title, systemImage: TrackerTab.routine.icon, value: .routine) {
+                    RoutineView(api: api.routineRepository, createOnEntry: $navigation.createRoutineOnEntry, onMutation: { model.refreshSurfaces() }) { tabControl }
+                        .id(navigation.routineShortcutID)
+                        .toolbar(tabBarVisibility, for: .tabBar)
+                }
+            }
+            Tab(TrackerTab.profile.title, systemImage: TrackerTab.profile.icon, value: .profile) {
+                TrackerProfile(
+                    api: api, email: email, profilePath: $navigation.profilePath, isProMode: $isProMode,
+                    showsNutritionActivity: $showsNutritionActivity, nutritionSurfaces: nutritionSurfaces,
+                    contentInset: contentInset, canEditGoals: model.currentGoals != nil, goalsError: model.goalsError,
+                    editGoals: { navigation.isGoalsEditorOpen = true }, retryGoals: retryGoals,
+                    signOut: signOut, onLogin: onLogin
+                ) { tabControl }
+                    .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
+                    .toolbar(tabBarVisibility, for: .tabBar)
+            }
+        }
+        .onChange(of: isProMode) { _, enabled in
+            if !enabled && navigation.activeTab == .routine { navigation.activeTab = .diary }
+        }
+        .overlay(alignment: .bottom) {
+            if isProMode && navigation.showsComposer {
+                TrackerComposer(select: { navigation.selectAction($0, day: model.day) }) {
+                    Button { navigation.openSearch() } label: {
+                        Text("Поиск продукта")
+                            .expFont(.body)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.searchControlSize, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tracker.search")
+                }
+            }
+        }
+    }
+
+    private var tabBarVisibility: Visibility { isProMode ? .hidden : .visible }
+    private var undoBottomPadding: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 8 }
+    private var contentInset: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 0 }
+
+    private var tabControl: some View {
+        HStack(spacing: 2) {
+            ForEach(TrackerTab.allCases, id: \.self) { tab in
+                let isSelected = navigation.activeTab == tab
+                Button {
+                    navigation.activeTab = tab
+                } label: {
+                    Image(systemName: tab.icon)
+                        .font(.system(size: 19, weight: isSelected ? .semibold : .medium))
+                        .symbolVariant(isSelected ? .fill : .none)
+                        .foregroundStyle(isSelected ? ExpCalcStyle.green : Color.primary)
+                        .frame(width: 44, height: 44)
+                        .background(isSelected ? ExpCalcStyle.green.opacity(0.10) : .clear, in: .circle)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier("tracker.tab.\(tab.rawValue)")
+            }
+        }
+        .padding(4)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func openPendingShortcut() {
+        guard scenePhase == .active, let request = shortcuts.takePendingRequest() else { return }
+        if !Calendar.current.isDateInToday(model.day) { model.day = .now }
+        navigation.open(request, expert: isProMode)
+    }
+
+    private func showPendingPresentation() {
+        navigation.resumeAfterDismissal(expert: isProMode)
+    }
+
+    private func retryGoals() {
+        Task { await model.loadGoals(from: api.goalsRepository) }
+    }
+
+    private func refresh() {
+        navigation.sheet = nil
+        model.recordsChanged()
+    }
+
+    private func signOut() {
+        logout.start(api: api, disableActivity: { showsNutritionActivity = false }) {
+            nutritionSurfaces.signOut()
+            onLogout()
+        }
+    }
+
+    @ViewBuilder
+    private func popup(_ route: TrackerSheet) -> some View {
+        switch route {
+        case .portion(let product):
+            AddFoodView(api: api, day: DiaryDay.key(model.day), initialProduct: product, onSaved: refresh)
+        case .edit(let entry):
+            EditFoodEntryView(api: api, entry: entry, onSaved: refresh, onDeleted: { model.recordsChanged() })
+        case .product:
+            ProductCreationSheet(api: api, day: model.selectedDay, onPortionSaved: refresh) { product in
+                AddFoodView(api: api, day: DiaryDay.key(model.day), initialProduct: product, onSaved: refresh)
+            }
+        case .weight(let measurementDay):
+            WeightEditorView(api: api, day: measurementDay, onSaved: refresh)
+        case .voice:
+            VoiceMealEditorView(api: api, day: DiaryDay.key(model.day), onSaved: refresh)
+        case .recipe:
+            RecipeEditorView(api: api) { navigation.sheet = .portion($0) }
+        }
+    }
+
+    @ViewBuilder private var goalsEditor: some View {
+        if let current = model.currentGoals {
+            GoalsEditorView(api: api, goals: current) { updated in
+                model.apply(updated)
+                navigation.isGoalsEditorOpen = false
+            }
+        }
+    }
+}
