@@ -23,6 +23,9 @@ struct FoodSearchResults: View {
         .onScrollPhaseChange { _, phase in
             if phase == .interacting {
                 navigation.hasScrolledSearch = true
+                // The keyboard may be offscreen while the text field still has focus.
+                // Only an actual user drag should reveal the meal actions.
+                if collecting && searching { searching = false }
             }
         }
         .onScrollGeometryChange(for: CGFloat.self) { geometry in

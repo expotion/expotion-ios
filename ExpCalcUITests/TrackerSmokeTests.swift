@@ -750,8 +750,10 @@ final class TrackerSmokeTests: XCTestCase {
         scannerBack.tap()
         XCTAssertTrue(scannerBack.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["food.mode.voice"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["food.voice"].isHittable)
-        app.buttons["food.voice"].tap()
+        let microphone = app.buttons["food.voice"]
+        XCTAssertTrue(microphone.isHittable)
+        // XCTest can choose a corner of the rectangular frame outside the circular hit area.
+        microphone.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts["Запись голосом"].waitForExistence(timeout: 5))
         app.buttons["Закрыть"].firstMatch.tap()
         XCTAssertTrue(basket.waitForExistence(timeout: 5))
