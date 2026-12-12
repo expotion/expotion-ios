@@ -635,6 +635,7 @@ private struct JournalView<Header: View>: View {
     @State private var collapsedMeals: Set<MealType> = []
     @State private var changing: Set<String> = []
     @State private var mealError: String?
+    @State private var openMealSwipe: String?
     @State private var mealRowFrames: [String: CGRect] = [:]
     @State private var summaryCache: [String: DaySummary] = [:]
     @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
@@ -678,7 +679,8 @@ private struct JournalView<Header: View>: View {
         .recordSwipeContainer()
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .contentShape(Rectangle())
-        .simultaneousGesture(daySwipe)
+        // Disable recognition before the closing drag starts. At its end the menu may already be gone.
+        .simultaneousGesture(daySwipe, isEnabled: openMealSwipe == nil)
         .task(id: "\(key):\(revision):\(scenePhase)") {
             if scenePhase == .active { await load() }
         }
@@ -994,12 +996,18 @@ private struct JournalView<Header: View>: View {
                 .tint(.red)
         }
         .tint(.primary)
-        .recordSwipeDelete(.meal(entry.id), radius: 0) { deleteMealEntry(entry) }
+        .recordSwipeDelete(.meal(entry.id), radius: 0, onPresentationChanged: { presented in
+            if presented { openMealSwipe = entry.id }
+            else if openMealSwipe == entry.id { openMealSwipe = nil }
+        }) { deleteMealEntry(entry) }
         .disabled(changing.contains(entry.id))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             mealRowFrames[entry.id] = frame
         }
-        .onDisappear { mealRowFrames[entry.id] = nil }
+        .onDisappear {
+            mealRowFrames[entry.id] = nil
+            if openMealSwipe == entry.id { openMealSwipe = nil }
+        }
     }
 
     private func portion(_ field: KeyPath<Product, Double?>, _ entry: Entry, digits: Int = 1) -> String {
