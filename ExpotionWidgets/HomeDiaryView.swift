@@ -346,7 +346,7 @@ private extension HomeDiaryView {
                             Text("\(integer(progress.ratio * 100))%")
                                 .font(.system(size: size * 0.225, weight: .bold))
                             Text("\(integer(nutrition.calories)) ккал")
-                                .font(.system(size: size * 0.108, weight: .semibold))
+                                .font(.system(size: size * 0.092, weight: .semibold))
                                 .foregroundStyle(.secondary)
                         }
                         .frame(width: size * 0.63)
