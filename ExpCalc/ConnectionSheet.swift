@@ -79,6 +79,22 @@ struct ConnectionSheet: View {
     let recovered: () -> Void
 
     var body: some View {
+        Group {
+            if ConnectionPresenter.shared.isOffline {
+                diagnostic
+            } else {
+                ConnectionSuccess()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("connection.restored")
+            }
+        }
+        .background(Color.white.ignoresSafeArea())
+        .environment(\.colorScheme, .light)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(.white)
+    }
+
+    private var diagnostic: some View {
         ScrollView {
             VStack(spacing: 0) {
                 ConnectionArtwork()
@@ -105,6 +121,21 @@ struct ConnectionSheet: View {
                     .fontWeight(.medium)
                 Text("Если после повторного подключения проблема остаётся, обратитесь в [службу технической поддержки](https://expotion.tech/app_support).")
                     .font(.subheadline).foregroundStyle(.secondary).tint(.green).padding(.top, 12)
+            }
+            .font(.callout).multilineTextAlignment(.center)
+            .padding(20)
+            .overlay(alignment: .topTrailing) {
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 17, weight: .medium))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel("Закрыть").padding(16)
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 4) {
                 Button {
                     checking = true
                     started = .now
@@ -121,24 +152,15 @@ struct ConnectionSheet: View {
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.glassProminent).tint(.green)
-                .disabled(checking).padding(.top, 18)
+                .disabled(checking).padding(.top, 8)
+                Button(action: close) { Text("Работать офлайн").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }
+                    .font(.body.weight(.medium)).tint(Color(red: 0, green: 0.48, blue: 0.24))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityIdentifier("connection.offline")
             }
-            .font(.callout).multilineTextAlignment(.center)
-            .padding(20)
-            .overlay(alignment: .topTrailing) {
-                Button(action: close) {
-                    Image(systemName: "xmark").font(.system(size: 17, weight: .medium))
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
-                .accessibilityLabel("Закрыть").padding(16)
-            }
+            .padding(.horizontal, 20)
+            .background(Color.white)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .background(Color.white.ignoresSafeArea())
-        .environment(\.colorScheme, .light)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(.white)
         .task(id: started) {
             let origins = APIClient.usesProductionRoutes
                 ? ConnectionRegion.allCases.flatMap(\.origins) : [APIClient.development]

@@ -35,7 +35,7 @@ final class TrackerSmokeTests: XCTestCase {
         app.terminate()
         app.launchArguments.append("-offlineDiaryFixture")
         app.launch()
-        let close = app.buttons["Закрыть"].firstMatch
+        let close = app.buttons["connection.offline"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Повторить снова"].exists)
         close.tap()

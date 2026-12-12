@@ -13,6 +13,8 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
     private(set) var isOffline = false
     @ObservationIgnored private var wantsPresentation = false
     @ObservationIgnored private var overlay: UIWindow?
+    @ObservationIgnored private var confirmation: UIWindow?
+    @ObservationIgnored private var autoClose: Task<Void, Never>?
     @ObservationIgnored private weak var previousWindow: UIWindow?
 
     private override init() {
@@ -25,12 +27,18 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
 
     func failed() {
         guard !isOffline else { return }
+        autoClose?.cancel()
+        confirmation = nil
         isOffline = true
         showAgain()
     }
 
     func showAgain() {
-        guard isOffline, overlay == nil else { return }
+        guard isOffline else { return }
+        if let overlay {
+            wantsPresentation = overlay.rootViewController?.presentedViewController?.isBeingDismissed == true
+            return
+        }
         wantsPresentation = true
         presentIfNeeded()
     }
@@ -39,8 +47,31 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
         guard isOffline else { return }
         isOffline = false
         wantsPresentation = false
-        close()
+        if overlay == nil { showConfirmation() }
+        autoClose = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            guard let self, !self.isOffline else { return }
+            self.confirmation = nil
+            self.close()
+        }
         NotificationCenter.default.post(name: .connectionRestored, object: nil)
+    }
+
+    // After an explicit offline choice, keep the current editor and keyboard usable.
+    private func showConfirmation() {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }) else { return }
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: ConnectionSuccess()
+            .padding(22).frame(maxWidth: 310).fixedSize(horizontal: false, vertical: true)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28))
+            .frame(maxWidth: .infinity, maxHeight: .infinity))
+        host.view.backgroundColor = .clear
+        window.rootViewController = host
+        window.windowLevel = .normal + 1
+        window.isUserInteractionEnabled = false
+        confirmation = window
+        window.isHidden = false
     }
 
     @objc private func presentIfNeeded() {
@@ -68,7 +99,7 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
         host.modalPresentationStyle = .pageSheet
         host.view.backgroundColor = .white
         if let sheet = host.sheetPresentationController {
-            sheet.detents = [.custom { min($0.maximumDetentValue, 660) }, .large()]
+            sheet.detents = [.custom { min($0.maximumDetentValue, 710) }, .large()]
             sheet.prefersGrabberVisible = true
             sheet.delegate = self
         }
@@ -93,5 +124,6 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
         overlay = nil
         previousWindow?.makeKey()
         previousWindow = nil
+        if wantsPresentation { presentIfNeeded() }
     }
 }

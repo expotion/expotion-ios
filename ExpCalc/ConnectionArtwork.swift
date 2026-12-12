@@ -93,7 +93,7 @@ struct ConnectionArtwork: View {
         }
     }
 
-    private static let palette = [
+    nonisolated static let palette = [
         0xc8fc66, 0xb5f556, 0xa4e749, 0x94da37, 0x7bcc30,
         0x65bd2e, 0x4caf2a, 0x36a52a, 0x219b2e, 0x0b9234,
         0x008437, 0x00753a, 0x006638, 0x005733, 0x003b24
