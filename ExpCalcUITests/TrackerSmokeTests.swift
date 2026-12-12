@@ -109,6 +109,28 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testActionSpacingTracksTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        var previousStep: CGFloat = 0
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityM"] {
+            app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "NO",
+                                   "-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            app.buttons["meal.add.breakfast"].tap()
+            assertSearchAboveKeyboard(app.textFields["foodSearch"], in: app)
+            let camera = app.buttons["food.mode.camera"]
+            let barcode = app.buttons["food.mode.barcode"]
+            let voice = app.buttons["food.mode.voice"]
+            let step = barcode.frame.midX - camera.frame.midX
+            XCTAssertEqual(step, voice.frame.midX - barcode.frame.midX, accuracy: 1)
+            XCTAssertGreaterThan(step, previousStep)
+            previousStep = step
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testUnifiedCamera() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -121,9 +143,6 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(camera.isHittable)
         let initialActions = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'food.mode.'")).allElementsBoundByIndex
         XCTAssertEqual(initialActions.count, 6)
-        if app.frame.width >= 390 {
-            XCTAssertLessThanOrEqual(app.buttons["food.mode.recipe"].frame.maxX, app.frame.maxX + 1)
-        }
         let steps = zip(initialActions, initialActions.dropFirst()).map { $1.frame.midX - $0.frame.midX }
         XCTAssertLessThanOrEqual((steps.max() ?? 0) - (steps.min() ?? 0), 2)
         XCTAssertTrue(app.buttons["food.basket"].exists)

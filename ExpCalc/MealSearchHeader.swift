@@ -31,7 +31,6 @@ struct MealSearchHeader: View {
     @Binding var meal: MealType
     let saving: Bool
     let showActions: Bool
-    @State private var rowWidth: CGFloat = 0
     let review: () -> Void
     let finish: () -> Void
     let perform: (MealSearchAction) -> Void
@@ -47,8 +46,6 @@ struct MealSearchHeader: View {
                         .minimumScaleFactor(0.45)
                         .frame(maxWidth: 32, maxHeight: 32)
                         .foregroundStyle(ExpCalcStyle.green)
-                        .frame(minWidth: 28, minHeight: 28)
-                        .overlay { Circle().stroke(ExpCalcStyle.green, lineWidth: 1.5) }
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
@@ -87,7 +84,7 @@ struct MealSearchHeader: View {
             .padding(.horizontal, 18)
             if showActions {
                 ScrollView(.horizontal) {
-                    MealActionRow(availableWidth: rowWidth) {
+                    MealActionRow() {
                         ForEach(MealSearchAction.allCases, id: \.self) { action in
                             Button { perform(action) } label: {
                                 VStack(spacing: 6) {
@@ -96,7 +93,7 @@ struct MealSearchHeader: View {
                                         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
                                     Text(action.title).expFont(.caption2, weight: .medium)
                                         .lineLimit(1)
-                                        .minimumScaleFactor(0.82)
+                                        .fixedSize(horizontal: true, vertical: false)
                                 }
                                 .foregroundStyle(action == .search ? ExpCalcStyle.green : Color.primary)
                                 .frame(minWidth: 52, maxWidth: .infinity)
@@ -109,7 +106,6 @@ struct MealSearchHeader: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = max(0, $0 - 16) }
                 .scrollIndicators(.hidden)
                 .scrollClipDisabled()
                 .defaultScrollAnchor(.center, for: .alignment)
@@ -121,17 +117,13 @@ struct MealSearchHeader: View {
 
 /// Keep the same pitch across the row, including when a caption outgrows its icon.
 private struct MealActionRow: Layout {
-    let availableWidth: CGFloat
     private let spacing: CGFloat = 4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
         guard let widest = sizes.map(\.width).max() else { return .zero }
         let gaps = spacing * CGFloat(sizes.count - 1)
-        let fittingWidth = (availableWidth - gaps) / CGFloat(sizes.count)
-        // Allow a modest caption reduction, then scroll instead of clipping.
-        let width = max(54, min(widest, max(fittingWidth, ceil(widest * 0.83))))
-        return CGSize(width: width * CGFloat(sizes.count) + gaps,
+        return CGSize(width: ceil(widest) * CGFloat(sizes.count) + gaps,
                       height: sizes.map(\.height).max() ?? 0)
     }
 
