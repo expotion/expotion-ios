@@ -164,14 +164,45 @@ struct RecipeDraft: Encodable, Sendable {
 
 struct VoiceMeal: Decodable, Sendable {
     let transcript: String
-    let mealType: String
     let items: [VoiceMealItem]
 }
 
 struct VoiceMealItem: Decodable, Sendable {
     let name: String
-    let grams: Double
+    let grams: Double?
     let cookingMethod: String?
+    let quantity: Double?
+    let unit: String?
+}
+
+enum VoiceMealUnit: String {
+    case ml, piece, portion, glass, cup
+
+    var label: String {
+        switch self {
+        case .ml: "мл"
+        case .piece: "шт."
+        case .portion: "порц."
+        case .glass: "стак."
+        case .cup: "чаш."
+        }
+    }
+
+    func grams(for quantity: Double, in product: Product?) -> Double? {
+        guard let product, quantity.isFinite, quantity > 0 else { return nil }
+        let keys: Set<String> = switch self {
+        case .ml: ["ml", "milliliter", "millilitre"]
+        case .piece: ["piece", "each", "whole"]
+        case .portion: ["portion", "serving"]
+        case .glass: ["glass"]
+        case .cup: ["cup"]
+        }
+        let servings = [product.serving].compactMap { $0 } + (product.servings ?? [])
+        let ratios = servings.filter { keys.contains($0.key) }.compactMap(\.gramsPerUnit)
+        guard let ratio = ratios.first, ratios.allSatisfy({ $0 == ratio }) else { return nil }
+        let grams = ratio * quantity
+        return grams.isFinite && grams > 0 && grams <= 100_000 ? grams : nil
+    }
 }
 
 func mergeProductSearch(recent: [Product], catalog: [Product], query: String) -> [Product] {
@@ -235,6 +266,11 @@ enum APIError: LocalizedError, Equatable, Sendable {
     }
 }
 
+struct AuthSession: Codable, Sendable {
+    let user: User
+    let sessionToken: String
+}
+
 struct APIClient: Sendable {
     static let usesProductionRoutes =
         Bundle.main.object(forInfoDictionaryKey: "ExpotionAPIEnvironment") as? String == "production"
@@ -251,6 +287,9 @@ struct APIClient: Sendable {
         client.selectedMeal = meal
         return client
     }
+    private var bearer: String?
+    private var expired: (@Sendable () async -> Void)?
+    private static let development = URL(string: "https://1337.expotion.tech")!
 
     init(
         baseURL: URL? = nil,
@@ -258,18 +297,65 @@ struct APIClient: Sendable {
         session: URLSession = .shared,
         routes: APIRoutes? = nil
     ) {
-        self.baseURL = baseURL ?? URL(string: "https://1337.expotion.tech")!
+        self.baseURL = baseURL ?? Self.development
         self.userID = userID
         diary = DiaryCache(userID: userID, environment: baseURL?.absoluteString ?? (Self.usesProductionRoutes ? "production" : "development"))
         self.session = session
         self.routes = routes ?? (baseURL == nil && Self.usesProductionRoutes ? .production : nil)
     }
 
-    func login(email: String) async throws -> User {
-        let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !email.isEmpty else { throw APIError.invalidRequest }
-        let response: UserEnvelope = try await sendJSON("auth", method: "POST", body: ["email": email])
+    func authenticated(_ auth: AuthSession, expired: (@Sendable () async -> Void)? = nil) -> APIClient {
+        var client = APIClient(baseURL: baseURL, userID: auth.user.id, session: session, routes: routes)
+        client.bearer = auth.sessionToken
+        client.expired = expired
+        return client
+    }
+
+    private func trusted(_ origin: URL) -> Bool {
+        #if DEBUG
+        if origin.absoluteString == "https://fixture.invalid", session.configuration.protocolClasses?.isEmpty == false {
+            return true
+        }
+        #endif
+        return Self.usesProductionRoutes ? APIRoutes.productionOrigins.contains(origin) : origin == Self.development
+    }
+
+    func currentUser() async throws -> User {
+        let response: UserEnvelope = try await send("auth/session")
+        guard response.user.id == userID else { throw APIError.invalidResponse }
         return response.user
+    }
+
+    func logout() async throws {
+        struct Response: Decodable { let ok: Bool }
+        let response: Response = try await send("auth/logout", method: "POST")
+        guard response.ok else { throw APIError.invalidResponse }
+    }
+
+    func guest(token: String) async throws -> AuthSession {
+        let response: AuthSession = try await sendJSON("auth/guest", method: "POST", body: ["guestToken": token])
+        guard !response.user.id.isEmpty, !response.sessionToken.isEmpty else { throw APIError.invalidResponse }
+        return response
+    }
+
+    func requestCode(email: String) async throws -> Int {
+        struct Response: Decodable { let ok: Bool; let retryAfter: Int? }
+        let response: Response = try await sendJSON("auth/email/request", method: "POST", body: ["email": email])
+        guard response.ok else { throw APIError.invalidResponse }
+        return max(1, response.retryAfter ?? 60)
+    }
+
+    func verify(email: String, code: String, guestToken: String?) async throws -> AuthSession {
+        guard code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }) else {
+            throw APIError.invalidRequest
+        }
+        var body = ["email": email, "code": code]
+        body["guestToken"] = guestToken
+        let response: AuthSession = try await sendJSON("auth/email/verify", method: "POST", body: body)
+        guard !response.user.id.isEmpty, !response.user.email.isEmpty, !response.sessionToken.isEmpty else {
+            throw APIError.invalidResponse
+        }
+        return response
     }
 
     func entries(date: String) async throws -> [Entry] {
@@ -434,6 +520,48 @@ struct APIClient: Sendable {
         return result.goals
     }
 
+    func routineDays(from: String, to: String) async throws -> [RoutineDay] {
+        let result: RoutineDaysEnvelope = try await send("routines", query: [
+            .init(name: "from", value: from), .init(name: "to", value: to),
+        ])
+        return result.days
+    }
+
+    func createRoutine(
+        title: String, date: String, recurrence: RoutineRecurrence, weekdays: [Int]? = nil
+    ) async throws -> String {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw APIError.invalidRequest }
+        let result: RoutineIDEnvelope = try await sendJSON(
+            "routines", method: "POST",
+            body: RoutineDraft(title: title, date: date, recurrence: recurrence, weekdays: weekdays)
+        )
+        return result.id
+    }
+
+    func setRoutineCompletion(id: String, date: String, completed: Bool) async throws {
+        let completion = RoutineCompletion(id: id, date: date, completed: completed)
+        _ = try await responseData(
+            "routines/completion", method: "PUT", contentType: "application/json",
+            body: JSONEncoder().encode(completion)
+        )
+    }
+
+    func renameRoutine(id: String, title: String) async throws {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw APIError.invalidRequest }
+        _ = try await responseData(
+            "routines", method: "PATCH", contentType: "application/json",
+            body: JSONEncoder().encode(RoutineRename(id: id, title: title))
+        )
+    }
+
+    func archiveRoutine(id: String, date: String) async throws {
+        _ = try await responseData("routines", method: "DELETE", query: [
+            .init(name: "id", value: id), .init(name: "date", value: date),
+        ])
+    }
+
     func recipes() async throws -> [Recipe] {
         let result: RecipesEnvelope = try await send("recipes")
         return result.recipes
@@ -478,6 +606,20 @@ struct APIClient: Sendable {
             "voice-meal", method: "POST", contentType: "application/json",
             body: JSONEncoder().encode(Draft(transcript: text, partial: false)),
             timeout: 30
+        )
+    }
+
+    func parseVoiceMeal(transcript: String, partial: Bool) async throws -> VoiceMeal {
+        let transcript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !transcript.isEmpty else { throw APIError.invalidRequest }
+        struct Draft: Encodable {
+            let transcript: String
+            let partial: Bool
+        }
+        return try await send(
+            "voice-meal", method: "POST", contentType: "application/json",
+            body: JSONEncoder().encode(Draft(transcript: transcript, partial: partial)),
+            timeout: partial ? 12 : 30
         )
     }
 
@@ -631,18 +773,33 @@ struct APIClient: Sendable {
         guard let url = address.url else { throw APIError.invalidRequest }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = method
-        if routes != nil { request.httpShouldHandleCookies = false }
+        let isAuth = path.hasPrefix("auth/")
+        if bearer != nil || isAuth {
+            guard trusted(origin) else { throw APIError.invalidRequest }
+            request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        }
+        if let bearer, path != "auth/email/request", path != "auth/guest" {
+            request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
+        }
+        if routes != nil || isAuth || bearer != nil { request.httpShouldHandleCookies = false }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(userID, forHTTPHeaderField: "x-user-id")
+        if !isAuth { request.setValue(userID, forHTTPHeaderField: "x-user-id") }
         if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         request.httpBody = body
 
         try Task.checkCancellation()
-        let delegate = routes == nil ? nil : APIRequestRedirectDelegate.shared
+        let delegate = routes == nil && !isAuth && bearer == nil ? nil : APIRequestRedirectDelegate.shared
         let (data, response) = try await session.data(for: request, delegate: delegate)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
-            let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error ?? ""
+            if http.statusCode == 401, !isAuth { await expired?() }
+            let failure = try? JSONDecoder().decode(ErrorEnvelope.self, from: data)
+            if isAuth && http.statusCode == 426 {
+                throw APIError.failed(status: 426, message: "Обновите Expotion, чтобы войти по коду из письма.")
+            }
+            if isAuth && http.statusCode == 429 { throw EmailRateLimit(seconds: max(1, failure?.retryAfter ?? 60)) }
+            let message = failure?.error ?? ""
             throw APIError.failed(status: http.statusCode, message: message)
         }
         return data
@@ -652,7 +809,10 @@ struct APIClient: Sendable {
 private struct NewEntry: Encodable { let productId: String; let grams: Double; let date: String; let mealType: MealType }
 private struct EntryEdit: Encodable { let id: String; let grams: Double; let productId: String?; let mealType: MealType? }
 private struct NewWeight: Encodable { let kg: Double; let date: String; let time: String? }
-private struct ErrorEnvelope: Decodable { let error: String }
+private struct RoutineDaysEnvelope: Decodable { let days: [RoutineDay] }
+private struct RoutineIDEnvelope: Decodable { let id: String }
+struct EmailRateLimit: Error { let seconds: Int }
+private struct ErrorEnvelope: Decodable { let error: String; let retryAfter: Int? }
 private struct SuccessEnvelope: Decodable { let success: Bool }
 private struct UserEnvelope: Decodable { let user: User }
 private struct EntriesEnvelope: Decodable { let entries: [Entry]; let supportsMealTypes: Bool? }

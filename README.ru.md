@@ -27,6 +27,13 @@ cd expotion-ios
 
 ### 2. Настрой Xcode
 
+Установи [rustup](https://rustup.rs/) и подготовь движок распознавания речи для симулятора.
+
+```bash
+rustup toolchain install 1.91.1 --profile minimal
+./scripts/prepare-tinyasr.sh iphonesimulator
+```
+
 Установи [Xcode](https://developer.apple.com/xcode/) с SDK iOS 26 или новее и средой iOS Simulator. Открой `ExpCalc.xcodeproj`, выбери схему `ExpCalc` и симулятор iPhone. Нажми **Run**.
 
 Собрать приложение для симулятора можно и из терминала.
@@ -39,6 +46,7 @@ xcodebuild -project ExpCalc.xcodeproj -scheme ExpCalc \
 
 ## Сборка на iPhone и настройки API
 
+- Перед сборкой на iPhone выполни `./scripts/prepare-tinyasr.sh iphoneos`. Подробнее в [описании tinyasr](ThirdParty/TinyASR/NOTICE.md).
 - Для запуска на iPhone выбери свою команду разработчика в **Signing & Capabilities** и используй идентификаторы приложений, доступные этой команде. Настрой подпись и для расширений, если они входят в сборку.
 - Для входа и синхронизации дневника приложение использует API Expotion. Клиент API находится в [`ExpCalc/API.swift`](ExpCalc/API.swift). Для проверки действий, которые меняют дневник, используй тестовый аккаунт.
 

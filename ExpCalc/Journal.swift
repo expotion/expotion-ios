@@ -5,11 +5,14 @@ struct TrackerView: View {
     @State var api: APIClient
     let email: String
     let onLogout: () -> Void
+    var onLogin: (() -> Void)? = nil
 
     @AppStorage("expcalc.proMode") private var isProMode = false
     @AppStorage("expcalc.nutritionActivity.enabled") private var showsNutritionActivity = false
     @State private var nutritionSurfaces = NutritionSurfaces()
     @State private var nutritionDateRevision = 0
+    @State private var routineRevision = 0
+    @State private var routineShortcutID: UUID?
     @State private var signingOut = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(NutritionShortcutRouter.self) private var shortcuts
@@ -83,9 +86,9 @@ struct TrackerView: View {
         .task(id: "\(selectedDay):\(goalsRevision):\(scenePhase)") {
             if scenePhase == .active { await loadGoals() }
         }
-        .task(id: "\(revision):\(goalsRevision):\(nutritionDateRevision):\(scenePhase):\(showsNutritionActivity)") {
+        .task(id: "\(revision):\(goalsRevision):\(nutritionDateRevision):\(routineRevision):\(scenePhase):\(showsNutritionActivity):\(isProMode)") {
             if scenePhase == .active && !signingOut {
-                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity)
+                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity, isProMode: isProMode)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
@@ -150,14 +153,24 @@ struct TrackerView: View {
                 .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
+            if isProMode {
+                Tab(TrackerTab.routine.title, systemImage: TrackerTab.routine.icon, value: .routine) {
+                    RoutineView(api: api, onMutation: { routineRevision += 1 }) { tabControl }
+                        .id(routineShortcutID)
+                        .toolbar(tabBarVisibility, for: .tabBar)
+                }
+            }
             Tab(TrackerTab.profile.title, systemImage: TrackerTab.profile.icon, value: .profile) {
                 profileTab
                     .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
                     .toolbar(tabBarVisibility, for: .tabBar)
             }
         }
+        .onChange(of: isProMode) { _, enabled in
+            if !enabled && activeTab == .routine { activeTab = .diary }
+        }
         .overlay(alignment: .bottom) {
-            if isProMode && (activeTab != .profile || profilePath.isEmpty) {
+            if isProMode && activeTab != .routine && (activeTab != .profile || profilePath.isEmpty) {
                 TrackerComposer(select: selectAction) {
                     Button { isFoodSearchOpen = true } label: {
                         Text("Поиск продукта")
@@ -239,6 +252,14 @@ struct TrackerView: View {
         switch request.shortcut {
         case .diary:
             break
+        case .routine:
+            if isProMode {
+                routineShortcutID = request.id
+                activeTab = .routine
+            } else {
+                activeTab = .profile
+                profilePath = [.proSettings]
+            }
         case .meal, .barcode:
             shortcutSearchID = request.id
             opensScannerOnSearchEntry = request.shortcut == .barcode
@@ -260,8 +281,25 @@ struct TrackerView: View {
             profile
                 .navigationTitle("Профиль")
                 .toolbar(isProMode ? .hidden : .visible, for: .navigationBar)
-                .navigationDestination(for: ProfileRoute.self) { _ in
-                    ProfileAccountView(icon: Self.appIcon, email: email)
+                .navigationDestination(for: ProfileRoute.self) { route in
+                    switch route {
+                    case .account:
+                        ProfileAccountView(icon: Self.appIcon, email: email, onLogout: signOut)
+                    case .proSettings:
+                        TrackerProSettings(isEnabled: $isProMode)
+                    case .activitySettings:
+                        TrackerActivitySettings(
+                            isEnabled: Binding(
+                                get: { showsNutritionActivity },
+                                set: { enabled in
+                                    nutritionSurfaces.resetActivityPreference()
+                                    showsNutritionActivity = enabled
+                                }
+                            ),
+                            isProMode: isProMode,
+                            error: nutritionSurfaces.error
+                        )
+                    }
                 }
         }
     }
@@ -275,37 +313,36 @@ struct TrackerView: View {
                     .listRowSeparator(.hidden)
             }
             Section {
-                NavigationLink(value: ProfileRoute.account) {
-                    ProfileIdentityRow(icon: Self.appIcon, email: email)
-                }
-                .accessibilityIdentifier("profile.account")
-            }
-
-            Section {
-                Toggle(isOn: $isProMode) {
-                    ProfileSettingRow(title: "Режим эксперта", icon: "slider.horizontal.3", color: .blue)
-                }
-                .tint(ExpCalcStyle.green)
-                .accessibilityIdentifier("tracker.proMode")
-            } footer: {
-                Text("Записывай вес несколько раз в день и указывай время каждого замера. На дневном графике видно, как менялся вес в течение дня.")
-            }
-
-            Section {
-                Toggle(isOn: Binding(
-                    get: { showsNutritionActivity },
-                    set: { enabled in
-                        nutritionSurfaces.resetActivityPreference()
-                        showsNutritionActivity = enabled
+                if let onLogin {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Войдите, чтобы сохранить данные").expFont(.headline)
+                        ExpPrimaryButton(title: "Войти") {
+                            Task {
+                                await deletionUndo.finishBeforeLogin()
+                                onLogin()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("profile.login")
                     }
-                )) {
+                    .padding(.vertical, 6)
+                } else {
+                    NavigationLink(value: ProfileRoute.account) {
+                        ProfileIdentityRow(icon: Self.appIcon, email: email)
+                    }
+                    .accessibilityIdentifier("profile.account")
+                }
+            }
+
+            Section {
+                NavigationLink(value: ProfileRoute.proSettings) {
+                    ProfileSettingRow(title: "Pro-режим", icon: "slider.horizontal.3", color: .blue)
+                }
+                .accessibilityIdentifier("profile.proSettings")
+                NavigationLink(value: ProfileRoute.activitySettings) {
                     ProfileSettingRow(title: "Эфир активности", icon: "waveform.path", color: ExpCalcStyle.green)
                 }
-                .tint(ExpCalcStyle.green)
-                .accessibilityIdentifier("profile.nutritionActivity")
-                if showsNutritionActivity, let warning = nutritionSurfaces.error {
-                    Text(warning).expFont(.footnote).foregroundStyle(.secondary)
-                }
+                .accessibilityIdentifier("profile.activitySettings")
                 Button { isGoalsEditorOpen = true } label: {
                     ProfileSettingRow(title: "Цели", icon: "target", color: ExpCalcStyle.green, showsChevron: true)
                 }
@@ -318,10 +355,13 @@ struct TrackerView: View {
                     .buttonStyle(.plain)
                     Text(goalsError).expFont(.footnote).foregroundStyle(.secondary)
                 }
-                Button(role: .destructive, action: signOut) {
-                    ProfileSettingRow(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .red)
+                if onLogin == nil {
+                    Button(role: .destructive, action: signOut) {
+                        ProfileSettingRow(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .red)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("profile.logout")
                 }
-                .buttonStyle(.plain)
             }
         }
         .listStyle(.insetGrouped)
@@ -397,12 +437,11 @@ struct TrackerView: View {
         guard !signingOut else { return }
         signingOut = true
         showsNutritionActivity = false
-        Task {
-            ProductSearchCache.shared.clear()
-            await api.diary.signOut()
-            await nutritionSurfaces.signOut()
-            onLogout()
-        }
+        ProductSearchCache.shared.clear()
+        let diary = api.diary
+        Task { await diary.signOut() }
+        nutritionSurfaces.signOut()
+        onLogout()
     }
 
     private func refresh() {
@@ -425,7 +464,7 @@ struct TrackerView: View {
 }
 
 private enum ProfileRoute: Hashable {
-    case account
+    case account, proSettings, activitySettings
 }
 
 private struct ProfileIdentityRow: View {
@@ -450,6 +489,7 @@ private struct ProfileIdentityRow: View {
 private struct ProfileAccountView: View {
     let icon: Image
     let email: String
+    let onLogout: () -> Void
     @State private var confirmingDeletion = false
     @State private var showingDeletionAvailability = false
 
@@ -457,6 +497,13 @@ private struct ProfileAccountView: View {
         List {
             Section {
                 ProfileIdentityRow(icon: icon, email: email)
+            }
+            Section {
+                Button(role: .destructive, action: onLogout) {
+                    ProfileSettingRow(title: "Выйти из аккаунта", icon: "rectangle.portrait.and.arrow.right", color: .red)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("account.logout")
             }
         }
         .listStyle(.insetGrouped)
@@ -524,12 +571,13 @@ private struct ProfileSettingRow: View {
 }
 
 private enum TrackerTab: String, CaseIterable {
-    case diary, dashboard, profile
+    case diary, dashboard, routine, profile
 
     var title: String {
         switch self {
         case .diary: "Дневник"
         case .dashboard: "Дашборд"
+        case .routine: "Рутина"
         case .profile: "Профиль"
         }
     }
@@ -538,6 +586,7 @@ private enum TrackerTab: String, CaseIterable {
         switch self {
         case .diary: "book"
         case .dashboard: "chart.xyaxis.line"
+        case .routine: "checklist"
         case .profile: "person.crop.circle"
         }
     }

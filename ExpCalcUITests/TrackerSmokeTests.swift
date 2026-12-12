@@ -280,7 +280,7 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
-    func testDiaryCalendarAndSwipeSummaryToChangeDays() {
+    func testDiaryCalendarAndSwipeScreenToChangeDays() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
@@ -295,11 +295,9 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Дата"].exists)
         close.tap()
 
-        let ring = app.descendants(matching: .any)["diary.calorieRing"].firstMatch
-        XCTAssertTrue(ring.waitForExistence(timeout: 8))
-        let y = (ring.frame.midY - app.frame.minY) / app.frame.height
-        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.24, dy: y))
-        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: y))
+        let dateControlsY = (calendar.frame.midY - app.frame.minY) / app.frame.height
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.21, dy: dateControlsY))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: dateControlsY))
         let next = app.buttons["Следующий день"]
         XCTAssertFalse(next.isEnabled)
         left.press(forDuration: 0.05, thenDragTo: right)
@@ -312,6 +310,16 @@ final class TrackerSmokeTests: XCTestCase {
         right.press(forDuration: 0.05, thenDragTo: left)
         expectation(for: NSPredicate(format: "enabled == false"), evaluatedWith: next)
         waitForExpectations(timeout: 8)
+
+        let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
+        XCTAssertTrue(meal.waitForExistence(timeout: 8))
+        let water = app.descendants(matching: .any)["water.summary"].firstMatch
+        XCTAssertTrue(water.exists)
+        XCTAssertLessThan(meal.frame.midY, water.frame.midY)
+        if !meal.isHittable { app.swipeUp() }
+        XCTAssertFalse(next.isEnabled)
+        meal.swipeLeft()
+        XCTAssertTrue(app.buttons["Удалить"].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -725,14 +733,17 @@ final class TrackerSmokeTests: XCTestCase {
         let diaryTab = bottomTabs.buttons["Дневник"]
         let profileTab = bottomTabs.buttons["Профиль"]
         let proProfile = app.buttons["tracker.tab.profile"]
+        let proSettings = app.buttons["profile.proSettings"]
         let mode = app.switches["tracker.proMode"]
         // SwiftUI exposes the whole settings row as a switch; the control is its trailing child.
         let modeControl = mode.switches.firstMatch
 
         if proProfile.exists {
             proProfile.tap()
+            proSettings.tap()
             XCTAssertTrue(mode.waitForExistence(timeout: 8))
             modeControl.tap()
+            app.navigationBars.buttons.firstMatch.tap()
             XCTAssertTrue(diaryTab.waitForExistence(timeout: 8))
             diaryTab.tap()
         }
@@ -757,20 +768,22 @@ final class TrackerSmokeTests: XCTestCase {
         app.buttons["food.finish"].tap()
         XCTAssertTrue(profileTab.waitForExistence(timeout: 8))
         profileTab.tap()
+        proSettings.tap()
         XCTAssertTrue(mode.waitForExistence(timeout: 8))
         XCTAssertEqual(mode.value as? String, "0")
         modeControl.tap()
-        XCTAssertTrue(proProfile.waitForExistence(timeout: 8))
 
         app.terminate()
         app.launch()
         XCTAssertTrue(proProfile.waitForExistence(timeout: 8))
         proProfile.tap()
+        proSettings.tap()
         XCTAssertTrue(mode.waitForExistence(timeout: 8))
         XCTAssertEqual(mode.value as? String, "1")
         modeControl.tap()
-        XCTAssertTrue(profileTab.waitForExistence(timeout: 8))
         XCTAssertEqual(mode.value as? String, "0")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(profileTab.waitForExistence(timeout: 8))
     }
 
     @MainActor

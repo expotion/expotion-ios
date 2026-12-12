@@ -53,6 +53,8 @@ private final class FixtureStore: @unchecked Sendable {
     private let shortBarcodeProduct = Product(
         id: "barcode-short", name: "Короткий штрихкод", barcode: "00123456", caloriesPer100g: 80
     )
+    private var sessions: [String: User] = [:]
+    private var linkedGuests: [String: String] = [:]
     private var products: [String: Product] = [:]
     private var added: [Entry] = []
     private var edits: [String: Entry] = [:]
@@ -72,6 +74,7 @@ private final class FixtureStore: @unchecked Sendable {
     private let historicalGoals = Goals(cal: 1800, prot: 135, fat: 60, carb: 225)
     private var goalHistory: [String: Goals] = [:]
     private var currentGoals = Goals.standard
+    private var routines = RoutineFixture.samples
 
     func response(_ request: URLRequest, url: URL) throws -> (Int, Data) {
         try lock.withLock {
@@ -87,7 +90,54 @@ private final class FixtureStore: @unchecked Sendable {
                 : [original]
             let encoder = JSONEncoder()
 
+            let header = request.value(forHTTPHeaderField: "Authorization")
+            func issue(_ user: User) throws -> (Int, Data) {
+                let key = UUID().uuidString
+                sessions["Bearer " + key] = user
+                return (200, try encoder.encode(AuthSession(user: user, sessionToken: key)))
+            }
+            if !url.path.hasPrefix("/api/auth/"), let id = request.value(forHTTPHeaderField: "x-user-id"),
+               id != "simulator", sessions[header ?? ""]?.id != id { return (401, Data()) }
             switch (request.httpMethod, url.path) {
+            case ("GET", "/api/auth/session"):
+                guard let user = sessions[header ?? ""] else { return (401, Data()) }
+                return (200, try encoder.encode(["user": user]))
+            case ("POST", "/api/auth/logout"):
+                sessions.removeValue(forKey: header ?? "")
+                return (200, Data(#"{"ok":true}"#.utf8))
+            case ("POST", "/api/auth"):
+                return (426, Data())
+            case ("POST", "/api/auth/guest"), ("POST", "/api/auth/email/request"), ("POST", "/api/auth/email/verify"):
+                guard request.value(forHTTPHeaderField: "x-user-id") == nil else { return (400, Data()) }
+                let body = try JSONDecoder().decode([String: String].self, from: requestBytes(request))
+                if body["email"] == "upgrade@example.invalid" { return (426, Data()) }
+                if url.path.hasSuffix("/request") {
+                    guard body.count == 1, body["email"] != nil else { return (400, Data()) }
+                    if body["email"] == "limited@example.invalid" {
+                        return (429, Data(#"{"error":"retry","retryAfter":27}"#.utf8))
+                    }
+                    return (200, Data(#"{"ok":true,"retryAfter":60}"#.utf8))
+                }
+                if body["guestToken"] == nil, url.path.hasSuffix("/verify"), body["code"] == "012345",
+                   let email = body["email"], header == nil {
+                    return try issue(User(id: "fixture-account", email: email))
+                }
+                guard let token = body["guestToken"], token.count == 64,
+                      token.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else { return (400, Data()) }
+                if url.path.hasSuffix("/guest") {
+                    guard linkedGuests[token] == nil else { return (409, Data()) }
+                    return try issue(User(id: "guest-" + String(token.prefix(12)), email: "private@example.invalid"))
+                }
+                guard let email = body["email"], body["code"] == "012345" else {
+                    return (400, try encoder.encode(["error": "Неверный код"]))
+                }
+                if let owner = linkedGuests[token], owner != email { return (409, Data()) }
+                let first = linkedGuests[token] == nil
+                if first && sessions[header ?? ""]?.id != "guest-" + String(token.prefix(12)) { return (401, Data()) }
+                sessions.removeValue(forKey: header ?? "")
+                linkedGuests[token] = email
+                if first && email == "lost@example.invalid" { throw URLError(.networkConnectionLost) }
+                return try issue(User(id: "fixture-account", email: email))
             case ("GET", "/api/entries"):
                 let date = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
                 let entries = (added.reversed() + diary).map { edits[$0.id] ?? $0 }
@@ -151,6 +201,55 @@ private final class FixtureStore: @unchecked Sendable {
                 currentGoals = try JSONDecoder().decode(Goals.self, from: requestBytes(request))
                 goalHistory[DiaryDay.key(.now)] = currentGoals
                 return (200, try encoder.encode(["goals": currentGoals]))
+            case ("GET", "/api/routines"):
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                guard let from = query.first(where: { $0.name == "from" })?.value.flatMap(DiaryDay.date),
+                      let to = query.first(where: { $0.name == "to" })?.value.flatMap(DiaryDay.date),
+                      let count = RoutineFixture.calendar.dateComponents([.day], from: from, to: to).day,
+                      (0..<93).contains(count) else {
+                    return (400, try encoder.encode(["error": "Некорректный диапазон дат."]))
+                }
+                let days = (0...count).compactMap { offset -> RoutineDay? in
+                    guard let date = RoutineFixture.calendar.date(byAdding: .day, value: offset, to: from) else {
+                        return nil
+                    }
+                    let key = DiaryDay.key(date)
+                    return RoutineDay(date: key, items: routines.compactMap { $0.item(on: key) })
+                }
+                return (200, try encoder.encode(["days": days]))
+            case ("POST", "/api/routines"):
+                let draft = try JSONDecoder().decode(RoutineDraft.self, from: requestBytes(request))
+                let id = UUID().uuidString
+                routines.append(RoutineFixture(id: id, draft: draft))
+                return (201, try encoder.encode(["id": id]))
+            case ("PUT", "/api/routines/completion"):
+                let update = try JSONDecoder().decode(RoutineCompletion.self, from: requestBytes(request))
+                guard let index = routines.firstIndex(where: { $0.id == update.id }),
+                      routines[index].item(on: update.date) != nil else {
+                    return (404, try encoder.encode(["error": "Цель на эту дату не найдена."]))
+                }
+                if update.completed {
+                    routines[index].completedDays.insert(update.date)
+                } else {
+                    routines[index].completedDays.remove(update.date)
+                }
+                return (204, Data())
+            case ("PATCH", "/api/routines"):
+                let update = try JSONDecoder().decode(RoutineRename.self, from: requestBytes(request))
+                guard let index = routines.firstIndex(where: { $0.id == update.id }) else {
+                    return (404, try encoder.encode(["error": "Цель не найдена."]))
+                }
+                routines[index].title = update.title
+                return (200, try encoder.encode(["id": update.id]))
+            case ("DELETE", "/api/routines"):
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                guard let id = query.first(where: { $0.name == "id" })?.value,
+                      let date = query.first(where: { $0.name == "date" })?.value,
+                      let index = routines.firstIndex(where: { $0.id == id }) else {
+                    return (404, try encoder.encode(["error": "Цель не найдена."]))
+                }
+                routines[index].archivedFrom = min(routines[index].archivedFrom ?? date, date)
+                return (204, Data())
             case ("GET", "/api/weights"):
                 let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 let timed = query.contains { $0.name == "timed" && $0.value == "1" }
@@ -201,6 +300,59 @@ private final class FixtureStore: @unchecked Sendable {
         let grams: Double?
         let mealType: MealType?
         let productId: String?
+    }
+
+    private struct RoutineFixture {
+        static var calendar: Calendar {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .autoupdatingCurrent
+            return calendar
+        }
+
+        static var samples: [Self] {
+            guard ProcessInfo.processInfo.arguments.contains("-expcalcRoutineSamples") else { return [] }
+            let pastDays = (0..<7).compactMap { calendar.date(byAdding: .day, value: -$0, to: .now) }
+                .map(DiaryDay.key)
+            guard let start = pastDays.last else { return [] }
+
+            return [
+                sample("focus", "Фокусная работа", start: start, completed: Set(pastDays.prefix(5))),
+                sample("workout", "Тренировка", start: start, completed: Set(pastDays.dropFirst(2).prefix(3))),
+                sample("review", "Подвести итоги дня", start: start, completed: Set(pastDays.dropFirst().prefix(4))),
+            ]
+        }
+
+        let id: String
+        var title: String
+        let date: String
+        let recurrence: RoutineRecurrence
+        let weekdays: [Int]?
+        var completedDays: Set<String> = []
+        var archivedFrom: String?
+
+        init(id: String, draft: RoutineDraft) {
+            self.id = id
+            title = draft.title
+            date = draft.date
+            recurrence = draft.recurrence
+            weekdays = draft.weekdays
+        }
+
+        func item(on day: String) -> RoutineItem? {
+            guard day >= date, archivedFrom.map({ day < $0 }) ?? true,
+                  recurrence == .daily || day == date else { return nil }
+            if recurrence == .daily, let weekdays, let dayDate = DiaryDay.date(day) {
+                let weekday = (Self.calendar.component(.weekday, from: dayDate) + 5) % 7 + 1
+                guard weekdays.contains(weekday) else { return nil }
+            }
+            return RoutineItem(id: id, title: title, completed: completedDays.contains(day))
+        }
+
+        private static func sample(_ id: String, _ title: String, start: String, completed: Set<String>) -> Self {
+            var fixture = Self(id: id, draft: RoutineDraft(title: title, date: start, recurrence: .daily, weekdays: nil))
+            fixture.completedDays = completed
+            return fixture
+        }
     }
 
     private func requestBytes(_ request: URLRequest) -> Data {
