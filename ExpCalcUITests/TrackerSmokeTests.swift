@@ -251,12 +251,12 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(meal.waitForExistence(timeout: 8))
         if !meal.isHittable { app.swipeUp() }
         meal.tap()
-        let picker = app.buttons["food.meal"]
+        let picker = app.segmentedControls["food.meal"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        XCTAssertEqual(picker.value as? String, "Завтрак")
-        picker.tap()
-        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Перекус", "meal.snack")).firstMatch.tap()
-        XCTAssertEqual(picker.value as? String, "Перекус")
+        XCTAssertEqual(picker.buttons.count, 4)
+        XCTAssertTrue(picker.buttons["Завтрак"].isSelected)
+        picker.buttons["Перекус"].tap()
+        XCTAssertTrue(picker.buttons["Перекус"].isSelected)
         app.buttons["food.editCopy"].tap()
         let name = app.textFields["newProduct.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
@@ -278,7 +278,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(portion.waitForExistence(timeout: 6))
         portion.tap()
         XCTAssertEqual(app.textFields["foodAmount"].value as? String, "2")
-        XCTAssertEqual(picker.value as? String, "Перекус")
+        XCTAssertTrue(picker.buttons["Перекус"].isSelected)
         app.buttons["saveFoodAmount"].tap()
         let snack = app.buttons["meal.snack"]
         expectation(for: NSPredicate(format: "label CONTAINS %@", "165"), evaluatedWith: snack)
@@ -325,7 +325,7 @@ final class TrackerSmokeTests: XCTestCase {
         result.tap()
         let grams = app.textFields["foodAmount"]
         XCTAssertTrue(grams.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["food.meal"].value as? String, "Ужин")
+        XCTAssertTrue(app.segmentedControls["food.meal"].buttons["Ужин"].isSelected)
         grams.typeText("125")
         XCTAssertTrue(app.buttons["saveFoodAmount"].isHittable)
         XCTAssertLessThan(app.buttons["saveFoodAmount"].frame.maxY, app.staticTexts["сейчас"].frame.minY)
