@@ -1,17 +1,16 @@
 import SwiftUI
 
 enum MealSearchAction: String, CaseIterable {
-    case search, camera, barcode, voice, product, recipe, weight
+    case search, camera, barcode, voice, product, recipe
 
     var title: String {
         switch self {
         case .search: "Поиск"
         case .camera: "Камера"
         case .barcode: "Штрихкод"
-        case .voice: "Голос/Текст"
-        case .product: "Новый продукт"
-        case .recipe: "Новое блюдо"
-        case .weight: "Вес"
+        case .voice: "Голос"
+        case .product: "Создать"
+        case .recipe: "Блюдо"
         }
     }
 
@@ -23,7 +22,6 @@ enum MealSearchAction: String, CaseIterable {
         case .voice: "waveform.and.mic"
         case .product: "carrot"
         case .recipe: "book.closed"
-        case .weight: "scalemass"
         }
     }
 }
@@ -32,6 +30,8 @@ struct MealSearchHeader: View {
     let count: Int
     @Binding var meal: MealType
     let saving: Bool
+    let showActions: Bool
+    @State private var availableWidth: CGFloat = 0
     let review: () -> Void
     let finish: () -> Void
     let perform: (MealSearchAction) -> Void
@@ -80,30 +80,35 @@ struct MealSearchHeader: View {
                 }
             }
             .padding(.horizontal, 18)
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(MealSearchAction.allCases, id: \.self) { action in
-                        Button { perform(action) } label: {
-                            VStack(spacing: 6) {
-                                Image(systemName: action.symbol)
-                                    .font(.title3.weight(.medium))
-                                    .frame(width: 52, height: 44)
-                                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
-                                Text(action.title).expFont(.caption, weight: .medium)
+            if showActions {
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 6) {
+                        ForEach(MealSearchAction.allCases, id: \.self) { action in
+                            Button { perform(action) } label: {
+                                VStack(spacing: 6) {
+                                    Image(systemName: action.symbol)
+                                        .font(.title3.weight(.medium))
+                                        .frame(width: 52, height: 44)
+                                        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
+                                    Text(action.title).expFont(.caption, weight: .medium)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                                .foregroundStyle(action == .search ? ExpCalcStyle.green : Color.primary)
+                                .frame(minWidth: 52, maxWidth: .infinity)
+                                .contentShape(Rectangle())
                             }
-                            .foregroundStyle(action == .search ? ExpCalcStyle.green : Color.primary)
-                            .frame(minWidth: 64)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("food.mode.\(action.rawValue)")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("food.mode.\(action.rawValue)")
                     }
+                    .frame(minWidth: max(0, availableWidth - 24))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 4)
+                .scrollIndicators(.hidden)
+                .scrollClipDisabled()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
             }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
         }
         .padding(.top, 8)
     }

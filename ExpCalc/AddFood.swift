@@ -56,6 +56,7 @@ struct AddFoodView: View {
     @State private var selectedResultOffset: CGFloat?
     @State private var offsetToRestore: CGFloat?
     @State private var hasScrolledSearch = false
+    @State private var keyboardVisible = false
     @State private var focusOnEntry: Bool
     @State private var scansOnEntry: Bool
 
@@ -282,7 +283,8 @@ struct AddFoodView: View {
     private var searchPage: some View {
         VStack(spacing: 8) {
             if collecting {
-                MealSearchHeader(count: basket.items.count, meal: $meal, saving: basket.saving, review: {
+                MealSearchHeader(count: basket.items.count, meal: $meal, saving: basket.saving,
+                                 showActions: !(searching && keyboardVisible), review: {
                     searching = false
                     quickID = nil
                     sheet = .basket
@@ -316,6 +318,12 @@ struct AddFoodView: View {
                 .disabled(resolving)
             }
             .background(ExpCalcStyle.canvas.ignoresSafeArea())
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                keyboardVisible = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keyboardVisible = false
+            }
             .task {
                 guard focusOnEntry else { return }
                 focusOnEntry = false
@@ -335,7 +343,6 @@ struct AddFoodView: View {
             let code = BarcodeQuery.exactCode(term)
             sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
         case .recipe: sheet = .recipe
-        case .weight: sheet = .weight
         }
     }
 
@@ -377,7 +384,10 @@ struct AddFoodView: View {
                 searching = false
                 sheet = .voice(recordImmediately: true)
             case .barcode: perform(.barcode)
-            case .weight: perform(.weight)
+            case .weight:
+                quickID = nil
+                searching = false
+                sheet = .weight
             case .recipe: perform(.recipe)
             case .product: perform(.product)
             }
@@ -418,7 +428,7 @@ struct AddFoodView: View {
                 self.offsetToRestore = nil
             }
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(collecting && searching ? .immediately : .interactively)
     }
 
     private func openScanner() {
