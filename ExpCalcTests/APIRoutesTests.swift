@@ -59,7 +59,69 @@ import Testing
             .init(host: "reserve.test.invalid", method: "GET", userID: "existing-session"))
     }
 
-    private func makeClient() -> APIClient {
+    @Test func slowReadUsesStandbyAndPromotesItForNextRead() async throws {
+        let client = makeClient(.stall)
+        #expect(try await client.weights().isEmpty)
+        #expect(try await client.weights().isEmpty)
+        #expect(RouteURLProtocol.observed().map(\.host) == [
+            "primary.test.invalid", "reserve.test.invalid", "reserve.test.invalid"
+        ])
+        #expect(RouteURLProtocol.timeouts.withLock { $0 } == [5, 5, 5])
+    }
+
+    @Test func fastReadUsesOnlyOneRequest() async throws {
+        let client = makeClient(.success)
+        #expect(try await client.weights().isEmpty)
+        #expect(RouteURLProtocol.observed().count == 1)
+    }
+
+    @Test func cancelledReadDoesNotLaunchBackup() async throws {
+        let client = makeClient(.stall)
+        let task = Task { try await client.weights() }
+        for _ in 0..<100 {
+            if !RouteURLProtocol.observed().isEmpty { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        task.cancel()
+        guard case .failure = await task.result else {
+            Issue.record("Cancelled read succeeded")
+            return
+        }
+        #expect(RouteURLProtocol.observed().count == 1)
+    }
+
+    @Test func expiredSelectionIsUsableWhileNewProbesRun() async throws {
+        let preferred = Mutex(primary)
+        let routes = APIRoutes(origins: [reserve, primary], lifetime: .milliseconds(40)) { origin in
+            let winner = preferred.withLock { $0 }
+            if winner.host == "reserve.test.invalid" { try? await Task.sleep(for: .milliseconds(80)) }
+            return winner == origin
+        }
+        #expect(try await routes.origin() == primary)
+        preferred.withLock { $0 = reserve }
+        try await Task.sleep(for: .milliseconds(70))
+        #expect(try await routes.origin() == primary)
+        #expect(try await routes.origin(excluding: primary) == reserve)
+    }
+
+    @Test func simultaneousReadsShareReadyChecks() async throws {
+        let probes = Mutex(0)
+        let routes = APIRoutes(origins: [primary, reserve]) { _ in
+            probes.withLock { $0 += 1 }
+            return true
+        }
+        async let a = routes.origin()
+        async let b = routes.origin()
+        let (first, second) = try await (a, b)
+        #expect(first == second)
+        let standby = try await routes.origin(excluding: first)
+        #expect(standby != first)
+        #expect(probes.withLock { $0 } == 2)
+    }
+
+    private func makeClient(_ mode: RouteURLProtocol.Mode = .failure) -> APIClient {
+        RouteURLProtocol.mode.withLock { $0 = mode }
+        RouteURLProtocol.timeouts.withLock { $0.removeAll() }
         RouteURLProtocol.requests.withLock { $0.removeAll() }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [RouteURLProtocol.self]
@@ -81,6 +143,9 @@ private final class RouteURLProtocol: URLProtocol, @unchecked Sendable {
         let userID: String?
     }
 
+    enum Mode: Sendable { case failure, success, stall }
+    static let mode = Mutex(Mode.failure)
+    static let timeouts = Mutex<[TimeInterval]>([])
     static let requests = Mutex<[Request]>([])
     static func observed() -> [Request] { requests.withLock { $0 } }
 
@@ -93,10 +158,13 @@ private final class RouteURLProtocol: URLProtocol, @unchecked Sendable {
         Self.requests.withLock {
             $0.append(Request(host: host, method: request.httpMethod!, userID: request.value(forHTTPHeaderField: "x-user-id")))
         }
-        let isReserve = host == "reserve.test.invalid"
-        let response = HTTPURLResponse(url: url, statusCode: isReserve ? 200 : 503, httpVersion: nil, headerFields: [:])!
+        Self.timeouts.withLock { $0.append(request.timeoutInterval) }
+        let mode = Self.mode.withLock { $0 }
+        if host == "primary.test.invalid", mode == .stall { return }
+        let succeeds = host == "reserve.test.invalid" || mode == .success
+        let response = HTTPURLResponse(url: url, statusCode: succeeds ? 200 : 503, httpVersion: nil, headerFields: [:])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data((isReserve ? #"{"weights":[]}"# : "{}").utf8))
+        client?.urlProtocol(self, didLoad: Data((succeeds ? #"{"weights":[]}"# : "{}").utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 

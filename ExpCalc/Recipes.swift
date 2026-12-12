@@ -74,7 +74,7 @@ struct RecipeEditorView: View {
                             .expFont(.footnote).foregroundStyle(.red)
                     }
                 }
-                if let error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
+                if let error { Label(error, fixedSymbol: "exclamationmark.circle").foregroundStyle(.red) }
                 ExpPrimaryButton(title: saving ? "Сохраняем…" : "Создать блюдо") {
                     Task { await save() }
                 }
@@ -128,7 +128,7 @@ struct RecipeEditorView: View {
                 .mealCard()
             }
             Button { choosingProduct = true } label: {
-                Label(ingredients.isEmpty ? "Найти продукт" : "Добавить ингредиент", systemImage: "plus")
+                Label(ingredients.isEmpty ? "Найти продукт" : "Добавить ингредиент", fixedSymbol: "plus")
                     .frame(maxWidth: .infinity, minHeight: 35)
             }
             .buttonStyle(.glass)
@@ -262,14 +262,14 @@ struct MealProductPicker: View {
         MealPopup(title: "Выбор продукта", subtitle: "Название или бренд", close: { if !resolving { dismiss() } }) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 9) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    ExpSymbol("magnifyingglass").foregroundStyle(.secondary)
                     TextField("Поиск продукта", text: $query)
                         .submitLabel(.search)
                 }
                 .expInputSurface()
 
                 if let error {
-                    Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                    Label(error, fixedSymbol: "exclamationmark.circle").foregroundStyle(.red)
                 }
                 if (searching && visibleResults.isEmpty) || resolving {
                     ProgressView(searching ? "Ищем…" : "Открываем…")

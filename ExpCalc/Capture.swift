@@ -7,6 +7,8 @@ struct BarcodeCaptureView: View {
     let onBack: () -> Void
     let onManual: () -> Void
     var resolving = false
+    let onLines: ([String]) -> Void
+    let ignoredCode: String?
 
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
@@ -21,8 +23,9 @@ struct BarcodeCaptureView: View {
             Color.black
             if cameraAllowed, cameraProblem == nil, scenePhase != .background {
                 CameraPreview(
-                    controls: camera,
+                    controls: camera, ignoredCode: ignoredCode,
                     onRead: receiveCode,
+                    onLines: { lines in onLines(lines) },
                     onError: { cameraProblem = $0 }
                 )
                 .accessibilityHidden(true)
@@ -35,7 +38,7 @@ struct BarcodeCaptureView: View {
                     .accessibilityIdentifier("barcode.camera.back")
                 Spacer(minLength: 0)
                 Button(action: onManual) {
-                    Label("Ручной ввод", systemImage: "pencil")
+                    Label("Ручной ввод", fixedSymbol: "pencil", size: 16)
                         .expFont(.subheadline, weight: .semibold)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -99,7 +102,7 @@ struct BarcodeCaptureView: View {
     @ViewBuilder private var cameraMessage: some View {
         if let cameraProblem {
             VStack(spacing: 10) {
-                Label(cameraProblem, systemImage: "camera")
+                Label(cameraProblem, fixedSymbol: "camera")
                     .multilineTextAlignment(.center)
                 if needsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
                     Button("Открыть настройки") { openURL(url) }
@@ -115,9 +118,11 @@ struct BarcodeCaptureView: View {
         } else if resolving {
             BarcodeLoadingIndicator()
         } else if scannedCode != nil {
-            Button("Сканировать ещё раз", systemImage: "barcode.viewfinder") {
+            Button {
                 scannedCode = nil
                 camera.worker?.resetCodeDelivery()
+            } label: {
+                Label("Сканировать ещё раз", fixedSymbol: "barcode.viewfinder")
             }
             .buttonStyle(.glass)
             .accessibilityIdentifier("barcode.camera.retry")
@@ -133,7 +138,7 @@ struct BarcodeCaptureView: View {
                     camera.worker?.zoom(to: level)
                 } label: {
                     if abs(level - camera.status.zoom) < 0.06 {
-                        Label(zoomLabel(level), systemImage: "checkmark")
+                        Label(zoomLabel(level), fixedSymbol: "checkmark", size: 12)
                     } else {
                         Text(zoomLabel(level))
                     }
@@ -195,11 +200,16 @@ private final class ScannerControls {
 
 private struct CameraPreview: UIViewRepresentable {
     let controls: ScannerControls
+    let ignoredCode: String?
     let onRead: @MainActor (String) -> Void
+    let onLines: @MainActor ([String]) -> Void
     let onError: @MainActor (String) -> Void
 
     func makeCoordinator() -> BarcodeCamera {
-        BarcodeCamera(onRead: onRead, onError: onError, onStatus: { [weak controls] worker, status in
+        BarcodeCamera(ignoredCode: ignoredCode, onRead: onRead, onLines: { [weak controls] worker, lines in
+            guard controls?.worker === worker else { return }
+            onLines(lines)
+        }, onError: onError, onStatus: { [weak controls] worker, status in
             guard controls?.worker === worker else { return }
             controls?.status = status
         })
@@ -263,6 +273,7 @@ private final class CameraSurface: UIView {
         if connection.isVideoRotationAngleSupported(angle), connection.videoRotationAngle != angle {
             connection.videoRotationAngle = angle
         }
+        worker?.labels.setPreview(angle: connection.videoRotationAngle, size: bounds.size)
     }
 
     @objc private func focusTap(_ recognizer: UITapGestureRecognizer) {
@@ -287,8 +298,11 @@ private final class CameraSurface: UIView {
 
 private final class BarcodeCamera: NSObject, AVCaptureMetadataOutputObjectsDelegate, @unchecked Sendable {
     let session = AVCaptureSession()
+    let labels = LabelReader()
     private let queue = DispatchQueue(label: "ru.exp-calc.barcode")
+    private let ignoredCode: String?
     private let onRead: @MainActor (String) -> Void
+    private let onLines: @MainActor (BarcodeCamera, [String]) -> Void
     private let onError: @MainActor (String) -> Void
     private let onStatus: @MainActor (BarcodeCamera, ScannerCameraStatus) -> Void
     // Camera device changes, session lifecycle, and code delivery are serialized here.
@@ -298,11 +312,15 @@ private final class BarcodeCamera: NSObject, AVCaptureMetadataOutputObjectsDeleg
     private var attemptedRecovery = false
 
     init(
+        ignoredCode: String?,
         onRead: @escaping @MainActor (String) -> Void,
+        onLines: @escaping @MainActor (BarcodeCamera, [String]) -> Void,
         onError: @escaping @MainActor (String) -> Void,
         onStatus: @escaping @MainActor (BarcodeCamera, ScannerCameraStatus) -> Void
     ) {
+        self.ignoredCode = ignoredCode
         self.onRead = onRead
+        self.onLines = onLines
         self.onError = onError
         self.onStatus = onStatus
         super.init()
@@ -337,6 +355,7 @@ private final class BarcodeCamera: NSObject, AVCaptureMetadataOutputObjectsDeleg
     func stop() {
         queue.async { [self] in
             shouldRun = false
+            labels.setPaused(true)
             if let device, device.torchMode == .on, (try? device.lockForConfiguration()) != nil {
                 device.torchMode = .off
                 device.unlockForConfiguration()
@@ -384,7 +403,10 @@ private final class BarcodeCamera: NSObject, AVCaptureMetadataOutputObjectsDeleg
     }
 
     func resetCodeDelivery() {
-        queue.async { [self] in deliveredCode = false }
+        queue.async { [self] in
+            deliveredCode = false
+            labels.setPaused(false)
+        }
     }
 
     func toggleTorch() {
@@ -416,6 +438,13 @@ private final class BarcodeCamera: NSObject, AVCaptureMetadataOutputObjectsDeleg
         guard !supportedTypes.isEmpty else { return false }
         output.metadataObjectTypes = supportedTypes
         output.setMetadataObjectsDelegate(self, queue: queue)
+        labels.attach(to: session) { [weak self] lines in
+            guard let self else { return }
+            queue.async { [self] in
+                guard shouldRun, !deliveredCode else { return }
+                Task { @MainActor in self.onLines(self, lines) }
+            }
+        }
         self.device = device
         return true
     }
@@ -505,9 +534,10 @@ private final class BarcodeCamera: NSObject, AVCaptureMetadataOutputObjectsDeleg
         let code = metadataObjects.lazy
             .compactMap { ($0 as? AVMetadataMachineReadableCodeObject)?.stringValue }
             .compactMap(BarcodeCaptureView.normalize)
-            .first
+            .first { $0 != self.ignoredCode }
         guard let code else { return }
         deliveredCode = true
+        labels.setPaused(true)
         Task { @MainActor in self.onRead(code) }
     }
 }

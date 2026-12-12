@@ -5,7 +5,8 @@ enum SimulatorFixtures {
     static let api: APIClient = {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FixtureProtocol.self]
-        return APIClient(baseURL: URL(string: "https://fixture.invalid")!, userID: "simulator", session: URLSession(configuration: config))
+        let userID = ProcessInfo.processInfo.arguments.contains("-slowDiaryFixture") ? UUID().uuidString : "simulator"
+        return APIClient(baseURL: URL(string: "https://fixture.invalid")!, userID: userID, session: URLSession(configuration: config))
     }()
 }
 
@@ -20,6 +21,10 @@ private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         guard let url = request.url else { return }
+        if ProcessInfo.processInfo.arguments.contains("-offlineDiaryFixture") {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
         do {
             let (status, data) = try Self.store.response(request, url: url)
             let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
@@ -54,7 +59,17 @@ private final class FixtureStore: @unchecked Sendable {
     private var added: [Entry] = []
     private var edits: [String: Entry] = [:]
     private var deletedEntryIDs: Set<String> = []
-    private var sampleWeightDeleted = false
+    private var weights: [Weight] = {
+        let today = DiaryDay.key(.now)
+        guard ProcessInfo.processInfo.arguments.contains("-timedWeightSamples") else {
+            return [Weight(id: "sample", kg: 72.5, date: today)]
+        }
+        let currentHour = Calendar.current.component(.hour, from: .now)
+        return [0, 2, 4].filter { $0 != currentHour }.map { hour in
+            Weight(id: "sample-\(hour)", kg: 71.8 - Double(hour) / 10, date: today,
+                   time: String(format: "%02d:00", hour))
+        }
+    }()
     private let fixtureGoalDay = DiaryDay.key(.now)
     private let historicalGoals = Goals(cal: 1800, prot: 135, fat: 60, carb: 225)
     private var goalHistory: [String: Goals] = [:]
@@ -64,7 +79,7 @@ private final class FixtureStore: @unchecked Sendable {
     func response(_ request: URLRequest, url: URL) throws -> (Int, Data) {
         try lock.withLock {
             let today = DiaryDay.key(.now)
-            let original = Entry(id: "recent", grams: 150, date: today, product: product)
+            let original = Entry(id: "recent", grams: 150, date: today, product: product, mealType: .breakfast)
             let invalid = Product(
                 id: "legacy", name: "фрикассе из кролика в винном соусе с подливой из гуся лишний текст",
                 brand: "Кабардинобалкарская птицефабрика лишний текст",
@@ -126,9 +141,13 @@ private final class FixtureStore: @unchecked Sendable {
             case ("GET", "/api/entries"):
                 let date = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
                 let entries = (added.reversed() + diary).map { edits[$0.id] ?? $0 }
-                return (200, try encoder.encode(["entries": entries.filter {
+                struct DiaryResponse: Encodable {
+                    let entries: [Entry]
+                    let supportsMealTypes = true
+                }
+                return (200, try encoder.encode(DiaryResponse(entries: entries.filter {
                     !deletedEntryIDs.contains($0.id) && (date == nil || $0.date == date)
-                }]))
+                })))
             case ("DELETE", "/api/entries"):
                 guard let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value
                 else { return (400, try encoder.encode(["error": "Нет ID записи."])) }
@@ -136,15 +155,17 @@ private final class FixtureStore: @unchecked Sendable {
                 return (200, try encoder.encode(["success": true]))
             case ("POST", "/api/entries"):
                 let amount = try JSONDecoder().decode(EntryInput.self, from: requestBytes(request))
-                let entry = Entry(id: "new-\(added.count)", grams: amount.grams, date: amount.date ?? today, product: products[amount.productId] ?? product)
+                let entry = Entry(id: "new-\(added.count)", grams: amount.grams, date: amount.date ?? today, product: products[amount.productId] ?? product, mealType: amount.mealType)
                 added.append(entry)
                 return (201, try encoder.encode(["entry": entry]))
             case ("PATCH", "/api/entries"):
                 let patch = try JSONDecoder().decode(EntryPatch.self, from: requestBytes(request))
                 guard let previous = (added + [original]).first(where: { $0.id == patch.id }),
-                      let selected = [product, catalog].first(where: { $0.id == (patch.productId ?? (edits[patch.id] ?? previous).product.id) })
+                      let selected = ([product, catalog] + Array(products.values)).first(where: { $0.id == (patch.productId ?? (edits[patch.id] ?? previous).product.id) })
                 else { return (404, try encoder.encode(["error": "Запись или продукт не найдены."])) }
-                let updated = Entry(id: previous.id, grams: patch.grams, date: previous.date, product: selected)
+                let current = edits[patch.id] ?? previous
+                let updated = Entry(id: current.id, grams: patch.grams ?? current.grams, date: current.date,
+                                    product: selected, mealType: patch.mealType ?? current.mealType)
                 edits[patch.id] = updated
                 return (200, try encoder.encode(["entry": updated]))
             case ("POST", "/api/ai-product"):
@@ -155,9 +176,9 @@ private final class FixtureStore: @unchecked Sendable {
             case ("POST", "/api/products"):
                 let draft = try JSONDecoder().decode(ProductDraft.self, from: requestBytes(request))
                 let created = Product(
-                    id: "created-\(products.count)", name: draft.name,
+                    id: "created-\(products.count)", name: draft.name, brand: draft.brand, barcode: draft.barcode,
                     caloriesPer100g: draft.caloriesPer100g, proteinPer100g: draft.proteinPer100g,
-                    fatPer100g: draft.fatPer100g, carbsPer100g: draft.carbsPer100g
+                    fatPer100g: draft.fatPer100g, carbsPer100g: draft.carbsPer100g, servings: draft.servings
                 )
                 products[created.id] = created
                 return (201, try encoder.encode(["product": created]))
@@ -230,12 +251,28 @@ private final class FixtureStore: @unchecked Sendable {
                 routines[index].archivedFrom = min(routines[index].archivedFrom ?? date, date)
                 return (204, Data())
             case ("GET", "/api/weights"):
-                let weights = sampleWeightDeleted ? [] : [Weight(id: "sample", kg: 72.5, date: today)]
-                return (200, try encoder.encode(["weights": weights]))
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let timed = query.contains { $0.name == "timed" && $0.value == "1" }
+                let records = weights.filter { timed || $0.time == nil }
+                return (200, try encoder.encode(["weights": records]))
+            case ("PUT", "/api/weights"):
+                struct TimedInput: Decodable {
+                    let kg: Double
+                    let date: String
+                    let time: String
+                }
+                let input = try JSONDecoder().decode(TimedInput.self, from: requestBytes(request))
+                let id = "timed-\(input.date)-\(input.time)"
+                let weight = Weight(id: id, kg: input.kg, date: input.date, time: input.time)
+                weights.removeAll { $0.id == id }
+                weights.append(weight)
+                return (200, try encoder.encode(["weight": weight]))
             case ("DELETE", "/api/weights"):
                 let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value
-                guard id == "sample" else { return (404, try encoder.encode(["error": "Запись веса не найдена."])) }
-                sampleWeightDeleted = true
+                guard let index = weights.firstIndex(where: { $0.id == id }) else {
+                    return (404, try encoder.encode(["error": "Запись веса не найдена."]))
+                }
+                weights.remove(at: index)
                 return (200, try encoder.encode(["success": true]))
             default:
                 return (404, try encoder.encode(["error": "Для этого сценария нет тестовых данных."]))
@@ -255,11 +292,13 @@ private final class FixtureStore: @unchecked Sendable {
         let productId: String
         let grams: Double
         let date: String?
+        let mealType: MealType?
     }
 
     private struct EntryPatch: Decodable {
         let id: String
-        let grams: Double
+        let grams: Double?
+        let mealType: MealType?
         let productId: String?
     }
 

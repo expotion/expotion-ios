@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 struct TrackerView: View {
-    let api: APIClient
+    @State var api: APIClient
     let email: String
     let onLogout: () -> Void
     var onLogin: (() -> Void)? = nil
@@ -27,8 +27,12 @@ struct TrackerView: View {
     @State private var isFoodSearchOpen = false
     @State private var opensScannerOnSearchEntry = false
     @State private var isEntryScannerVisible = false
+    @State private var selectedMeal: MealType?
+    private var mealAPI: APIClient {
+        if let selectedMeal { return api.forMeal(selectedMeal) }
+        return api
+    }
     @State private var foodDiarySnapshot: FoodDiarySnapshot?
-    @State private var addButtonCenterY: CGFloat?
     @State private var sheet: TrackerSheet?
     @State private var isGoalsEditorOpen = false
     @State private var opensFoodSearchAfterSheet = false
@@ -61,12 +65,12 @@ struct TrackerView: View {
 
             if isFoodSearchOpen {
                 AddFoodView(
-                    api: api,
+                    api: mealAPI,
                     day: DiaryDay.key(day),
                     opensScanner: opensScannerOnSearchEntry,
-                    trackerSearch: TrackerSearchContext(select: selectAction, close: closeFoodSearch),
+                    trackerSearch: TrackerSearchContext(collectsMeal: !isProMode, select: selectAction, close: closeFoodSearch),
                     diarySnapshot: foodDiarySnapshot,
-                    focusesSearchOnEntry: foodDiarySnapshot == nil,
+                    focusesSearchOnEntry: true,
                     onScannerVisibility: { isEntryScannerVisible = $0 },
                     onSaved: refresh
                 )
@@ -108,7 +112,7 @@ struct TrackerView: View {
                     if case .voice = route {
                         popup(route)
                     } else {
-                        popup(route).presentationDetents(route.detents)
+                        popup(route).presentationDetents(route.detents(expert: isProMode))
                     }
                 }
                 .presentationCornerRadius(28)
@@ -127,27 +131,26 @@ struct TrackerView: View {
                     goals: goalDay == selectedDay ? dailyGoals : nil,
                     goalsError: goalsError, retryGoals: { Task { await loadGoals() } },
                     revision: revision, goalsRevision: goalsRevision,
-                    addMeal: { entries in
+                    addMeal: { meal, entries in
+                        selectedMeal = meal
                         foodDiarySnapshot = FoodDiarySnapshot(
                             entries: entries, goals: goalDay == selectedDay ? dailyGoals : nil
                         )
                         isFoodSearchOpen = true
                     }, editGoals: { isGoalsEditorOpen = true },
                     edit: { sheet = .edit($0) },
-                    onMealDeleted: { revision += 1 },
+                    onMealsChanged: { revision += 1 },
                     bottomInset: contentInset,
                     header: { if isProMode { tabControl } }
                 )
                 .recordDeletionUndoBanner(bottomPadding: undoBottomPadding, isEnabled: !isWaterDetailOpen)
-                .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
             Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
-                DashboardView(api: api, revision: revision, isProMode: isProMode, back: { activeTab = .diary }, addWeight: { sheet = .weight }, bottomInset: contentInset) {
+                DashboardView(api: api, revision: revision, isProMode: isProMode, back: { activeTab = .diary }, addWeight: { sheet = .weight($0 ?? day) }, bottomInset: contentInset) {
                     if isProMode { tabControl }
                 }
                 .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
-                .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
             if isProMode {
@@ -187,17 +190,6 @@ struct TrackerView: View {
     private var undoBottomPadding: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 8 }
     private var contentInset: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 0 }
 
-    private var addControl: some View {
-        ExpPrimaryButton(title: "Добавить", icon: "plus", iconOnly: true) { sheet = .chooser }
-            .background {
-                ScreenFrameReader { addButtonCenterY = $0.midY }
-            }
-            .accessibilityIdentifier("tracker.add")
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-    }
-
     private var tabControl: some View {
         HStack(spacing: 2) {
             ForEach(TrackerTab.allCases, id: \.self) { tab in
@@ -227,7 +219,7 @@ struct TrackerView: View {
 
     private func selectAction(_ action: TrackerQuickAction) {
         switch action {
-        case .weight: sheet = .weight
+        case .weight: sheet = .weight(day)
         case .recipe: sheet = .recipe
         case .product: sheet = .product
         case .voice: sheet = .voice
@@ -281,6 +273,7 @@ struct TrackerView: View {
         opensScannerOnSearchEntry = false
         isEntryScannerVisible = false
         foodDiarySnapshot = nil
+        selectedMeal = nil
     }
 
     private var profileTab: some View {
@@ -379,23 +372,18 @@ struct TrackerView: View {
     @ViewBuilder
     private func popup(_ route: TrackerSheet) -> some View {
         switch route {
-        case .chooser:
-            TrackerAddChooser(addButtonCenterY: addButtonCenterY, select: selectAction, search: {
-                opensFoodSearchAfterSheet = true
-                sheet = nil
-            }, close: { sheet = nil })
         case .portion(let product):
-            AddFoodView(api: api, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
+            AddFoodView(api: mealAPI, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
         case .edit(let entry):
             EditFoodEntryView(api: api, entry: entry, onSaved: refresh, onDeleted: { revision += 1 })
         case .product:
-            ProductCreationSheet(api: api, day: selectedDay, onPortionSaved: refresh) { product in
-                AddFoodView(api: api, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
+            ProductCreationSheet(api: mealAPI, day: selectedDay, onPortionSaved: refresh) { product in
+                AddFoodView(api: mealAPI, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
             }
-        case .weight:
-            WeightEditorView(api: api, day: day, onSaved: refresh)
+        case .weight(let measurementDay):
+            WeightEditorView(api: api, day: measurementDay, onSaved: refresh)
         case .voice:
-            VoiceMealEditorView(api: api, day: DiaryDay.key(day), onSaved: refresh)
+            VoiceMealEditorView(api: mealAPI, day: DiaryDay.key(day), onSaved: refresh)
         case .recipe:
             RecipeEditorView(api: api) { sheet = .portion($0) }
         }
@@ -426,6 +414,12 @@ struct TrackerView: View {
     private func loadGoals() async {
         let requestedDay = selectedDay
         let requestedRevision = goalsRevision
+        if goalDay != requestedDay, let saved = await api.diary.cachedGoals(requestedDay) {
+            guard !Task.isCancelled, selectedDay == requestedDay, goalsRevision == requestedRevision else { return }
+            goalDay = requestedDay
+            dailyGoals = saved.daily
+            currentGoals = saved.current
+        }
         goalsError = nil
         do {
             let snapshot = try await api.goals(date: requestedDay)
@@ -443,6 +437,9 @@ struct TrackerView: View {
         guard !signingOut else { return }
         signingOut = true
         showsNutritionActivity = false
+        ProductSearchCache.shared.clear()
+        let diary = api.diary
+        Task { await diary.signOut() }
         nutritionSurfaces.signOut()
         onLogout()
     }
@@ -562,8 +559,7 @@ private struct ProfileSettingRow: View {
                 .foregroundStyle(.primary)
             Spacer(minLength: 8)
             if showsChevron {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
+                ExpSymbol("chevron.right", size: 13, weight: .semibold)
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
@@ -597,12 +593,11 @@ private enum TrackerTab: String, CaseIterable {
 }
 
 private enum TrackerSheet {
-    case chooser, portion(Product), edit(Entry), product, weight, voice, recipe
+    case portion(Product), edit(Entry), product, weight(Date), voice, recipe
 
-    var detents: Set<PresentationDetent> {
+    func detents(expert: Bool) -> Set<PresentationDetent> {
         switch self {
-        case .chooser: [.fraction(0.86), .large]
-        case .weight: [.height(330), .large]
+        case .weight: [.height(expert ? 410 : 330), .large]
         default: [.large]
         }
     }
@@ -610,7 +605,14 @@ private enum TrackerSheet {
 
 private struct JournalView<Header: View>: View {
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var mealRowFrames: [String: CGRect] = [:]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.2)))
+    private var summaryDrag = SummaryDrag()
+    @State private var collapsedMeals: Set<MealType> = []
+    @State private var changing: Set<String> = []
+    @State private var mealError: String?
+    @State private var summaryWidth: CGFloat = 0
+    @State private var summarySlide: CGFloat?
     @State private var summaryCache: [String: DaySummary] = [:]
     @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
     let api: APIClient
@@ -622,14 +624,16 @@ private struct JournalView<Header: View>: View {
     let retryGoals: () -> Void
     let revision: Int
     let goalsRevision: Int
-    let addMeal: ([Entry]?) -> Void
+    let addMeal: (MealType, [Entry]?) -> Void
     let editGoals: () -> Void
     let edit: (Entry) -> Void
-    let onMealDeleted: () -> Void
+    let onMealsChanged: () -> Void
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @State private var entries: [Entry] = []
     @Environment(RecordDeletionUndo.self) private var deletionUndo
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var checkedDay: String?
     @State private var loadedDay: String?
     @State private var issue: String?
 
@@ -648,14 +652,21 @@ private struct JournalView<Header: View>: View {
         .contentMargins(.bottom, bottomInset, for: .scrollContent)
         .recordSwipeContainer()
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
-        .contentShape(Rectangle())
-        .simultaneousGesture(daySwipe)
-        .task(id: "\(key):\(revision)") { await load() }
-        .task(id: "\(key):\(revision):\(goalsRevision)") { await prefetchSummaries() }
+        .task(id: "\(key):\(revision):\(scenePhase)") {
+            if scenePhase == .active { await load() }
+        }
+        .task(id: "\(key):\(goalsRevision)") {
+            do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+            await prefetchSummaries()
+        }
         .onChange(of: loadedSummary, initial: true) { _, summary in
             if let summary { summaryCache[summary.key] = summary }
         }
         .refreshable { await load() }
+        .onChange(of: key) { collapsedMeals.removeAll() }
+        .alert("Не удалось изменить запись", isPresented: Binding(
+            get: { mealError != nil }, set: { if !$0 { mealError = nil } }
+        )) { Button("OK") {} } message: { Text(mealError ?? "") }
         .sheet(isPresented: $showCalendar) {
             DiaryCalendarSheet(day: $day) { showCalendar = false }
         }
@@ -671,42 +682,49 @@ private struct JournalView<Header: View>: View {
                 Text(isToday ? "Сегодня" : day.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "ru_RU"))))
                     .expFont(.caption, weight: .semibold).foregroundStyle(.secondary)
                     .accessibilityIdentifier("diary.day")
-                Text(day, format: .dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU")))
-                    .expFont(.headline)
-                    .minimumScaleFactor(textSize.isAccessibilitySize ? 1 : 0.65)
-                    .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                ViewThatFits(in: .horizontal) {
+                    Text(day, format: .dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU")))
+                        .fixedSize(horizontal: true, vertical: false)
+                    Text(day, format: .dateTime.day().month(.abbreviated).locale(Locale(identifier: "ru_RU")))
+                }
+                .expFont(.title3, weight: .semibold)
             }
             if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
             HStack(spacing: 6) {
-                ExpIconButton(title: "Предыдущий день", icon: "chevron.left", size: dateControlHeight) { move(-1) }
+                ExpIconButton(title: "Предыдущий день", icon: "chevron.left", size: ExpCalcStyle.dayControlSize) { move(-1) }
                 Button { showCalendar = true } label: {
-                    Label(isToday ? "Сегодня" : "Дата", systemImage: "calendar")
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: dateControlHeight)
+                    ViewThatFits(in: .horizontal) {
+                        Label(isToday ? "Сегодня" : "Дата", fixedSymbol: "calendar", size: 14)
+                            .fixedSize(horizontal: true, vertical: false)
+                        ExpSymbol("calendar", size: 14)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: dateControlHeight)
                 }
                 .expFont(.caption, weight: .medium)
                 .foregroundStyle(.primary)
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .capsule)
+                .accessibilityLabel(isToday ? "Сегодня" : "Дата")
                 .accessibilityIdentifier("diary.calendar")
-                ExpIconButton(title: "Следующий день", icon: "chevron.right", size: dateControlHeight) { move(1) }
+                ExpIconButton(title: "Следующий день", icon: "chevron.right", size: ExpCalcStyle.dayControlSize) { move(1) }
                     .disabled(isToday).opacity(isToday ? 0.45 : 1)
             }
         }
 
-        summaryContent
+        summaryPager
+
+        WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen)
+            .id(key)
 
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Приёмы пищи").expFont(.title3, weight: .semibold)
-                Spacer()
-                Button("Добавить", systemImage: "plus") { addMeal(loadedDay == key && issue == nil ? entries : nil) }
-                    .expFont(.subheadline)
-                    .buttonStyle(.glass)
-                    .tint(.primary)
-            }
-            if let issue {
+            Text("Приёмы пищи").expFont(.title3, weight: .semibold)
+            if loadedDay == key && (issue != nil || goalsError != nil) {
+                Button("Показаны сохранённые данные · Обновить") {
+                    retryGoals()
+                    Task { await load() }
+                }.expFont(.caption).foregroundStyle(.secondary)
+            } else if let issue {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Не удалось загрузить дневник").expFont(.headline)
                     Text(issue).foregroundStyle(.secondary)
@@ -714,36 +732,45 @@ private struct JournalView<Header: View>: View {
                         .buttonStyle(.glass)
                         .tint(.primary)
                 }.expCard()
-            } else if loadedDay != key {
+            } else if loadedDay != key && checkedDay == key {
                 ProgressView().frame(maxWidth: .infinity).expCard()
-            } else if shownEntries.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "book").font(.title2).foregroundStyle(.secondary)
-                    Text("Тут пока пусто").expFont(.headline)
-                    Text("Добавь первый приём пищи, чтобы увидеть калории за день.")
-                        .expFont(.subheadline).foregroundStyle(.secondary)
-                    ExpPrimaryButton(title: "Добавить приём") { addMeal(entries) }
-                }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity).expCard(padding: 26)
             }
-            if !shownEntries.isEmpty {
-                VStack(spacing: ExpCalcStyle.productCardSpacing) {
-                    ForEach(shownEntries) { entry in entryCard(entry) }
+            let groups = Dictionary(grouping: shownEntries) { $0.resolvedMeal ?? .breakfast }
+            VStack(spacing: ExpCalcStyle.productCardSpacing) {
+                ForEach(MealType.allCases, id: \.self) { meal in
+                    mealSection(meal, rows: groups[meal] ?? [])
                 }
             }
         }
-
-        WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen)
-            .id(key)
     }
-    .frame(maxWidth: 680).padding(.horizontal, 16).padding(.bottom, 12)
+    .frame(maxWidth: textSize.isAccessibilitySize ? 680 : 560).padding(.horizontal, 16).padding(.bottom, 12)
     .frame(maxWidth: .infinity)
     }
 
     private var loadedSummary: DaySummary? {
         guard loadedDay == key, let goals else { return nil }
         return DaySummary(key: key, entries: entries, goals: goals)
+    }
+
+    private var summaryStride: CGFloat { summaryWidth + 12 }
+
+    private var summaryPager: some View {
+        summaryContent
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .top) {
+                if summaryWidth > 0, !reduceMotion {
+                    neighborCard(-1)
+                    neighborCard(1)
+                }
+            }
+            .offset(x: summarySlide ?? summaryDrag.offset)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .contentShape(Rectangle())
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                summaryWidth = size.width
+            }
+            .simultaneousGesture(summaryGesture)
     }
 
     @ViewBuilder
@@ -769,33 +796,82 @@ private struct JournalView<Header: View>: View {
         }
     }
 
+    @ViewBuilder
+    private func neighborCard(_ amount: Int) -> some View {
+        if let date = adjacentDay(amount) {
+            Group {
+                if let snapshot = summaryCache[DiaryDay.key(date)] { summaryCard(snapshot) }
+                else { loadingSummary }
+            }
+            .frame(width: summaryWidth)
+            .offset(x: CGFloat(amount) * summaryStride)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
     private func summaryCard(_ summary: DaySummary) -> some View {
         SummaryView(entries: summary.entries.filter { !deletionUndo.isHidden(.meal($0.id)) },
                     goals: summary.goals, editGoals: editGoals)
     }
 
     private var loadingSummary: some View {
-        ProgressView()
-            .frame(maxWidth: .infinity)
-            .expCard(padding: ExpCalcStyle.diaryCardContentInset)
+        SummaryView(entries: [], goals: goals ?? .standard, editGoals: {})
+            .redacted(reason: .placeholder)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Загрузка итогов дня")
+            .accessibilityIdentifier("diary.summaryPlaceholder")
     }
 
-    private var daySwipe: some Gesture {
-        DragGesture(minimumDistance: 15, coordinateSpace: .global)
-            .onEnded { value in
-                let x = value.translation.width
-                guard abs(x) > abs(value.translation.height) * 1.3 else { return }
-                let predicted = value.predictedEndTranslation.width
-                let passedThreshold = abs(x) >= 55 || (abs(x) >= 24 && abs(predicted) >= 100 && x * predicted > 0)
-                guard passedThreshold else { return }
-
-                // A short trailing swipe on a meal reveals its delete action.
-                if x < 0, let row = mealRowFrames.values.first(where: { $0.contains(value.startLocation) }),
-                   -x < row.width * 0.65 {
-                    return
+    private var summaryGesture: some Gesture {
+        DragGesture(minimumDistance: 15)
+            .updating($summaryDrag) { value, state, _ in
+                guard summarySlide == nil else { return }
+                if state.axis == nil {
+                    state.axis = abs(value.translation.width) > abs(value.translation.height) * 1.2
+                        ? .horizontal : .vertical
                 }
-                move(x > 0 ? -1 : 1)
+                if state.axis == .horizontal {
+                    let x = value.translation.width
+                    state.offset = reduceMotion ? 0 : gestureOffset(x)
+                }
             }
+            .onEnded { value in
+                guard summarySlide == nil else { return }
+                let x = value.translation.width
+                guard summaryDrag.axis != .vertical, abs(x) > abs(value.translation.height) * 1.2 else { return }
+                let projected = value.predictedEndTranslation.width
+                let pastThreshold = abs(x) > 52 || (abs(x) > 24 && abs(projected) > 95 && x * projected > 0)
+                guard pastThreshold, x > 0 || !isToday else { return }
+                slideDay(x > 0 ? -1 : 1, startingOffset: x)
+            }
+    }
+
+    private func gestureOffset(_ x: CGFloat) -> CGFloat {
+        if x < 0 && isToday { return max(-36, x * 0.15) }
+        return min(summaryStride, max(-summaryStride, x))
+    }
+
+    private func slideDay(_ amount: Int, startingOffset: CGFloat) {
+        guard let next = adjacentDay(amount) else { return }
+        guard !reduceMotion, summaryWidth > 0 else {
+            day = next
+            return
+        }
+        let startingDay = key
+        let edge = -CGFloat(amount) * summaryStride
+        summarySlide = gestureOffset(startingOffset)
+        withAnimation(.easeOut(duration: 0.2), completionCriteria: .removed) {
+            summarySlide = edge
+        } completion: {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                if key == startingDay { day = next }
+                summarySlide = nil
+            }
+        }
     }
 
     private struct DaySummary: Equatable, Sendable {
@@ -827,7 +903,98 @@ private struct JournalView<Header: View>: View {
         }
     }
 
-    private func entryCard(_ entry: Entry) -> some View {
+    private struct SummaryDrag {
+        var axis: Axis?
+        var offset: CGFloat = 0
+    }
+
+    private func mealSection(_ meal: MealType, rows: [Entry]) -> some View {
+        let expanded = !collapsedMeals.contains(meal)
+        let inset = ExpCalcStyle.diaryCardContentInset
+        return VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button {
+                    if rows.isEmpty { openSearch(meal) }
+                    else if expanded { collapsedMeals.insert(meal) }
+                    else { collapsedMeals.remove(meal) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(meal.title).expFont(.headline)
+                            if !rows.isEmpty {
+                                ExpSymbol(expanded ? "chevron.down" : "chevron.right", size: 12, weight: .semibold).foregroundStyle(.secondary)
+                            }
+                        }
+                        if !rows.isEmpty {
+                            Text(mealSummary(rows)).expFont(.caption).foregroundStyle(.secondary)
+                        } else if loadedDay == key {
+                            Text("Нет записей").expFont(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("meal.\(meal.rawValue)")
+                .accessibilityHint(rows.isEmpty ? "Добавить продукт" : expanded ? "Свернуть" : "Раскрыть")
+                ExpPrimaryButton(title: "Добавить продукт · \(meal.title)", icon: "plus", iconOnly: true, diameter: 44) {
+                    openSearch(meal)
+                }
+                .accessibilityIdentifier("meal.add.\(meal.rawValue)")
+            }
+            .padding(.horizontal, inset).padding(.vertical, 12)
+            if expanded {
+                ForEach(rows) { entry in
+                    Divider().padding(.horizontal, inset)
+                    entryCard(entry, meal: meal)
+                }
+            }
+        }
+        .expCard(padding: 0)
+        .clipShape(.rect(cornerRadius: ExpCalcStyle.largeCardRadius))
+    }
+
+    private func mealSummary(_ rows: [Entry]) -> String {
+        func total(_ field: KeyPath<Product, Double?>) -> String {
+            let values = rows.compactMap { $0.product.diaryNutrient(field, grams: $0.grams) }
+            guard values.count == rows.count else { return "—" }
+            let precision = field == \Product.caloriesPer100g ? 0 : 1
+            return diaryNumber(values.reduce(0, +), digits: 0...precision)
+        }
+        return "\(total(\.caloriesPer100g)) ккал  ·  Б \(total(\.proteinPer100g))  Ж \(total(\.fatPer100g))  У \(total(\.carbsPer100g))"
+    }
+
+    private func openSearch(_ meal: MealType) {
+        collapsedMeals.remove(meal)
+        addMeal(meal, loadedDay == key && issue == nil ? entries : nil)
+    }
+
+    private func changeEntry(_ entry: Entry, to meal: MealType, duplicate: Bool = false) {
+        guard changing.insert(entry.id).inserted else { return }
+        Task {
+            defer { changing.remove(entry.id) }
+            do {
+                if duplicate {
+                    _ = try await api.forMeal(meal).addEntry(productID: entry.product.id, grams: entry.grams, date: entry.date)
+                } else {
+                    _ = try await api.moveEntry(entry, to: meal)
+                }
+                if key == entry.date { collapsedMeals.remove(meal) }
+                onMealsChanged()
+            } catch {
+                mealError = error.localizedDescription
+            }
+        }
+    }
+
+    private func deleteMealEntry(_ entry: Entry) {
+        deletionUndo.schedule(.meal(entry.id), title: "Запись питания удалена") {
+            try await api.deleteEntry(id: entry.id, date: entry.date)
+            onMealsChanged()
+        }
+    }
+
+    private func entryCard(_ entry: Entry, meal: MealType) -> some View {
         let entryLayout = textSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(spacing: 12))
@@ -840,14 +1007,14 @@ private struct JournalView<Header: View>: View {
                     VStack(alignment: .leading, spacing: 5) {
                         let brand = Text(ProductLimits.brand(entry.product.brand).map { " · \($0)" } ?? "")
                             .fontWeight(.regular).foregroundStyle(.secondary)
-                        Text("\(ProductLimits.name(entry.product.name))\(brand)").expFont(.headline)
+                        Text("\(ProductLimits.name(entry.product.name))\(brand)").expFont(.subheadline, weight: .regular)
                         Text("\(diaryNumber(entry.grams, digits: 0...3)) г  ·  Б \(portion(\.proteinPer100g, entry))  Ж \(portion(\.fatPer100g, entry))  У \(portion(\.carbsPer100g, entry))")
                             .expFont(.caption).foregroundStyle(.secondary)
                     }
                     if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
                     calorieLayout {
                         Text(portion(\.caloriesPer100g, entry, digits: 0))
-                            .expFont(.title3, weight: .semibold)
+                            .expFont(.subheadline, weight: .medium)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                         Text("ккал").expFont(.caption2).foregroundStyle(.secondary)
@@ -858,17 +1025,25 @@ private struct JournalView<Header: View>: View {
             }
             .buttonStyle(.plain)
         }
-        .expCard(padding: 14, horizontalPadding: ExpCalcStyle.diaryCardContentInset, radius: ExpCalcStyle.mediumCardRadius)
-        .recordSwipeDelete(.meal(entry.id), radius: ExpCalcStyle.mediumCardRadius) {
-            deletionUndo.schedule(.meal(entry.id), title: "Запись питания удалена") {
-                try await api.deleteEntry(id: entry.id)
-                onMealDeleted()
+        .padding(.vertical, 14)
+        .padding(.horizontal, ExpCalcStyle.diaryCardContentInset)
+        .background(ExpCalcStyle.surface)
+        .contextMenu {
+            Menu("Перенести", systemImage: "arrow.right") {
+                ForEach(MealType.allCases.filter { $0 != meal }, id: \.self) { target in
+                    Button(target.title) { changeEntry(entry, to: target) }
+                        .accessibilityIdentifier("meal.move.\(target.rawValue)")
+                }
             }
+            Button("Дублировать", systemImage: "plus.square.on.square") {
+                changeEntry(entry, to: meal, duplicate: true)
+            }
+            Button("Удалить", systemImage: "trash", role: .destructive) { deleteMealEntry(entry) }
+                .tint(.red)
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-            mealRowFrames[entry.id] = frame
-        }
-        .onDisappear { mealRowFrames[entry.id] = nil }
+        .tint(.primary)
+        .recordSwipeDelete(.meal(entry.id), radius: 0) { deleteMealEntry(entry) }
+        .disabled(changing.contains(entry.id))
     }
 
     private func portion(_ field: KeyPath<Product, Double?>, _ entry: Entry, digits: Int = 1) -> String {
@@ -878,10 +1053,8 @@ private struct JournalView<Header: View>: View {
     }
 
     private func move(_ amount: Int) {
-        guard let next = adjacentDay(amount) else { return }
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { day = next }
+        guard summarySlide == nil, let next = adjacentDay(amount) else { return }
+        day = next
     }
 
     private func adjacentDay(_ amount: Int) -> Date? {
@@ -893,6 +1066,13 @@ private struct JournalView<Header: View>: View {
 
     private func load() async {
         let requestedDay = key
+        let saved = await api.diary.cachedEntries(requestedDay)
+        guard !Task.isCancelled, requestedDay == key else { return }
+        if let saved {
+            entries = saved
+            loadedDay = requestedDay
+        }
+        checkedDay = requestedDay
         issue = nil
         do {
             let result = try await api.entries(date: requestedDay)
@@ -916,14 +1096,16 @@ private struct SummaryView: View {
         let calories = total(\.caloriesPer100g)
         let progress = NutritionProgress(value: calories, goal: goals.cal, mode: goals.goalMode)
         VStack(alignment: .leading, spacing: 18) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 10) {
-                    calorieTotal(calories)
-                    Spacer(minLength: 0)
-                    ring(progress)
-                }
+            // The ring must not move to a new row when the calorie digits change.
+            if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 12) {
                     calorieTotal(calories)
+                    ring(progress)
+                }
+            } else {
+                HStack(alignment: .center, spacing: 10) {
+                    calorieTotal(calories)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     ring(progress)
                 }
             }
@@ -945,8 +1127,10 @@ private struct SummaryView: View {
     private func calorieTotal(_ calories: Double) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Button(action: editGoals) {
-                Label("Цель: \(format(goals.cal, 0)) ккал", systemImage: "pencil")
+                Label("Цель: \(format(goals.cal, 0)) ккал", fixedSymbol: "pencil", size: 14)
                     .expFont(.caption, weight: .medium)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.75)
             }
             .buttonStyle(.glass)
             .tint(.primary)
@@ -955,6 +1139,8 @@ private struct SummaryView: View {
                 .monospacedDigit().tracking(-1.5).lineLimit(1).minimumScaleFactor(0.55)
             Text("из \(format(goals.cal, 0)) · осталось \(format(max(0, goals.cal - calories), 0))")
                 .expFont(.footnote).foregroundStyle(.secondary)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(0.75)
         }
     }
 
@@ -990,6 +1176,8 @@ private struct SummaryView: View {
             HStack(spacing: 4) {
                 Circle().fill(color).frame(width: 6, height: 6)
                 Text(name).expFont(.caption).foregroundStyle(.secondary)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.75)
             }
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(format(value, 1))
