@@ -1,6 +1,6 @@
 import SwiftUI
 
-extension View {
+public extension View {
     private func expSurface(radius: CGFloat) -> some View {
         background(ExpCalcStyle.surface, in: .rect(cornerRadius: radius))
             .overlay {

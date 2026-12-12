@@ -10,6 +10,7 @@
 		E00000000000000000000071 /* ExpotionWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E00000000000000000000029 /* ExpotionWidgets.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		D30000000000000000000001 /* ExpotionDomain in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000001 /* ExpotionDomain */; };
 		D30000000000000000000002 /* ExpotionDomain in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000002 /* ExpotionDomain */; };
+		D30000000000000000000003 /* ExpotionDesign in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000003 /* ExpotionDesign */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -96,6 +97,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D30000000000000000000001 /* ExpotionDomain in Frameworks */,
+				D30000000000000000000003 /* ExpotionDesign in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -171,7 +173,7 @@
 				E0000000000000000000002B /* Shared */,
 			);
 			name = ExpCalc;
-			packageProductDependencies = (D20000000000000000000001 /* ExpotionDomain */,);
+			packageProductDependencies = (D20000000000000000000001 /* ExpotionDomain */, D20000000000000000000003 /* ExpotionDesign */,);
 			productName = ExpCalc;
 			productReference = E00000000000000000000024 /* ExpCalc.app */;
 			productType = "com.apple.product-type.application";
@@ -276,7 +278,7 @@
 				};
 			};
 			buildConfigurationList = E00000000000000000000051 /* Build configuration list for PBXProject "ExpCalc" */;
-			packageReferences = (D10000000000000000000001 /* ExpotionDomain */,);
+			packageReferences = (D10000000000000000000001 /* ExpotionDomain */, D10000000000000000000002 /* ExpotionDesign */,);
 			developmentRegion = ru;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -408,11 +410,13 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/ExpotionDomain;
 		};
+		D10000000000000000000002 /* ExpotionDesign */ = {isa = XCLocalSwiftPackageReference; relativePath = Packages/ExpotionDesign; };
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		D20000000000000000000001 /* ExpotionDomain */ = {isa = XCSwiftPackageProductDependency; package = D10000000000000000000001 /* ExpotionDomain */; productName = ExpotionDomain; };
 		D20000000000000000000002 /* ExpotionDomain */ = {isa = XCSwiftPackageProductDependency; package = D10000000000000000000001 /* ExpotionDomain */; productName = ExpotionDomain; };
+		D20000000000000000000003 /* ExpotionDesign */ = {isa = XCSwiftPackageProductDependency; package = D10000000000000000000002 /* ExpotionDesign */; productName = ExpotionDesign; };
 /* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */

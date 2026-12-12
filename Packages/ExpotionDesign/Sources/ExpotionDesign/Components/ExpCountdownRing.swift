@@ -1,13 +1,18 @@
 import SwiftUI
 
-struct ExpCountdownRing: View {
+public struct ExpCountdownRing: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let deadline: Date
     let interval: TimeInterval
 
+    public init(deadline: Date, interval: TimeInterval) {
+        self.deadline = deadline
+        self.interval = interval
+    }
+
     private var updateInterval: TimeInterval { reduceMotion ? 1 : 1.0 / 30 }
 
-    var body: some View {
+    public var body: some View {
         TimelineView(.periodic(from: .now, by: updateInterval)) { context in
             let remaining = max(0, deadline.timeIntervalSince(context.date))
             let fraction = interval > 0 ? min(1, remaining / interval) : 0

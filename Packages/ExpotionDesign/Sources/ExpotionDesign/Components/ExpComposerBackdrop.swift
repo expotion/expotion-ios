@@ -1,10 +1,14 @@
 import SwiftUI
 
-struct ExpComposerBackdrop: View {
+public struct ExpComposerBackdrop: View {
     let fadesAtKeyboard: Bool
     private let backdropHeight: CGFloat = 126
 
-    var body: some View {
+    public init(fadesAtKeyboard: Bool) {
+        self.fadesAtKeyboard = fadesAtKeyboard
+    }
+
+    public var body: some View {
         Group {
             if fadesAtKeyboard {
                 keyboardBackdrop

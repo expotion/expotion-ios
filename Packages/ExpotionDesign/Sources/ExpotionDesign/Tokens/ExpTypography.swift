@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum ExpTextStyle {
+public enum ExpTextStyle: Sendable {
     case caption2, caption, footnote, subheadline, body, headline, title3, title2, largeTitle, calorieTotal
 
     private var metrics: (points: CGFloat, style: UIFont.TextStyle) {
@@ -18,7 +18,7 @@ enum ExpTextStyle {
         }
     }
 
-    func size(at typeSize: DynamicTypeSize) -> CGFloat {
+    public func size(at typeSize: DynamicTypeSize) -> CGFloat {
         let (points, style) = metrics
         switch typeSize {
         case .xSmall: return points
@@ -50,7 +50,7 @@ private struct ExpFontModifier: ViewModifier {
     }
 }
 
-extension View {
+public extension View {
     func expFont(_ style: ExpTextStyle, weight: Font.Weight? = nil, design: Font.Design = .default) -> some View {
         modifier(ExpFontModifier(style: style, weight: weight ?? (style == .headline ? .semibold : .regular), design: design))
     }

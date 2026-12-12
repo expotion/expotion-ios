@@ -1,3 +1,4 @@
+import ExpotionDesign
 import SwiftUI
 
 private struct RecordDeletionUndoOverlay: ViewModifier {

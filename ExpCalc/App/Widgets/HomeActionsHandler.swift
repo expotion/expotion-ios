@@ -112,7 +112,7 @@ enum HomeActionsHandler {
         completionRevision &+= 1
         HomeData.save(home)
         guard var snapshot = NutritionSurfaceStore.load(), Calendar.current.isDateInToday(snapshot.day) else { return }
-        snapshot.upcomingRoutines = home.tasks.lazy.filter { !$0.completed }.prefix(4).map(\.title)
+        snapshot.upcomingRoutines = home.upcomingRoutineTitles
         NutritionSurfaceStore.save(snapshot)
         // WidgetKit refreshes the tapped widget on return from perform().
         surfaceUpdate?.cancel()

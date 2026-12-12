@@ -1,3 +1,4 @@
+import ExpotionDesign
 import SwiftUI
 
 func weightValue(_ weight: Double, signed: Bool = false) -> String {

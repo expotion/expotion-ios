@@ -1,10 +1,15 @@
 import SwiftUI
 
-struct DiaryProgressBar<Fill: ShapeStyle>: View {
+public struct DiaryProgressBar<Fill: ShapeStyle>: View {
     let fraction: Double
     let color: Fill
 
-    var body: some View {
+    public init(fraction: Double, color: Fill) {
+        self.fraction = fraction
+        self.color = color
+    }
+
+    public var body: some View {
         GeometryReader { geometry in
             Capsule().fill(Color.primary.opacity(0.06))
                 .overlay(alignment: .leading) {
