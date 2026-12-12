@@ -1569,13 +1569,16 @@ struct ProductEditorView: View {
                     .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
             }
-            ForEach($servings) { $field in
+            ForEach(servings) { field in
                 let key = field.id
                 let title = field.title
                 if field.customName != nil {
                     TextField("Название порции", text: Binding(
-                        get: { field.customName ?? "" },
-                        set: { field.customName = String($0.filter { !$0.isNewline && !$0.unicodeScalars.contains { $0.properties.generalCategory == .control } }.prefix(32)) }
+                        get: { servings.first { $0.id == key }?.customName ?? "" },
+                        set: { text in
+                            guard let index = servings.firstIndex(where: { $0.id == key }) else { return }
+                            servings[index].customName = String(text.filter { !$0.isNewline && !$0.unicodeScalars.contains { $0.properties.generalCategory == .control } }.prefix(32))
+                        }
                     ))
                     .focused($focusedField, equals: .servingName(key))
                     .accessibilityIdentifier("newProduct.servingName")
@@ -1588,7 +1591,13 @@ struct ProductEditorView: View {
                     layout {
                         Text(field.customName == nil ? title : "Вес").expFont(.subheadline)
                         HStack(spacing: 6) {
-                            TextField("Вес", text: $field.grams, prompt: Text("0"))
+                            TextField("Вес", text: Binding(
+                                get: { servings.first { $0.id == key }?.grams ?? "" },
+                                set: { text in
+                                    guard let index = servings.firstIndex(where: { $0.id == key }) else { return }
+                                    servings[index].grams = text
+                                }
+                            ), prompt: Text("0"))
                                 .keyboardType(.decimalPad)
                                 .monospacedDigit()
                                 .multilineTextAlignment(.trailing)
