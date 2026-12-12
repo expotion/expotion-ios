@@ -109,7 +109,7 @@ struct TrackerView: View {
                     if case .voice = route {
                         popup(route)
                     } else {
-                        popup(route).presentationDetents(route.detents)
+                        popup(route).presentationDetents(route.detents(expert: isProMode))
                     }
                 }
                 .presentationCornerRadius(28)
@@ -144,7 +144,7 @@ struct TrackerView: View {
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
             Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
-                DashboardView(api: api, revision: revision, isProMode: isProMode, back: { activeTab = .diary }, addWeight: { sheet = .weight }, bottomInset: contentInset) {
+                DashboardView(api: api, revision: revision, isProMode: isProMode, back: { activeTab = .diary }, addWeight: { sheet = .weight($0 ?? day) }, bottomInset: contentInset) {
                     if isProMode { tabControl }
                 }
                 .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
@@ -206,7 +206,7 @@ struct TrackerView: View {
 
     private func selectAction(_ action: TrackerQuickAction) {
         switch action {
-        case .weight: sheet = .weight
+        case .weight: sheet = .weight(day)
         case .recipe: sheet = .recipe
         case .product: sheet = .product
         case .voice: sheet = .voice
@@ -283,10 +283,15 @@ struct TrackerView: View {
 
             Section {
                 Toggle(isOn: $isProMode) {
-                    ProfileSettingRow(title: "Pro-режим", icon: "slider.horizontal.3", color: .blue)
+                    ProfileSettingRow(title: "Режим эксперта", icon: "slider.horizontal.3", color: .blue)
                 }
                 .tint(ExpCalcStyle.green)
                 .accessibilityIdentifier("tracker.proMode")
+            } footer: {
+                Text("Записывай вес несколько раз в день и указывай время каждого замера. На дневном графике видно, как менялся вес в течение дня.")
+            }
+
+            Section {
                 Toggle(isOn: Binding(
                     get: { showsNutritionActivity },
                     set: { enabled in
@@ -335,8 +340,8 @@ struct TrackerView: View {
             ProductCreationSheet(api: mealAPI, day: selectedDay, onPortionSaved: refresh) { product in
                 AddFoodView(api: mealAPI, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
             }
-        case .weight:
-            WeightEditorView(api: api, day: day, onSaved: refresh)
+        case .weight(let measurementDay):
+            WeightEditorView(api: api, day: measurementDay, onSaved: refresh)
         case .voice:
             VoiceMealEditorView(api: mealAPI, day: DiaryDay.key(day), onSaved: refresh)
         case .recipe:
@@ -539,11 +544,11 @@ private enum TrackerTab: String, CaseIterable {
 }
 
 private enum TrackerSheet {
-    case portion(Product), edit(Entry), product, weight, voice, recipe
+    case portion(Product), edit(Entry), product, weight(Date), voice, recipe
 
-    var detents: Set<PresentationDetent> {
+    func detents(expert: Bool) -> Set<PresentationDetent> {
         switch self {
-        case .weight: [.height(330), .large]
+        case .weight: [.height(expert ? 410 : 330), .large]
         default: [.large]
         }
     }

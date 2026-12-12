@@ -25,6 +25,7 @@ struct AddFoodView: View {
     private let onScannerVisibility: (Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("expcalc.proMode") private var isProMode = false
     @FocusState private var searching: Bool
     @State private var query = ""
     @State private var recentEntries: [Entry] = []
@@ -177,7 +178,7 @@ struct AddFoodView: View {
                             sheet = nil
                             onSaved()
                         }
-                        .presentationDetents([.height(330), .large])
+                        .presentationDetents([.height(isProMode ? 410 : 330), .large])
                     case nil:
                         EmptyView()
                     }

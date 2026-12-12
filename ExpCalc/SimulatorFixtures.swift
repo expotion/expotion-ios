@@ -57,7 +57,17 @@ private final class FixtureStore: @unchecked Sendable {
     private var added: [Entry] = []
     private var edits: [String: Entry] = [:]
     private var deletedEntryIDs: Set<String> = []
-    private var sampleWeightDeleted = false
+    private var weights: [Weight] = {
+        let today = DiaryDay.key(.now)
+        guard ProcessInfo.processInfo.arguments.contains("-timedWeightSamples") else {
+            return [Weight(id: "sample", kg: 72.5, date: today)]
+        }
+        let currentHour = Calendar.current.component(.hour, from: .now)
+        return [0, 2, 4].filter { $0 != currentHour }.map { hour in
+            Weight(id: "sample-\(hour)", kg: 71.8 - Double(hour) / 10, date: today,
+                   time: String(format: "%02d:00", hour))
+        }
+    }()
     private let fixtureGoalDay = DiaryDay.key(.now)
     private let historicalGoals = Goals(cal: 1800, prot: 135, fat: 60, carb: 225)
     private var goalHistory: [String: Goals] = [:]
@@ -142,12 +152,28 @@ private final class FixtureStore: @unchecked Sendable {
                 goalHistory[DiaryDay.key(.now)] = currentGoals
                 return (200, try encoder.encode(["goals": currentGoals]))
             case ("GET", "/api/weights"):
-                let weights = sampleWeightDeleted ? [] : [Weight(id: "sample", kg: 72.5, date: today)]
-                return (200, try encoder.encode(["weights": weights]))
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let timed = query.contains { $0.name == "timed" && $0.value == "1" }
+                let records = weights.filter { timed || $0.time == nil }
+                return (200, try encoder.encode(["weights": records]))
+            case ("PUT", "/api/weights"):
+                struct TimedInput: Decodable {
+                    let kg: Double
+                    let date: String
+                    let time: String
+                }
+                let input = try JSONDecoder().decode(TimedInput.self, from: requestBytes(request))
+                let id = "timed-\(input.date)-\(input.time)"
+                let weight = Weight(id: id, kg: input.kg, date: input.date, time: input.time)
+                weights.removeAll { $0.id == id }
+                weights.append(weight)
+                return (200, try encoder.encode(["weight": weight]))
             case ("DELETE", "/api/weights"):
                 let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value
-                guard id == "sample" else { return (404, try encoder.encode(["error": "Запись веса не найдена."])) }
-                sampleWeightDeleted = true
+                guard let index = weights.firstIndex(where: { $0.id == id }) else {
+                    return (404, try encoder.encode(["error": "Запись веса не найдена."]))
+                }
+                weights.remove(at: index)
                 return (200, try encoder.encode(["success": true]))
             default:
                 return (404, try encoder.encode(["error": "Для этого сценария нет тестовых данных."]))
