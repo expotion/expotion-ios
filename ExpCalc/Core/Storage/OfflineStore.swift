@@ -13,20 +13,19 @@ actor OfflineStore {
         snapshots = AccountSnapshotStore(directory: directory, prefix: "offline-food")
     }
 
-    func read(_ api: APIClient) throws -> FoodMutationQueue {
+    func read(_ api: any StorageIdentity) throws -> FoodMutationQueue {
         guard api.userID?.isEmpty == false else { return FoodMutationQueue() }
         let file = try snapshots.file(api)
         return try snapshots.read(file, default: FoodMutationQueue())
     }
 
-    func save(_ queue: FoodMutationQueue, _ api: APIClient) throws {
+    func save(_ queue: FoodMutationQueue, _ api: any StorageIdentity) throws {
         let file = try snapshots.file(api)
         try snapshots.save(queue, to: file)
     }
 
     func isOffline(api: APIClient) async -> Bool {
-        guard api.managedConnection, !api.replaying else { return false }
-        return await ConnectionPresenter.shared.isOffline
+        await api.isOffline
     }
     func pendingCount(api: APIClient) async -> Int {
         guard api.userID != nil else { return 0 }
@@ -78,7 +77,7 @@ actor OfflineStore {
         return p
     }
 
-    func merged(_ rows: [Entry], from: String, to: String, api: APIClient) throws -> [Entry] {
+    func merged(_ rows: [Entry], from: String, to: String, api: any StorageIdentity) throws -> [Entry] {
         try read(api).merged(rows, from: from, to: to)
     }
 

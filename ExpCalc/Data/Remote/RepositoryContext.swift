@@ -6,7 +6,10 @@ struct RepositoryContext: Sendable {
     let diary: DiaryCache
     var replaying = false
 
-    init(session: HTTPSession) {
+    let connection: HTTPConnectionEvents?
+
+    init(session: HTTPSession, connection: HTTPConnectionEvents?) {
+        self.connection = session.managedConnection ? connection : nil
         self.session = session
         diary = DiaryCache(userID: session.userID, environment: session.cacheEnvironment)
     }
@@ -14,7 +17,7 @@ struct RepositoryContext: Sendable {
     var http: HTTPClient {
         HTTPClient(
             transport: RoutedHTTPTransport(session: session),
-            connection: session.managedConnection ? .application : nil,
+            connection: connection,
             replaying: replaying
         )
     }
@@ -44,12 +47,4 @@ struct RepositoryContext: Sendable {
             return nil
         }
     }
-}
-
-private extension HTTPConnectionEvents {
-    static let application = HTTPConnectionEvents(
-        isOffline: { ConnectionPresenter.shared.isOffline },
-        restored: { ConnectionPresenter.shared.restored() },
-        failed: { ConnectionPresenter.shared.failed() }
-    )
 }

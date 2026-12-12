@@ -6,9 +6,14 @@ struct LocalCatalogTests {
     private let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     private let milk = Product(id: "milk", name: "Молоко", brand: "Ферма", barcode: "12345678")
 
+    private struct Owner: StorageIdentity {
+        let userID: String?
+        let cacheEnvironment = "fixture"
+    }
+
     @Test func durableHistoryIsIndependentOfTransientLimit() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
-        let api = APIClient(userID: "one")
+        let api = Owner(userID: "one")
         let cache = LocalCatalog(directory: directory)
         #expect(await cache.historyStart(api: api, through: "2026-12-12") == "0001-01-01")
         let entry = Entry(id: "a", grams: 100, date: "2019-01-01", product: milk)

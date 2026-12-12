@@ -14,12 +14,12 @@ actor LocalCatalog {
         self.directory = directory
     }
 
-    private func file(_ api: APIClient) -> URL? {
+    private func file(_ api: any StorageIdentity) -> URL? {
         guard let owner = api.userID, !owner.isEmpty else { return nil }
         return AccountStorage(userID: owner, environment: api.cacheEnvironment).file("products", in: directory)
     }
 
-    private func load(_ api: APIClient) -> Bool {
+    private func load(_ api: any StorageIdentity) -> Bool {
         guard let file = file(api) else { return false }
         if loaded == file { return true }
         do {
@@ -42,12 +42,12 @@ actor LocalCatalog {
         "expcalc.catalog.limit." + directory.lastPathComponent + "." + file.lastPathComponent
     }
 
-    func limit(api: APIClient) -> Int {
+    func limit(api: any StorageIdentity) -> Int {
         guard let file = file(api) else { return 0 }
         return UserDefaults.standard.integer(forKey: limitKey(file))
     }
 
-    func setLimit(bytes: Int, api: APIClient) throws {
+    func setLimit(bytes: Int, api: any StorageIdentity) throws {
         guard bytes >= 0, load(api), let file = loaded else { throw APIError.invalidRequest }
         let previous = limit(api: api)
         if bytes > 0, size(api: api) > bytes {
@@ -114,14 +114,14 @@ actor LocalCatalog {
         index.viewed = Array(index.viewed.prefix(CatalogCachePolicy.maximumViewedProducts))
     }
 
-    func store(_ products: [Product], api: APIClient) {
+    func store(_ products: [Product], api: any StorageIdentity) {
         guard !products.isEmpty, load(api) else { return }
         for product in products { update(product) }
         remember(products)
         save()
     }
 
-    func storeEntries(_ entries: [Entry], api: APIClient, syncedThrough: String? = nil) {
+    func storeEntries(_ entries: [Entry], api: any StorageIdentity, syncedThrough: String? = nil) {
         guard load(api) else { return }
         var changed = false
         for entry in entries {
@@ -143,12 +143,12 @@ actor LocalCatalog {
         }
     }
 
-    func historyStart(api: APIClient, through day: String) -> String {
+    func historyStart(api: any StorageIdentity, through day: String) -> String {
         guard load(api), let start = index.syncedThrough else { return CatalogCachePolicy.beginningOfHistory }
         return min(start, day)
     }
 
-    func replace(id: String, with product: Product, api: APIClient) async {
+    func replace(id: String, with product: Product, api: any StorageIdentity) async {
         guard load(api) else { return }
         let stamp = index.lastUsed.removeValue(forKey: id)
         index.products[id] = nil
@@ -168,11 +168,11 @@ actor LocalCatalog {
         return keys
     }
 
-    func product(id: String, api: APIClient) -> Product? {
+    func product(id: String, api: any StorageIdentity) -> Product? {
         load(api) ? index.products[id] : nil
     }
 
-    func byBarcode(_ code: String, api: APIClient) -> Product? {
+    func byBarcode(_ code: String, api: any StorageIdentity) -> Product? {
         guard load(api), !code.isEmpty else { return nil }
         var fallback: Product?
         for id in ordered {
@@ -183,7 +183,7 @@ actor LocalCatalog {
         return fallback
     }
 
-    func search(_ query: String, api: APIClient) -> [Product] {
+    func search(_ query: String, api: any StorageIdentity) -> [Product] {
         guard load(api) else { return [] }
         if let code = BarcodeQuery.exactCode(query) {
             return byBarcode(code, api: api).map { [$0] } ?? []
@@ -204,12 +204,12 @@ actor LocalCatalog {
         return products
     }
 
-    func size(api: APIClient) -> Int {
+    func size(api: any StorageIdentity) -> Int {
         guard let file = file(api) else { return 0 }
         return (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
     }
 
-    func clear(api: APIClient) async throws {
+    func clear(api: any StorageIdentity) async throws {
         guard let file = file(api) else { return }
         do { try FileManager.default.removeItem(at: file) }
         catch CocoaError.fileNoSuchFile {}

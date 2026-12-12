@@ -29,7 +29,7 @@ struct AccountSnapshotStore<State: Codable> {
         self.options = [.atomic, protection]
     }
 
-    func file(_ api: APIClient) throws -> URL {
+    func file(_ api: any StorageIdentity) throws -> URL {
         guard let userID = api.userID, !userID.isEmpty else { throw APIError.invalidRequest }
         return AccountStorage(userID: userID, environment: api.cacheEnvironment).file(prefix, in: directory)
     }
@@ -52,4 +52,9 @@ struct AccountSnapshotStore<State: Codable> {
         try JSONEncoder().encode(state).write(to: file, options: options)
         snapshots[file] = state
     }
+}
+
+protocol StorageIdentity: Sendable {
+    var userID: String? { get }
+    var cacheEnvironment: String { get }
 }
