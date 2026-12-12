@@ -118,10 +118,22 @@ final class TrackerSmokeTests: XCTestCase {
         let search = app.textFields["foodSearch"]
         assertSearchAboveKeyboard(search, in: app)
         let camera = app.buttons["food.mode.camera"]
-        XCTAssertFalse(camera.exists)
+        XCTAssertTrue(camera.isHittable)
+        let initialActions = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'food.mode.'")).allElementsBoundByIndex
+        XCTAssertEqual(initialActions.count, 6)
+        if app.frame.width >= 390 {
+            XCTAssertLessThanOrEqual(app.buttons["food.mode.recipe"].frame.maxX, app.frame.maxX + 1)
+        }
+        let steps = zip(initialActions, initialActions.dropFirst()).map { $1.frame.midX - $0.frame.midX }
+        XCTAssertLessThanOrEqual((steps.max() ?? 0) - (steps.min() ?? 0), 2)
         XCTAssertTrue(app.buttons["food.basket"].exists)
         XCTAssertTrue(app.buttons["food.finish"].exists)
+        search.typeText("g")
+        XCTAssertTrue(camera.waitForNonExistence(timeout: 3))
+        search.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(camera.waitForExistence(timeout: 3))
         search.typeText("grech")
+        XCTAssertTrue(camera.waitForNonExistence(timeout: 3))
         let row = app.buttons["food.result.buckwheat"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.swipeUp()
