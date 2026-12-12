@@ -7,6 +7,13 @@ import Testing
     private let primary = URL(string: "https://primary.test.invalid")!
     private let reserve = URL(string: "https://reserve.test.invalid")!
 
+    @Test(arguments: ["https://api-relay.expotion.tech", "https://api-relay-cf.expotion.tech"])
+    func selectsRelayWhenItIsTheOnlyReadyProductionOrigin(_ address: String) async throws {
+        let relay = try #require(URL(string: address))
+        let routes = APIRoutes(origins: APIRoutes.productionOrigins) { $0 == relay }
+        #expect(try await routes.origin() == relay)
+    }
+
     @Test func picksFirstReadyOriginAndChecksAgainAfterNetworkChange() async throws {
         let preferred = Mutex(primary)
         let routes = APIRoutes(origins: [reserve, primary]) { origin in
