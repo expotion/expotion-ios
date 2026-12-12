@@ -1189,7 +1189,7 @@ private struct SummaryView: View {
 
 private struct GuestDiaryTip: Tip {
     let id: String
-    var title: Text { Text("Ваш дневник привязан к этому устройству.") }
+    var title: Text { Text("Ваш дневник привязан только к этому устройству") }
     var message: Text? {
         Text("\(Text("Войдите в аккаунт").foregroundStyle(ExpCalcStyle.green).fontWeight(.semibold)), чтобы не потерять данные.")
     }
