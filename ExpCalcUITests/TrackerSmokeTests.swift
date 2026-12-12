@@ -118,10 +118,17 @@ final class TrackerSmokeTests: XCTestCase {
         let search = app.textFields["foodSearch"]
         assertSearchAboveKeyboard(search, in: app)
         let camera = app.buttons["food.mode.camera"]
-        let position = camera.frame
+        XCTAssertFalse(camera.exists)
+        XCTAssertTrue(app.buttons["food.basket"].exists)
+        XCTAssertTrue(app.buttons["food.finish"].exists)
         search.typeText("grech")
         let row = app.buttons["food.result.buckwheat"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.swipeUp()
+        XCTAssertTrue(camera.waitForExistence(timeout: 5))
+        let actions = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'food.mode.'")).allElementsBoundByIndex
+        XCTAssertEqual(actions.map(\.label), ["Поиск", "Камера", "Штрихкод", "Голос", "Создать", "Блюдо"])
+        let position = camera.frame
         row.swipeUp()
         XCTAssertEqual(camera.frame, position)
         let apply = app.buttons["camera.applyNutrition"]
@@ -687,7 +694,7 @@ final class TrackerSmokeTests: XCTestCase {
         app.buttons["meal.add.breakfast"].tap()
         let search = app.textFields["foodSearch"]
         assertSearchAboveKeyboard(search, in: app)
-        app.buttons["food.mode.barcode"].tap()
+        app.buttons["food.openScanner"].tap()
         let back = app.buttons["barcode.camera.back"]
         XCTAssertTrue(back.waitForExistence(timeout: 8))
         back.tap()
