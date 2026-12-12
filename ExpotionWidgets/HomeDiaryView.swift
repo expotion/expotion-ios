@@ -312,7 +312,7 @@ extension HomeEntry {
         switch smallContent {
         case .meal: return Self.routes[mealIndex]
         case .weight: return .weight
-        case .calories: return .diary
+        case .calories: return .meal
         }
     }
 }
@@ -332,8 +332,33 @@ private extension HomeDiaryView {
     var small: some View {
         VStack(alignment: .leading, spacing: 5) {
             if entry.smallContent == .calories {
-                CalorieRing(nutrition: nutrition, compact: false)
-                    .aspectRatio(1, contentMode: .fit).frame(maxWidth: .infinity)
+                GeometryReader { geo in
+                    let size = min(geo.size.width, geo.size.height)
+                    let progress = nutrition.calorieProgress
+                    ZStack {
+                        CalorieProgressRing(progress: progress, width: size * 0.09,
+                                            track: .secondary.opacity(0.15),
+                                            baseStyle: Color(red: 0, green: 0.71, blue: 0.32))
+                        VStack(spacing: size * 0.012) {
+                            Image(systemName: "plus")
+                                .font(.system(size: size * 0.155, weight: .semibold))
+                                .foregroundStyle(Color(red: 0, green: 0.68, blue: 0.31))
+                            Text("\(integer(progress.ratio * 100))%")
+                                .font(.system(size: size * 0.225, weight: .bold))
+                            Text("\(integer(nutrition.calories)) ккал")
+                                .font(.system(size: size * 0.108, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(width: size * 0.63)
+                        .padding(.bottom, size * 0.034)
+                        .monospacedDigit()
+                        .minimumScaleFactor(0.55)
+                    }
+                    .frame(width: size, height: size)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Добавить приём пищи")
+                }
                 let delta = nutrition.calorieGoal - nutrition.calories
                 Text(delta >= 0 ? "Осталось \(integer(delta)) ккал" : "Сверх цели \(integer(-delta)) ккал")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
