@@ -30,8 +30,10 @@ struct ConnectionSuccess: View {
                     }
                     KeyframeTrack(\.distance) {
                         LinearKeyframe(176, duration: 0.24)
-                        LinearKeyframe(241, duration: 0.2592, timingCurve: .easeOut)
-                        LinearKeyframe(267, duration: 0.2808, timingCurve: .easeOut)
+                        LinearKeyframe(241, duration: 0.2592, timingCurve: .bezier(
+                            startControlPoint: .init(x: 0.18, y: 0.6), endControlPoint: .init(x: 0.32, y: 1)))
+                        LinearKeyframe(267, duration: 0.2808, timingCurve: .bezier(
+                            startControlPoint: .init(x: 0.28, y: 0.55), endControlPoint: .init(x: 0.5, y: 1)))
                     }
                     KeyframeTrack(\.length) {
                         LinearKeyframe(0, duration: 0.24)

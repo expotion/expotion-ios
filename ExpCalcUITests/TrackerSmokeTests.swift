@@ -89,7 +89,8 @@ final class TrackerSmokeTests: XCTestCase {
         let search = app.textFields["foodSearch"]
         assertSearchAboveKeyboard(search, in: app)
         search.typeText("TestSearchProduct")
-        let create = app.buttons["food.newProduct"]
+        app.buttons["food.menu"].tap()
+        let create = app.buttons["Создать продукт"]
         XCTAssertTrue(create.waitForExistence(timeout: 8))
         create.tap()
         createProduct(app)
@@ -498,6 +499,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["saveFoodAmount"].isHittable)
         XCTAssertLessThan(app.buttons["saveFoodAmount"].frame.maxY, app.staticTexts["сейчас"].frame.minY)
         saveFromNumberPad(app.buttons["saveFoodAmount"], in: app)
+        app.buttons["food.finish"].tap()
         let dinner = app.buttons["meal.dinner"]
         expectation(for: NSPredicate(format: "label CONTAINS %@", "ккал"), evaluatedWith: dinner)
         waitForExpectations(timeout: 8)
@@ -676,11 +678,21 @@ final class TrackerSmokeTests: XCTestCase {
 
     @MainActor
     func testStandardMealBasket() {
+        checkMealBasket(expert: false)
+    }
+
+    @MainActor
+    func testExpertMealBasket() {
+        checkMealBasket(expert: true)
+    }
+
+    @MainActor
+    private func checkMealBasket(expert: Bool) {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "NO"]
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", expert ? "YES" : "NO"]
         app.launch()
-        app.buttons["meal.add.breakfast"].tap()
+        app.buttons[expert ? "tracker.search" : "meal.add.breakfast"].tap()
         let search = app.textFields["foodSearch"]
         assertSearchAboveKeyboard(search, in: app)
         search.typeText("grech")
@@ -863,21 +875,18 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: 8))
         XCTAssertLessThan(result.frame.midY, search.frame.midY)
         let close = app.buttons["food.close"]
-        XCTAssertTrue(close.exists)
-        let searchCloseFrame = close.frame
-        let searchActionFrame = app.buttons["food.newProduct"].frame
+        XCTAssertTrue(app.buttons["food.basket"].exists)
+        XCTAssertTrue(app.buttons["food.finish"].exists)
         result.tap()
 
         let grams = app.textFields["foodAmount"]
         XCTAssertTrue(grams.waitForExistence(timeout: 5))
         let change = app.buttons["food.changeProduct"]
         XCTAssertTrue(change.exists)
-        XCTAssertEqual(change.frame.midX, searchActionFrame.midX, accuracy: 1)
-        XCTAssertEqual(change.frame.midY, searchActionFrame.midY, accuracy: 1)
-        XCTAssertEqual(change.frame.size, searchActionFrame.size)
-        XCTAssertEqual(close.frame.midX, searchCloseFrame.midX, accuracy: 1)
-        XCTAssertEqual(close.frame.midY, searchCloseFrame.midY, accuracy: 1)
-        XCTAssertEqual(close.frame.size, searchCloseFrame.size)
+        XCTAssertTrue(close.isHittable)
+        XCTAssertLessThan(change.frame.midX, close.frame.midX)
+        XCTAssertEqual(change.frame.midY, close.frame.midY, accuracy: 1)
+        XCTAssertEqual(change.frame.size, close.frame.size)
         XCTAssertEqual(grams.value as? String, "0")
         XCTAssertFalse(app.buttons["100 г"].exists)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
@@ -901,6 +910,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["осталось"].exists)
         let save = app.buttons["saveFoodAmount"]
         saveFromNumberPad(save, in: app)
+        app.buttons["food.finish"].tap()
 
         XCTAssertTrue(trackerNavigation.waitForExistence(timeout: 8))
         let addedPortion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "125")).firstMatch

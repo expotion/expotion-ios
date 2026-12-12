@@ -72,7 +72,7 @@ struct TrackerView: View {
                     api: mealAPI,
                     day: DiaryDay.key(day),
                     opensScanner: opensScannerOnSearchEntry,
-                    trackerSearch: TrackerSearchContext(collectsMeal: !isProMode, select: selectAction, close: closeFoodSearch, opensMenu: opensMenuOnSearchEntry),
+                    trackerSearch: TrackerSearchContext(close: closeFoodSearch, opensMenu: opensMenuOnSearchEntry),
                     diarySnapshot: foodDiarySnapshot,
                     focusesSearchOnEntry: !opensMenuOnSearchEntry,
                     onScannerVisibility: { isEntryScannerVisible = $0 },

@@ -4,8 +4,6 @@ import UIKit
 #endif
 
 struct TrackerSearchContext {
-    let collectsMeal: Bool
-    let select: (TrackerQuickAction) -> Void
     let close: () -> Void
     var opensMenu = false
 }
@@ -49,7 +47,7 @@ struct AddFoodView: View {
     @State private var meal: MealType
     @State private var quickID: String?
     @State private var finishError: String?
-    private var collecting: Bool { trackerSearch?.collectsMeal == true }
+    private var collecting: Bool { trackerSearch != nil }
     @State private var draftGrams: String?
     @State private var draftMeal: MealType?
     @State private var resultScroll = ScrollPosition()
@@ -402,9 +400,6 @@ struct AddFoodView: View {
             }
         } else if case .barcode = action {
             openScanner()
-        } else {
-            searching = false
-            trackerSearch?.select(action)
         }
     }
 
