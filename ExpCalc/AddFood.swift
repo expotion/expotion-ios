@@ -649,22 +649,14 @@ struct MealPicker: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
             let current = selection ?? initial ?? MealType.inferred(at: context.date)
-            Menu {
-                Picker("Приём пищи", selection: Binding(get: { current }, set: { selection = $0 })) {
-                    ForEach(MealType.allCases, id: \.self) { meal in
-                        Text(meal.title).tag(meal)
-                    }
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Text(current.title).expFont(.subheadline, weight: .medium)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.medium))
+            Picker("Приём пищи", selection: Binding(get: { current }, set: { selection = $0 })) {
+                ForEach(MealType.allCases, id: \.self) { meal in
+                    Text(meal.title).tag(meal)
                 }
             }
-            .buttonStyle(.glass)
-            .tint(.primary)
-            .accessibilityLabel("Приём пищи")
-            .accessibilityValue(current.title)
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .controlSize(.mini)
             .accessibilityIdentifier("food.meal")
         }
     }
@@ -776,15 +768,13 @@ private struct FoodAmountForm: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
 
+                MealPicker(selection: $chosenMeal, initial: initialMeal)
+                    .disabled(saving)
+
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(onDelete == nil ? "Граммовка" : "Граммы")
-                            .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                        Spacer(minLength: 4)
-                        MealPicker(selection: $chosenMeal, initial: initialMeal)
-                            .disabled(saving)
-                    }
+                    Text(onDelete == nil ? "Граммовка" : "Граммы")
+                        .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     if !servingOptions.isEmpty {
                         quickServingButtons
                     }
