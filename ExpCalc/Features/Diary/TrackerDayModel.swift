@@ -6,9 +6,9 @@ protocol DiaryGoalsReading: Sendable {
     func goals(date: String) async throws -> GoalSnapshot
 }
 
-extension APIClient: DiaryGoalsReading {
+extension GoalsRepository: DiaryGoalsReading {
     func cachedDiaryGoals(_ day: String) async -> GoalSnapshot? {
-        await diary.cachedGoals(day)
+        await context.diary.cachedGoals(day)
     }
 }
 

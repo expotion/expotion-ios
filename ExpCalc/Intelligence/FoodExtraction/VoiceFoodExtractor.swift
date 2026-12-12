@@ -10,15 +10,14 @@ protocol VoiceFoodExtracting: Sendable {
 }
 
 /// The API adapter keeps the current transport's offline fallback for transcripts.
-struct APIVoiceFoodExtractor: VoiceFoodExtracting {
-    let api: APIClient
+extension VoiceMealRemote: VoiceFoodExtracting {
 
     func extract(_ input: VoiceFoodInput) async throws -> VoiceMeal {
         switch input {
         case let .transcript(text, partial):
-            return try await api.parseVoiceMeal(transcript: text, partial: partial)
+            return try await parseVoiceMeal(transcript: text, partial: partial)
         case let .audio(data):
-            return try await api.parseVoiceMeal(audio: data)
+            return try await parseVoiceMeal(audio: data)
         }
     }
 }

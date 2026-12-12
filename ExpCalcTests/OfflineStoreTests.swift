@@ -24,7 +24,7 @@ import Testing
         await restored.sync(api: api)
         #expect(await restored.pendingCount(api: api) == 0)
         await restored.sync(api: api)
-        let after = try await api.onlineOnly.entries(date: date).filter { $0.product.name == draft.name }
+        let after = try await api.onlineOnly.diaryRepository.entries(date: date).filter { $0.product.name == draft.name }
         #expect(after.count == 1 && after.first?.grams == 155 && after.first?.mealType == .dinner)
     }
 

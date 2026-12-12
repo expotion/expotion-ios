@@ -61,7 +61,7 @@ struct QuickPortion: View {
             guard !Task.isCancelled else { return }
             focused = true
             guard product.externalSource == "yazio", product.servings?.isEmpty != false,
-                  let hydrated = try? await api.productServingDetails(id: product.id),
+                  let hydrated = try? await api.productRepository.productServingDetails(id: product.id),
                   !Task.isCancelled else { return }
             details = hydrated
         }

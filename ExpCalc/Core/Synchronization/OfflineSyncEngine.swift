@@ -40,7 +40,7 @@ enum OfflineSyncEngine {
 
     private static func publish(_ creation: FoodMutationQueue.Creation, on store: isolated OfflineStore, api: APIClient) async throws -> Product {
         guard var draft = creation.draft else {
-            guard let code = creation.product.barcode, let resolved = try await api.resolveBarcode(code) else {
+            guard let code = creation.product.barcode, let resolved = try await api.productRepository.resolveBarcode(code) else {
                 throw APIError.invalidResponse
             }
             return resolved
@@ -49,7 +49,7 @@ enum OfflineSyncEngine {
             draft.copyOf = try store.read(api).products[source]?.id
         }
         // Persist the pre-write snapshot. A response can be lost after the server commits.
-        let matches = try await api.searchProducts(query: draft.name).filter {
+        let matches = try await api.productRepository.searchProducts(query: draft.name).filter {
             $0.name == draft.name && $0.brand == draft.brand && $0.caloriesPer100g == draft.caloriesPer100g &&
             $0.proteinPer100g == draft.proteinPer100g && $0.fatPer100g == draft.fatPer100g &&
             $0.carbsPer100g == draft.carbsPer100g && $0.barcode == draft.barcode && $0.catalog != true
@@ -61,7 +61,7 @@ enum OfflineSyncEngine {
             q.creations[0].baseline = Set(matches.map(\.id))
             try store.save(q, api)
         }
-        return try await api.createProduct(draft)
+        return try await api.productRepository.createProduct(draft)
     }
 
     private static func publish(_ op: FoodMutationQueue.Mutation, on store: isolated OfflineStore, api: APIClient) async throws {
@@ -77,7 +77,7 @@ enum OfflineSyncEngine {
         let saved: Entry?
         switch op.kind {
         case .insert:
-            let existing = try await api.entries(date: row.date)
+            let existing = try await api.diaryRepository.entries(date: row.date)
             if let baseline = op.baseline, let match = existing.first(where: {
                 !baseline.contains($0.id) && $0.product.id == productID && $0.grams == row.grams &&
                 ($0.mealType == nil || $0.mealType == row.mealType)
@@ -92,9 +92,9 @@ enum OfflineSyncEngine {
                 saved = try await api.diaryRepository.addEntry(productID: productID, grams: row.grams, date: row.date, meal: row.mealType ?? .breakfast)
             }
         case .edit:
-            saved = try await api.updateEntry(id: id, grams: row.grams, productID: productID, mealType: row.mealType)
+            saved = try await api.diaryRepository.updateEntry(id: id, grams: row.grams, productID: productID, mealType: row.mealType)
         case .remove:
-            do { try await api.deleteEntry(id: id, date: row.date) }
+            do { try await api.diaryRepository.deleteEntry(id: id, date: row.date) }
             catch APIError.failed(status: 404, message: _) { }
             saved = nil
         }

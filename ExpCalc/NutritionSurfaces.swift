@@ -17,10 +17,10 @@ final class NutritionSurfaces {
         let key = DiaryDay.key(day)
         if !liveEnabled { await endActivities() }
 
-        async let entryRequest = try? api.entries(date: key)
-        async let goalRequest = try? api.goals(date: key)
+        async let entryRequest = try? api.diaryRepository.entries(date: key)
+        async let goalRequest = try? api.goalsRepository.goals(date: key)
         let completionRevision = HomeActionsHandler.completionRevision
-        async let routineRequest = try? api.routineDays(from: key, to: key)
+        async let routineRequest = try? api.routineRepository.routineDays(from: key, to: key)
         let (entries, goals, routines) = await (entryRequest, goalRequest, routineRequest)
         guard !Task.isCancelled, !retired, Calendar.current.isDateInToday(day) else { return }
 
@@ -63,8 +63,8 @@ final class NutritionSurfaces {
            lastHistory.revision == revision, Date.now.timeIntervalSince(lastHistory.fetched) < 300 { return }
 
         let keys = home.days
-        async let historyRequest = try? api.entries(from: keys[0], to: keys[5])
-        async let weightRequest = try? api.weights(timed: true)
+        async let historyRequest = try? api.diaryRepository.entries(from: keys[0], to: keys[5])
+        async let weightRequest = try? api.weightRepository.weights(timed: true)
         let (history, weights) = await (historyRequest, weightRequest)
         guard !Task.isCancelled, !retired, Calendar.current.isDateInToday(day),
               let saved = HomeData.load(), saved.sessionID == home.sessionID, saved.day == day else { return }

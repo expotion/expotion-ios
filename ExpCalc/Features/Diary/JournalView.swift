@@ -12,6 +12,9 @@ struct JournalView<Header: View>: View {
         GuestDiaryTip(id: "guest-diary-login." + (api.userID ?? "local"))
     }
     let api: APIClient
+    private var source: JournalSource {
+        JournalSource(diary: api.diaryRepository, targets: api.goalsRepository)
+    }
     @Binding var day: Date
     @Binding var isWaterDetailOpen: Bool
     @Binding var showCalendar: Bool
@@ -57,7 +60,7 @@ struct JournalView<Header: View>: View {
             if scenePhase == .active { await load() }
         }
         .task(id: "\(key):\(goalsRevision)") {
-            await model.prefetch(around: day, from: api)
+            await model.prefetch(around: day, from: source)
         }
         .onChange(of: loadedSummary, initial: true) { _, summary in
             if let summary { model.remember(summary) }
@@ -104,7 +107,7 @@ struct JournalView<Header: View>: View {
                 } else if model.loadedDay != key && model.checkedDay == key {
                     ProgressView().frame(maxWidth: .infinity).expCard()
                 }
-                DiaryMealsView(key: key, shownEntries: shownEntries, model: model, writer: api,
+                DiaryMealsView(key: key, shownEntries: shownEntries, model: model, writer: api.diaryRepository,
                                addMeal: addMeal, edit: edit, onMealsChanged: onMealsChanged,
                                openMealSwipe: $openMealSwipe, mealRowFrames: $mealRowFrames)
             }
@@ -179,6 +182,6 @@ struct JournalView<Header: View>: View {
     }
 
     private func load() async {
-        await model.load(day: key, from: api)
+        await model.load(day: key, from: source)
     }
 }

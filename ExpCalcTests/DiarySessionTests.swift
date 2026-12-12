@@ -68,7 +68,7 @@ struct DiarySessionTests {
             #expect(account.loginEmail.isEmpty)
             await transition.value
             do {
-                _ = try await previous.currentUser()
+                _ = try await previous.authRepository.currentUser()
                 Issue.record("Session was not revoked")
             } catch APIError.failed(status: 401, message: _) {}
             #expect(account.current != nil)
@@ -124,16 +124,16 @@ struct DiarySessionTests {
             let session = make()
             await session.start()
             let guest = try #require(session.current)
-            try await guest.logout()
+            try await guest.authRepository.logout()
             let resumed = make()
             await resumed.start()
             #expect(resumed.userID == guest.userID)
             let renewed = try #require(resumed.current)
-            #expect(try await renewed.currentUser().id == guest.userID)
+            #expect(try await renewed.authRepository.currentUser().id == guest.userID)
             try await resumed.verify("qa@example.invalid", "012345")
             let account = try #require(resumed.current)
-            try await account.logout()
-            try await account.logout()
+            try await account.authRepository.logout()
+            try await account.authRepository.logout()
             let expired = make()
             await expired.start()
             #expect(expired.recovery)
@@ -148,7 +148,7 @@ struct DiarySessionTests {
         let api = APIClient(baseURL: URL(string: "https://not-expotion.invalid")!)
         let auth = AuthSession(user: User(id: "fixture", email: "qa@example.invalid"), sessionToken: "fixture")
         do {
-            _ = try await api.authenticated(auth).currentUser()
+            _ = try await api.authenticated(auth).authRepository.currentUser()
             Issue.record("Unexpected route")
         } catch APIError.invalidRequest {}
     }
@@ -169,8 +169,8 @@ struct DiarySessionTests {
             await restored.start()
             #expect(restored.account?.email == "saved@example.invalid")
             let api = try #require(restored.current)
-            #expect(try await api.currentUser().id == "fixture-account")
-            _ = try await api.entries(date: DiaryDay.key(.now))
+            #expect(try await api.authRepository.currentUser().id == "fixture-account")
+            _ = try await api.diaryRepository.entries(date: DiaryDay.key(.now))
             do {
                 _ = try await session.request("limited@example.invalid")
                 Issue.record("Missing throttle")

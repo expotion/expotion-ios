@@ -48,7 +48,7 @@ struct TrackerView: View {
         }
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .task(id: "\(model.selectedDay):\(model.goalsRevision):\(scenePhase)") {
-            if scenePhase == .active { await model.loadGoals(from: api) }
+            if scenePhase == .active { await model.loadGoals(from: api.goalsRepository) }
         }
         .task(id: "\(model.revision):\(model.goalsRevision):\(model.surfaceRevision):\(scenePhase):\(showsNutritionActivity):\(isProMode)") {
             if scenePhase == .active && !logout.signingOut {
@@ -210,7 +210,7 @@ struct TrackerView: View {
     }
 
     private func retryGoals() {
-        Task { await model.loadGoals(from: api) }
+        Task { await model.loadGoals(from: api.goalsRepository) }
     }
 
     private func refresh() {

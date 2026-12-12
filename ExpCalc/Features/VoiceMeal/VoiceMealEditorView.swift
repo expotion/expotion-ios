@@ -24,7 +24,7 @@ struct VoiceMealEditorView: View {
         self.onCollect = onCollect
         let repository = VoiceMealRepository(api: api)
         _model = State(initialValue: VoiceMealEditorModel(
-            extractor: APIVoiceFoodExtractor(api: api), catalog: repository,
+            extractor: api.voiceRemote, catalog: repository,
             writer: repository, initialMeal: initialMeal
         ))
     }

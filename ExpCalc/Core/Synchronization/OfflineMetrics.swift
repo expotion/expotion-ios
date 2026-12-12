@@ -65,7 +65,7 @@ actor OfflineMetrics {
     }
 
     func submit(_ change: MetricChange, api: APIClient, timeout: TimeInterval = OfflineSyncPolicy.submissionTimeout) async throws -> MetricChange {
-        guard api.userID != nil else { return try await api.sendMetric(change, timeout: timeout) }
+        guard api.userID != nil else { return try await api.metricRemote.sendMetric(change, timeout: timeout) }
         let file = try snapshots.file(api)
         let offline = await OfflineStore.shared.isOffline(api: api)
         var state = try load(file)
@@ -74,7 +74,7 @@ actor OfflineMetrics {
         if !offline && !backlog {
             let resolved = change.resolved(state.ids)
             do {
-                let result = try await api.sendMetric(resolved, timeout: timeout)
+                let result = try await api.metricRemote.sendMetric(resolved, timeout: timeout)
                 state = try load(file)
                 state.confirm(resolved, result)
                 try? snapshots.save(state, to: file)
@@ -108,7 +108,7 @@ actor OfflineMetrics {
                     let start = DiaryDay.date(draft.date)
                     let end = start.flatMap { Calendar(identifier: .gregorian).date(byAdding: .day, value: OfflineSyncPolicy.routineLookaheadDays, to: $0) }
                     let to = draft.recurrence == .daily ? end.map(DiaryDay.key) ?? draft.date : draft.date
-                    let days = try await api.remoteRoutineDays(from: draft.date, to: to)
+                    let days = try await api.routineRepository.remoteRoutineDays(from: draft.date, to: to)
                     let matches = Set(days.flatMap(\.items).filter { $0.title == draft.title }.map(\.id))
                     if let existing = first.existingIDs {
                         let fresh = matches.subtracting(existing)
@@ -123,7 +123,7 @@ actor OfflineMetrics {
                 let saved: MetricChange
                 if let reconciled { saved = reconciled }
                 else {
-                    do { saved = try await api.sendMetric(change, timeout: OfflineSyncPolicy.replayTimeout) }
+                    do { saved = try await api.metricRemote.sendMetric(change, timeout: OfflineSyncPolicy.replayTimeout) }
                     catch APIError.failed(status: 404, message: _) {
                         switch change {
                         case .removeWeight, .archive: saved = change

@@ -62,7 +62,7 @@ enum HomeActionsHandler {
                 var confirmed = mark.confirmed
                 do {
                     guard let auth = DiarySession.storedAuth(), auth.user.id == userID else { return }
-                    try await APIClient().authenticated(auth).setRoutineCompletion(
+                    try await APIClient().authenticated(auth).routineRepository.setRoutineCompletion(
                         id: mark.id, date: mark.date, completed: mark.desired, timeout: 7
                     )
                     confirmed = mark.desired

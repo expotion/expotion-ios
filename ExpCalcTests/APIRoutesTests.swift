@@ -49,7 +49,7 @@ import Testing
 
     @Test func retriesAReadOnAnotherOriginWithTheSameSession() async throws {
         let client = makeClient()
-        #expect(try await client.weights().isEmpty)
+        #expect(try await client.weightRepository.weights().isEmpty)
         #expect(RouteURLProtocol.observed() == [
             .init(host: "primary.test.invalid", method: "GET", userID: "existing-session"),
             .init(host: "reserve.test.invalid", method: "GET", userID: "existing-session"),
@@ -59,20 +59,20 @@ import Testing
     @Test func doesNotReplayWritesButSwitchesTheNextRequest() async throws {
         let client = makeClient()
         await #expect(throws: APIError.failed(status: 503, message: "")) {
-            _ = try await client.saveWeight(kg: 72, date: "2026-12-04")
+            _ = try await client.weightRepository.saveWeight(kg: 72, date: "2026-12-04")
         }
         #expect(RouteURLProtocol.observed() == [
             .init(host: "primary.test.invalid", method: "POST", userID: "existing-session"),
         ])
-        #expect(try await client.weights().isEmpty)
+        #expect(try await client.weightRepository.weights().isEmpty)
         #expect(RouteURLProtocol.observed().last ==
             .init(host: "reserve.test.invalid", method: "GET", userID: "existing-session"))
     }
 
     @Test func slowReadUsesStandbyAndPromotesItForNextRead() async throws {
         let client = makeClient(.stall)
-        #expect(try await client.weights().isEmpty)
-        #expect(try await client.weights().isEmpty)
+        #expect(try await client.weightRepository.weights().isEmpty)
+        #expect(try await client.weightRepository.weights().isEmpty)
         #expect(RouteURLProtocol.observed().map(\.host) == [
             "primary.test.invalid", "reserve.test.invalid", "reserve.test.invalid"
         ])
@@ -81,13 +81,13 @@ import Testing
 
     @Test func fastReadUsesOnlyOneRequest() async throws {
         let client = makeClient(.success)
-        #expect(try await client.weights().isEmpty)
+        #expect(try await client.weightRepository.weights().isEmpty)
         #expect(RouteURLProtocol.observed().count == 1)
     }
 
     @Test func cancelledReadDoesNotLaunchBackup() async throws {
         let client = makeClient(.stall)
-        let task = Task { try await client.weights() }
+        let task = Task { try await client.weightRepository.weights() }
         for _ in 0..<100 {
             if !RouteURLProtocol.observed().isEmpty { break }
             try await Task.sleep(for: .milliseconds(5))

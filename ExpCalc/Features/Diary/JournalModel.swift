@@ -13,13 +13,27 @@ protocol JournalWriting: Sendable {
     func deleteEntry(id: String, date: String) async throws
 }
 
-extension APIClient: JournalReading, JournalWriting {
-    func cachedDiaryEntries(_ day: String) async -> [Entry]? {
-        await diary.cachedEntries(day)
+struct JournalSource: JournalReading {
+    let diary: DiaryRepository
+    let targets: GoalsRepository
+
+    func entries(date: String) async throws -> [Entry] {
+        try await diary.entries(date: date)
     }
 
+    func goals(date: String) async throws -> GoalSnapshot {
+        try await targets.goals(date: date)
+    }
+
+    func cachedDiaryEntries(_ day: String) async -> [Entry]? {
+        await diary.context.diary.cachedEntries(day)
+    }
+}
+
+extension DiaryRepository: JournalWriting {
+
     func duplicate(_ entry: Entry, in meal: MealType) async throws {
-        _ = try await diaryRepository.addEntry(productID: entry.product.id, grams: entry.grams, date: entry.date, meal: meal)
+        _ = try await addEntry(productID: entry.product.id, grams: entry.grams, date: entry.date, meal: meal)
     }
 }
 

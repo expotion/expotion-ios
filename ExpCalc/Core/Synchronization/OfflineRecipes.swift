@@ -61,9 +61,9 @@ actor OfflineRecipes {
         if !deferred, !(await OfflineStore.shared.isOffline(api: api)) {
             do {
                 // Keep older identical recipes distinct if the POST response is lost.
-                let before = try await api.onlineOnly.recipes()
+                let before = try await api.onlineOnly.recipeRepository.recipes()
                 baseline = Set(before.map(\.id))
-                let item = try await api.onlineOnly.createRecipe(draft)
+                let item = try await api.onlineOnly.recipeRepository.createRecipe(draft)
                 if var state = try? read(api) {
                     state.remote = [item] + before.filter { $0.id != item.id }
                     try? save(state, api)
@@ -107,7 +107,7 @@ actor OfflineRecipes {
               syncing.insert(key).inserted else { return }
         defer { syncing.remove(key) }
         do {
-            var remote = try await api.onlineOnly.recipes()
+            var remote = try await api.onlineOnly.recipeRepository.recipes()
             while let pending = try read(api).queue.first {
                 try Task.checkCancellation()
                 let draft = try await resolvedDraft(pending.local, api: api)
@@ -119,7 +119,7 @@ actor OfflineRecipes {
                     var state = try read(api)
                     state.queue[0].baseline = Set(remote.map(\.id))
                     try save(state, api)
-                    recipe = try await api.onlineOnly.createRecipe(draft)
+                    recipe = try await api.onlineOnly.recipeRepository.createRecipe(draft)
                     remote.insert(recipe, at: 0)
                 }
                 var state = try read(api)
