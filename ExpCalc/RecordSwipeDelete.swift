@@ -23,13 +23,20 @@ extension View {
     }
 
     @ViewBuilder
-    func recordSwipeDelete(_ id: RecordDeletionUndo.ID, radius: CGFloat, action: @escaping () -> Void) -> some View {
+    func recordSwipeDelete(
+        _ id: RecordDeletionUndo.ID,
+        radius: CGFloat,
+        onPresentationChanged: @escaping (Bool) -> Void = { _ in },
+        action: @escaping () -> Void
+    ) -> some View {
         if #available(iOS 27, *) {
             swipeActions(edge: .trailing, allowsFullSwipe: id.allowsFullSwipe) {
                 Button("Удалить", systemImage: "trash", role: .destructive, action: action)
+            } onPresentationChanged: { presented in
+                onPresentationChanged(presented)
             }
         } else {
-            modifier(RecordSwipeDelete(id: id, radius: radius, delete: action))
+            modifier(RecordSwipeDelete(id: id, radius: radius, delete: action, onPresentationChanged: onPresentationChanged))
         }
     }
 }
@@ -63,6 +70,7 @@ private struct RecordSwipeDelete: ViewModifier {
     let id: RecordDeletionUndo.ID
     let radius: CGFloat
     let delete: () -> Void
+    let onPresentationChanged: (Bool) -> Void
 
     private let actionWidth: CGFloat = 74
     private var isOpen: Bool { openRow?.wrappedValue == id }
@@ -103,6 +111,7 @@ private struct RecordSwipeDelete: ViewModifier {
                 if id.allowsFullSwipe { rowWidth = width }
             }
             .gesture(RecordSwipePan(isOpen: isOpen, update: update))
+            .onChange(of: isOpen) { _, presented in onPresentationChanged(presented) }
             .animation(animation, value: isOpen)
             .onDisappear {
                 if isOpen { openRow?.wrappedValue = nil }

@@ -662,6 +662,7 @@ private struct JournalView<Header: View>: View {
     @State private var collapsedMeals: Set<MealType> = []
     @State private var changing: Set<String> = []
     @State private var mealError: String?
+    @State private var openMealSwipe: String?
     @State private var mealRowFrames: [String: CGRect] = [:]
     @State private var showGuestTip = false
     // A logout creates a new guest diary. A relaunch keeps the same guest ID.
@@ -711,7 +712,7 @@ private struct JournalView<Header: View>: View {
         .recordSwipeContainer()
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .contentShape(Rectangle())
-        .simultaneousGesture(daySwipe)
+        .simultaneousGesture(daySwipe, isEnabled: openMealSwipe == nil)
         .task(id: onLogin == nil ? nil : guestTip.id) {
             guard onLogin != nil else { return }
             for await show in guestTip.shouldDisplayUpdates {
@@ -1042,12 +1043,18 @@ private struct JournalView<Header: View>: View {
                 .tint(.red)
         }
         .tint(.primary)
-        .recordSwipeDelete(.meal(entry.id), radius: 0) { deleteMealEntry(entry) }
+        .recordSwipeDelete(.meal(entry.id), radius: 0, onPresentationChanged: { presented in
+            if presented { openMealSwipe = entry.id }
+            else if openMealSwipe == entry.id { openMealSwipe = nil }
+        }) { deleteMealEntry(entry) }
         .disabled(changing.contains(entry.id))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             mealRowFrames[entry.id] = frame
         }
-        .onDisappear { mealRowFrames[entry.id] = nil }
+        .onDisappear {
+            mealRowFrames[entry.id] = nil
+            if openMealSwipe == entry.id { openMealSwipe = nil }
+        }
     }
 
     private func portion(_ field: KeyPath<Product, Double?>, _ entry: Entry, digits: Int = 1) -> String {
