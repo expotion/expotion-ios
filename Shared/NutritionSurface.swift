@@ -1,3 +1,4 @@
+import ExpotionDomain
 import ActivityKit
 import Foundation
 
@@ -30,26 +31,8 @@ struct NutritionSnapshot: Codable, Hashable, Sendable {
     var calorieProgress: NutritionProgress { NutritionProgress(value: calories, goal: calorieGoal, mode: goalMode) }
 }
 
-enum NutritionGoalMode: String, Codable, CaseIterable, Hashable, Sendable {
-    case lose, maintain, gain
-}
-
-struct NutritionProgress {
-    let ratio: Double
-    let mode: NutritionGoalMode
-
-    init(value: Double, goal: Double, mode: NutritionGoalMode) {
-        self.mode = mode
-        guard value.isFinite, goal.isFinite, value > 0, goal > 0 else {
-            ratio = 0
-            return
-        }
-        ratio = min(value / goal, Double.greatestFiniteMagnitude)
-    }
-
-    var base: Double { min(ratio, 1) }
-    var overflow: Double { min(max(ratio - 1, 0), 1) }
-}
+typealias NutritionGoalMode = ExpotionDomain.NutritionGoalMode
+typealias NutritionProgress = ExpotionDomain.NutritionProgress
 
 struct NutritionActivityAttributes: ActivityAttributes {
     typealias ContentState = NutritionSnapshot

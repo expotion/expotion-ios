@@ -1,0 +1,94 @@
+import Foundation
+
+/// Owns identity, origin trust, request headers and URLSession configuration.
+/// A new authenticated session retains the configured routes and URL protocol fixtures.
+struct HTTPSession: Sendable {
+    static let usesProductionRoutes =
+        Bundle.main.object(forInfoDictionaryKey: "ExpotionAPIEnvironment") as? String == "production"
+
+    let userID: String?
+    let baseURL: URL
+    private let session: URLSession
+    let cacheEnvironment: String
+    let routes: APIRoutes?
+    private var bearer: String?
+    private var expired: (@Sendable () async -> Void)?
+    static let development = URL(string: "https://1337.expotion.tech")!
+
+    var managedConnection: Bool {
+        #if DEBUG
+        if baseURL.host == "fixture.invalid" && ProcessInfo.processInfo.arguments.contains("-offlineDiaryFixture") { return true }
+        #endif
+        guard cacheEnvironment == "development" || cacheEnvironment == "production" else { return false }
+        if let routes { return routes === APIRoutes.production }
+        return true
+    }
+
+    init(
+        baseURL: URL? = nil,
+        userID: String? = nil,
+        session: URLSession = .shared,
+        routes: APIRoutes? = nil
+    ) {
+        self.baseURL = baseURL ?? Self.development
+        self.userID = userID
+        cacheEnvironment = baseURL?.absoluteString ?? (Self.usesProductionRoutes ? "production" : "development")
+        self.session = session
+        self.routes = routes ?? (baseURL == nil && Self.usesProductionRoutes ? .production : nil)
+    }
+
+    func authenticated(_ auth: AuthSession, expired: (@Sendable () async -> Void)? = nil) -> HTTPSession {
+        var client = HTTPSession(baseURL: cacheEnvironment == baseURL.absoluteString ? baseURL : nil, userID: auth.user.id, session: session, routes: routes)
+        client.bearer = auth.sessionToken
+        client.expired = expired
+        return client
+    }
+
+    private func trusted(_ origin: URL) -> Bool {
+        #if DEBUG
+        if origin.absoluteString == "https://fixture.invalid", session.configuration.protocolClasses?.isEmpty == false {
+            return true
+        }
+        #endif
+        return Self.usesProductionRoutes ? APIRoutes.productionOrigins.contains(origin) : origin == Self.development
+    }
+
+    func execute(_ input: APIRequest, at origin: URL) async throws -> Data {
+        let request = try buildRequest(input, at: origin)
+        try Task.checkCancellation()
+        let delegate = routes == nil && !input.isAuthentication && bearer == nil ? nil : APIRequestRedirectDelegate.shared
+        let (data, response) = try await session.data(for: request, delegate: delegate)
+        return try await HTTPResponseValidator.validate(
+            data, response: response, isAuth: input.isAuthentication, expired: expired
+        )
+    }
+
+    private func buildRequest(_ input: APIRequest, at origin: URL) throws -> URLRequest {
+        let path = input.path
+        let query = input.query
+        let timeout = input.isRead ? min(input.timeout, HTTPPolicy.readTimeout) : input.timeout
+        let endpoint = origin.appendingPathComponent("api").appendingPathComponent(path)
+        guard var address = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
+            throw APIError.invalidRequest
+        }
+        if !query.isEmpty { address.queryItems = query }
+        guard let url = address.url else { throw APIError.invalidRequest }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.httpMethod = input.method
+        let isAuth = input.isAuthentication
+        if bearer != nil || isAuth {
+            guard trusted(origin) else { throw APIError.invalidRequest }
+            request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        }
+        if let bearer, path != "auth/email/request", path != "auth/guest" {
+            request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
+        }
+        if routes != nil || isAuth || bearer != nil { request.httpShouldHandleCookies = false }
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if !isAuth { request.setValue(userID, forHTTPHeaderField: "x-user-id") }
+        if let contentType = input.contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        request.httpBody = input.body
+        return request
+    }
+}
