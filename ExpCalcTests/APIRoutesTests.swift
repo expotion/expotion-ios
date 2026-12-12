@@ -7,7 +7,10 @@ import Testing
     private let primary = URL(string: "https://primary.test.invalid")!
     private let reserve = URL(string: "https://reserve.test.invalid")!
 
-    @Test(arguments: ["https://api-relay.expotion.tech", "https://api-relay-cf.expotion.tech"])
+    @Test(arguments: [
+        "https://api-relay.expotion.tech", "https://api-relay-cf.expotion.tech",
+        "https://api-zrh.expotion.tech", "https://api-zrh-cf.expotion.tech",
+    ])
     func selectsRelayWhenItIsTheOnlyReadyProductionOrigin(_ address: String) async throws {
         let relay = try #require(URL(string: address))
         let routes = APIRoutes(origins: APIRoutes.productionOrigins) { $0 == relay }

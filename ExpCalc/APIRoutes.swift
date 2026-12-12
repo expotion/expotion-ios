@@ -26,6 +26,8 @@ actor APIRoutes {
         URL(string: "https://api-reserve-cf.expotion.tech")!,
         URL(string: "https://api-relay.expotion.tech")!,
         URL(string: "https://api-relay-cf.expotion.tech")!,
+        URL(string: "https://api-zrh.expotion.tech")!,
+        URL(string: "https://api-zrh-cf.expotion.tech")!,
     ]
 
     static let production: APIRoutes = {
