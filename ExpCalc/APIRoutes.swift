@@ -43,95 +43,133 @@ actor APIRoutes {
     private let probe: Probe
     private let monitor: NWPathMonitor?
     private let clock = ContinuousClock()
-    private var selection: (origin: URL, expires: ContinuousClock.Instant)?
+    private let lifetime: Duration
+    private var ready: [URL] = []
+    private var expires: ContinuousClock.Instant?
     private var unavailableUntil: ContinuousClock.Instant?
     private var failedOrigins: [URL: ContinuousClock.Instant] = [:]
-    private var pending: Task<URL?, Never>?
-    private var generation = 0
+    private var pending: Task<Void, Never>?
+    private var waiters: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var receivedInitialPath = false
 
-    init(origins: [URL], monitor: NWPathMonitor? = nil, probe: @escaping Probe) {
+    init(
+        origins: [URL], monitor: NWPathMonitor? = nil, lifetime: Duration = .seconds(300),
+        probe: @escaping Probe
+    ) {
         self.origins = origins
         self.monitor = monitor
+        self.lifetime = lifetime
         self.probe = probe
     }
 
-    deinit { monitor?.cancel() }
+    deinit {
+        monitor?.cancel()
+        pending?.cancel()
+    }
 
-    func origin() async throws -> URL {
+    // One probe round per network, shared by every caller. Publish the first
+    // healthy route immediately and keep the runner-up for slow reads.
+    func origin(excluding excluded: URL? = nil) async throws -> URL {
         while true {
             try Task.checkCancellation()
             let now = clock.now
-            if let selection, selection.expires > now { return selection.origin }
-            if let unavailableUntil, unavailableUntil > now { throw APIError.noReadyRoute }
-
-            let task = pending ?? beginProbe(at: now)
-            let currentGeneration = generation
-            let winner = await task.value
-            guard generation == currentGeneration else { continue }
-            if pending != nil {
-                pending = nil
-                selection = winner.map { ($0, clock.now.advanced(by: .seconds(30))) }
-                unavailableUntil = winner == nil ? clock.now.advanced(by: .seconds(1)) : nil
+            if pending == nil, (expires ?? now) <= now {
+                if let unavailableUntil, unavailableUntil > now { throw APIError.noReadyRoute }
+                beginProbe(at: now)
             }
-            try Task.checkCancellation()
-            guard let winner else { throw APIError.noReadyRoute }
-            return winner
+            if let candidate = ready.first(where: { $0 != excluded }) { return candidate }
+            guard pending != nil else { throw APIError.noReadyRoute }
+
+            // Cancellation detaches this caller without cancelling the shared probes.
+            let id = UUID()
+            let (updates, continuation) = AsyncStream<Void>.makeStream()
+            waiters[id] = continuation
+            for await _ in updates { break }
+            waiters[id] = nil
         }
     }
 
+    private func notifyWaiters() {
+        for waiter in waiters.values { waiter.finish() }
+        waiters.removeAll()
+    }
+
+    func prefer(_ winner: URL) {
+        guard ready.contains(winner), ready.first != winner else { return }
+        ready.removeAll { $0 == winner }
+        ready.insert(winner, at: 0)
+    }
+
     func failed(_ origin: URL) {
-        guard selection?.origin == origin else { return }
+        guard ready.contains(origin) else { return }
         failedOrigins[origin] = clock.now.advanced(by: .seconds(10))
-        invalidate()
-        recheck()
+        ready.removeAll { $0 == origin }
+        if pending == nil { beginProbe(at: clock.now) }
     }
 
     func networkChanged() {
         failedOrigins.removeAll()
-        invalidate()
+        pending?.cancel()
+        pending = nil
+        ready.removeAll()
+        expires = nil
+        unavailableUntil = nil
+        notifyWaiters()
     }
 
     private func pathUpdated(connected: Bool) {
         defer { receivedInitialPath = true }
         guard receivedInitialPath else { return }
         networkChanged()
-        if connected { recheck() }
+        if connected { beginProbe(at: clock.now) }
     }
 
-    private func recheck() {
-        Task { [weak self] in _ = try? await self?.origin() }
-    }
-
-    private func invalidate() {
-        generation += 1
-        pending?.cancel()
-        pending = nil
-        selection = nil
-        unavailableUntil = nil
-    }
-
-    private func beginProbe(at now: ContinuousClock.Instant) -> Task<URL?, Never> {
-        generation += 1
+    private func beginProbe(at now: ContinuousClock.Instant) {
         failedOrigins = failedOrigins.filter { $0.value > now }
         let candidates = origins.filter { failedOrigins[$0] == nil }
         let probe = self.probe
-        let task = Task<URL?, Never> {
-            await withTaskGroup(of: URL?.self) { group -> URL? in
+        pending = Task { [weak self] in
+            await withTaskGroup(of: URL?.self) { group in
                 for candidate in candidates {
                     group.addTask { await probe(candidate) ? candidate : nil }
                 }
+                var first = true
                 for await candidate in group {
-                    if let candidate {
-                        group.cancelAll()
-                        return candidate
+                    guard !Task.isCancelled else { return }
+                    guard let candidate else { continue }
+                    if await self?.accept(candidate, first: first) == true {
+                        first = false
+                        if await self?.hasStandby == true {
+                            group.cancelAll()
+                            break
+                        }
                     }
                 }
-                return nil
+                await self?.finishProbe(found: !first)
             }
         }
-        pending = task
-        return task
+    }
+
+    private var hasStandby: Bool { ready.count >= 2 }
+
+    private func accept(_ origin: URL, first: Bool) -> Bool {
+        guard !Task.isCancelled, failedOrigins[origin] == nil else { return false }
+        if first { ready.removeAll() }
+        ready.append(origin)
+        expires = clock.now.advanced(by: lifetime)
+        notifyWaiters()
+        return true
+    }
+
+    private func finishProbe(found: Bool) {
+        guard !Task.isCancelled else { return }
+        pending = nil
+        if !found || ready.isEmpty {
+            ready.removeAll()
+            expires = nil
+            unavailableUntil = clock.now.advanced(by: .seconds(1))
+        }
+        notifyWaiters()
     }
 
     private static func probeReadiness(_ origin: URL) async -> Bool {
