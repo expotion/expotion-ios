@@ -8,8 +8,7 @@ import UIKit
 @MainActor
 enum HomeActionsHandler {
     private static var activeUser: String? {
-        let key = APIClient.usesProductionRoutes ? "expcalc.production.userID" : "expcalc.userID"
-        return UserDefaults.standard.string(forKey: key)
+        DiarySession.storedAuth()?.user.id
     }
 
     private static func context(day: Date, session: String) -> (String, HomeData)? {
@@ -68,11 +67,12 @@ enum HomeActionsHandler {
                   let mark = home.pendingMarks?.first(where: { $0.token == token }) {
                 var confirmed = mark.confirmed
                 do {
-                    try await APIClient(userID: userID).setRoutineCompletion(
+                    guard let auth = DiarySession.storedAuth(), auth.user.id == userID else { return }
+                    try await APIClient().authenticated(auth).setRoutineCompletion(
                         id: mark.id, date: mark.date, completed: mark.desired, timeout: 7
                     )
                     confirmed = mark.desired
-                } catch APIError.failed(let status, _) where (400..<500).contains(status) && status != 408 && status != 429 {
+                } catch APIError.failed(let status, _) where (400..<500).contains(status) && status != 401 && status != 408 && status != 429 {
                     // A permanent rejection rolls back only this version.
                 } catch {
                     RoutineInbox.schedule()

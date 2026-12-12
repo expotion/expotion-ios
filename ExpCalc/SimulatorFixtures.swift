@@ -97,7 +97,7 @@ private final class FixtureStore: @unchecked Sendable {
                 return (200, try encoder.encode(AuthSession(user: user, sessionToken: key)))
             }
             if !url.path.hasPrefix("/api/auth/"), let id = request.value(forHTTPHeaderField: "x-user-id"),
-               id != "simulator", sessions[header ?? ""]?.id != id { return (401, Data()) }
+               (id.hasPrefix("guest-") || id == "fixture-account"), sessions[header ?? ""]?.id != id { return (401, Data()) }
             switch (request.httpMethod, url.path) {
             case ("GET", "/api/auth/session"):
                 guard let user = sessions[header ?? ""] else { return (401, Data()) }

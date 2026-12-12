@@ -279,6 +279,7 @@ struct APIClient: Sendable {
     private let baseURL: URL
     private let session: URLSession
     let diary: DiaryCache
+    let cacheEnvironment: String
     private let routes: APIRoutes?
     private(set) var selectedMeal: MealType?
 
@@ -299,13 +300,14 @@ struct APIClient: Sendable {
     ) {
         self.baseURL = baseURL ?? Self.development
         self.userID = userID
-        diary = DiaryCache(userID: userID, environment: baseURL?.absoluteString ?? (Self.usesProductionRoutes ? "production" : "development"))
+        cacheEnvironment = baseURL?.absoluteString ?? (Self.usesProductionRoutes ? "production" : "development")
+        diary = DiaryCache(userID: userID, environment: cacheEnvironment)
         self.session = session
         self.routes = routes ?? (baseURL == nil && Self.usesProductionRoutes ? .production : nil)
     }
 
     func authenticated(_ auth: AuthSession, expired: (@Sendable () async -> Void)? = nil) -> APIClient {
-        var client = APIClient(baseURL: baseURL, userID: auth.user.id, session: session, routes: routes)
+        var client = APIClient(baseURL: cacheEnvironment == baseURL.absoluteString ? baseURL : nil, userID: auth.user.id, session: session, routes: routes)
         client.bearer = auth.sessionToken
         client.expired = expired
         return client
