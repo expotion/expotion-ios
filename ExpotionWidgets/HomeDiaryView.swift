@@ -6,10 +6,16 @@ struct HomeDiaryView: View {
     private var data: HomeData { entry.data }
     private var tall: Bool { entry.tall }
     private var nutrition: NutritionSnapshot { entry.nutrition }
-    private let names = ["Завтрак", "Обед", "Ужин", "Перекус"]
-    private let routes: [NutritionShortcut] = [.breakfast, .lunch, .dinner, .snack]
-
     var body: some View {
+        switch entry.family {
+        case .systemSmall: small
+        case .systemMedium: medium
+        case .systemExtraLarge: wide
+        default: diary
+        }
+    }
+
+    private var diary: some View {
         GeometryReader { geo in
             let scale = min(geo.size.width / 350, geo.size.height / (tall ? 535 : 350))
             let gap = (tall ? 11 : 7) * scale
@@ -26,31 +32,8 @@ struct HomeDiaryView: View {
                     }.frame(height: 22 * scale)
                 }
                 stats(scale).frame(height: (tall ? 96 : 82) * scale)
-                HStack(spacing: 0) {
-                    ForEach(entry.tabs, id: \.self) { tab in
-                        Button(intent: ChooseHomePage(tab, key: entry.key)) {
-                            Text(tab.label)
-                                .font(.system(size: 13, weight: entry.page == tab ? .semibold : .medium))
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background {
-                                    if entry.page == tab {
-                                        Capsule().fill(Color(uiColor: .secondarySystemGroupedBackground))
-                                            .shadow(color: .black.opacity(0.1), radius: 2, y: 1)
-                                    }
-                                }
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityAddTraits(entry.page == tab ? .isSelected : [])
-                    }
-                }
-                .padding(2).background(.primary.opacity(0.08), in: Capsule()).frame(height: 32 * scale)
-                GeometryReader { middle in
-                    switch entry.page {
-                    case .weight: weight
-                    case .routine: routines(height: middle.size.height, scale: scale)
-                    default: meals
-                    }
-                }
+                selector.frame(height: 32 * scale)
+                center(scale)
                 if tall || entry.footer == .week {
                     week.frame(height: (tall ? 76 : 61) * scale)
                 }
@@ -62,6 +45,37 @@ struct HomeDiaryView: View {
             .font(.system(size: 13, weight: .medium))
             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
             .buttonStyle(.plain)
+        }
+    }
+
+    private var selector: some View {
+        HStack(spacing: 0) {
+            ForEach(entry.tabs, id: \.self) { tab in
+                Button(intent: ChooseHomePage(tab, key: entry.key)) {
+                    Text(tab.label)
+                        .font(.system(size: 13, weight: entry.page == tab ? .semibold : .medium))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            if entry.page == tab {
+                                Capsule().fill(Color(uiColor: .secondarySystemGroupedBackground))
+                                    .shadow(color: .black.opacity(0.1), radius: 2, y: 1)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .accessibilityAddTraits(entry.page == tab ? .isSelected : [])
+            }
+        }
+        .padding(2).background(.primary.opacity(0.08), in: Capsule())
+    }
+
+    private func center(_ scale: CGFloat) -> some View {
+        GeometryReader { middle in
+            switch entry.page {
+            case .weight: weight
+            case .routine: routines(height: middle.size.height, scale: scale)
+            default: meals
+            }
         }
     }
 
@@ -91,10 +105,10 @@ struct HomeDiaryView: View {
             ForEach(0..<4, id: \.self) { i in
                 let meal = data.meals[i]
                 if i > 0 { Divider() }
-                Link(destination: routes[i].url) {
+                Link(destination: HomeEntry.routes[i].url) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(names[i]).font(.system(size: tall ? 16 : 14, weight: .semibold))
+                            Text(HomeEntry.names[i]).font(.system(size: tall ? 16 : 14, weight: .semibold))
                             if tall {
                                 Text(meal.names.isEmpty ? "Нет записей" : meal.names.joined(separator: ", "))
                                     .foregroundStyle(.secondary)
@@ -104,8 +118,11 @@ struct HomeDiaryView: View {
                         if !meal.names.isEmpty {
                             Text("\(integer(meal.calories)) ккал").layoutPriority(1)
                         } else if !tall { Text("Нет записей").foregroundStyle(.secondary) }
+                        plusIcon
+
                     }
                     .frame(maxHeight: .infinity).contentShape(Rectangle())
+                    .accessibilityHint("Добавить продукт")
                 }
             }
         }
@@ -201,6 +218,7 @@ struct HomeDiaryView: View {
                     } else { Text("Записать вес").foregroundStyle(.green) }
                     Spacer()
                     Text("За 7 дней").foregroundStyle(.secondary)
+                    plusIcon
                 }
             }
             GeometryReader { geo in
@@ -256,7 +274,6 @@ struct HomeDiaryView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(Color(red: 0, green: 0.66, blue: 0.29), in: Capsule())
                     }
-                    if data.expert { action(.weight, "scalemass", "Записать вес") }
                     action(.voice, "mic", "Голос")
                     action(.barcode, "barcode.viewfinder", "Штрихкод")
                 }
@@ -274,5 +291,106 @@ struct HomeDiaryView: View {
             Image(systemName: symbol).font(.system(size: 18, weight: .medium))
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(.primary.opacity(0.07), in: Circle())
         }.aspectRatio(1, contentMode: .fit).accessibilityLabel(title)
+    }
+}
+
+extension HomeEntry {
+    static let names = ["Завтрак", "Обед", "Ужин", "Перекус"]
+    static let routes: [NutritionShortcut] = [.breakfast, .lunch, .dinner, .snack]
+
+    var mealIndex: Int {
+        switch Calendar.current.component(.hour, from: date) {
+        case 4..<12: 0
+        case 12..<17: 1
+        case 17..<22: 2
+        default: 3
+        }
+    }
+
+    var destination: NutritionShortcut {
+        guard family == .systemSmall else { return .diary }
+        switch smallContent {
+        case .meal: return Self.routes[mealIndex]
+        case .weight: return .weight
+        case .calories: return .diary
+        }
+    }
+}
+
+private extension HomeDiaryView {
+    var plusIcon: some View {
+        Image(systemName: "plus.circle")
+            .font(.system(size: tall ? 24 : 21, weight: .regular))
+            .foregroundStyle(.green).accessibilityHidden(true)
+    }
+
+    var mealTotal: String {
+        let meal = data.meals[entry.mealIndex]
+        return meal.names.isEmpty ? "Нет записей" : "\(integer(meal.calories)) ккал"
+    }
+
+    var small: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if entry.smallContent == .calories {
+                CalorieRing(nutrition: nutrition, compact: false)
+                    .aspectRatio(1, contentMode: .fit).frame(maxWidth: .infinity)
+                let delta = nutrition.calorieGoal - nutrition.calories
+                Text(delta >= 0 ? "Осталось \(integer(delta)) ккал" : "Сверх цели \(integer(-delta)) ккал")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            } else {
+                let isWeight = entry.smallContent == .weight
+                Text(isWeight ? "Вес" : HomeEntry.names[entry.mealIndex]).font(.system(size: 17, weight: .semibold))
+                Spacer(minLength: 0)
+                let last = data.weights.compactMap { $0 }.last
+                Text(isWeight ? last.map { "\($0.formatted(.number.precision(.fractionLength(1)))) кг" } ?? "Нет замеров" : mealTotal)
+                    .font(.system(size: 24, weight: .bold)).monospacedDigit()
+                Spacer(minLength: 0)
+                Label("Добавить", systemImage: "plus")
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 34)
+                    .background(Color(red: 0, green: 0.66, blue: 0.29), in: Capsule())
+            }
+        }.padding(14).lineLimit(1).minimumScaleFactor(0.65)
+    }
+
+    var medium: some View {
+        GeometryReader { geo in
+            let scale = min(geo.size.width / 340, geo.size.height / 158)
+            VStack(spacing: 5) {
+                HStack(spacing: 7) {
+                    Link(destination: HomeEntry.routes[entry.mealIndex].url) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(HomeEntry.names[entry.mealIndex]).font(.system(size: 16, weight: .semibold))
+                            Text(mealTotal).font(.system(size: 12)).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    action(.voice, "mic", "Голос")
+                    action(.barcode, "barcode.viewfinder", "Штрихкод")
+                    Link(destination: HomeEntry.routes[entry.mealIndex].url) {
+                        Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 38 * scale, height: 38 * scale).background(.green, in: Circle())
+                    }.accessibilityLabel("Добавить продукт")
+                }.frame(height: 38 * scale)
+                stats(scale).frame(maxHeight: .infinity)
+            }.padding(.horizontal, 16 * scale).padding(.vertical, 11 * scale)
+                .buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.75)
+        }
+    }
+
+    var wide: some View {
+        HStack(spacing: 20) {
+            VStack(spacing: 12) {
+                stats(1).frame(height: 85)
+                week
+                if entry.footer != .week { footer.frame(height: 42) }
+            }
+            Divider()
+            VStack(spacing: 12) {
+                selector.frame(height: 34)
+                center(1)
+            }
+        }.padding(18).font(.system(size: 14, weight: .medium))
+            .buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.75)
     }
 }
