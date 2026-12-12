@@ -324,6 +324,37 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testClosingMealDeleteDoesNotChangeDay() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+
+        let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
+        XCTAssertTrue(meal.waitForExistence(timeout: 8))
+        if !meal.isHittable { app.swipeUp() }
+        let day = app.staticTexts["diary.day"]
+        let originalDay = day.label
+        let rowY = (meal.frame.midY - app.frame.minY) / app.frame.height
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: rowY))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: rowY))
+
+        meal.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: meal.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.5)))
+        let delete = app.buttons["Удалить"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        left.press(forDuration: 0.05, thenDragTo: right)
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: delete)
+        waitForExpectations(timeout: 5)
+        XCTAssertEqual(day.label, originalDay)
+        XCTAssertTrue(meal.exists)
+
+        left.press(forDuration: 0.05, thenDragTo: right)
+        expectation(for: NSPredicate(format: "label != %@", originalDay), evaluatedWith: day)
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
     func testRemoveFocusedServing() {
         continueAfterFailure = false
         let app = XCUIApplication()
