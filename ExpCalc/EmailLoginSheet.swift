@@ -5,6 +5,9 @@ struct EmailLoginSheet: View {
     let verify: @MainActor (String, String) async throws -> Void
 
     let initialEmail: String
+    let pending: DiarySession.PendingLogin?
+    let cancelPending: @MainActor () -> Void
+    @State private var initialized = false
 
     private enum Field { case email, code }
 
@@ -29,6 +32,7 @@ struct EmailLoginSheet: View {
     @Environment(\.scenePhase) private var phase
     @State private var delivery = 0
     @State private var agreed = false
+    @State private var pasteUnavailable = false
     @State private var pasteboardVersion: Int?
     @State private var lastDestination: String?
     @State private var showGmailError = false
@@ -68,6 +72,12 @@ struct EmailLoginSheet: View {
                         VStack(spacing: 4) { destinationLabel }
                     }
                     codeInput.padding(.top, 18)
+                    if pasteUnavailable && code.isEmpty {
+                        Text("Вставка недоступна. Введите код вручную.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("login.pasteUnavailable")
+                            .padding(.top, 6)
+                    }
                     if email.lowercased().hasSuffix("@gmail.com") {
                         gmailButton
                     }
@@ -95,11 +105,26 @@ struct EmailLoginSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Color(uiColor: .systemBackground))
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.height(398)])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(verifying)
         .presentationCornerRadius(34)
-        .onAppear { address = initialEmail; focus = .email }
+        .onAppear {
+            guard !initialized else { return }
+            initialized = true
+            if let pending {
+                address = pending.email
+                agreed = true
+                lastDestination = pending.email
+                resendAt = pending.resendAt
+                expiresAt = pending.expiresAt
+                pasteboardVersion = UIPasteboard.general.changeCount
+                focus = .code
+            } else {
+                address = initialEmail
+                focus = .email
+            }
+        }
         .onDisappear { operation?.cancel(); pasteboardVersion = nil }
         .onChange(of: phase) { _, value in
             if value == .active { checkCopiedCode() }
@@ -154,6 +179,7 @@ struct EmailLoginSheet: View {
             code = ""
             failure = nil
             showGmailError = false
+            cancelPending()
             expiresAt = nil
             pasteboardVersion = nil
             focus = .email
@@ -166,6 +192,7 @@ struct EmailLoginSheet: View {
 
     private var codeInput: some View {
         TextField("", text: Binding(get: { code }, set: { value in
+            pasteUnavailable = false
             code = String(value.filter { $0.isASCII && $0.isNumber }.prefix(6))
             failure = nil
         }))
@@ -226,15 +253,27 @@ struct EmailLoginSheet: View {
               operation == nil, code.isEmpty, board.changeCount != previous else { return }
         let version = board.changeCount
         pasteboardVersion = version
-        board.detectPatterns(for: [\.number]) { result in
-            guard case .success(let matches) = result, !matches.isEmpty else { return }
-            Task { @MainActor in
-                guard board.changeCount == version, pasteboardVersion == version,
-                      phase == .active, expiresAt == expiry, expiry > .now, code.isEmpty,
-                      operation == nil, let value = board.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      value.count == 6, value.allSatisfy({ $0.isASCII && $0.isNumber }) else { return }
-                code = value
+        Task { @MainActor in
+            // UIKit calls back on its own pasteboard queue. Only a Bool crosses
+            // that boundary. Read the clipboard and update the form on MainActor.
+            let numeric: Bool = await withCheckedContinuation { continuation in
+                board.detectPatterns(for: [\.number]) { @Sendable result in
+                    continuation.resume(returning: (try? result.get().isEmpty) == false)
+                }
             }
+            // Let the foreground transition finish before iOS presents the paste prompt.
+            guard numeric else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            guard board.changeCount == version, pasteboardVersion == version,
+                  UIApplication.shared.applicationState == .active, expiresAt == expiry,
+                  expiry > .now, code.isEmpty, operation == nil else { return }
+            guard let text = board.string else {
+                pasteUnavailable = true
+                return
+            }
+            let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard value.count == 6, value.allSatisfy({ $0.isASCII && $0.isNumber }) else { return }
+            code = value
         }
     }
 
@@ -275,6 +314,7 @@ struct EmailLoginSheet: View {
         switch field {
         case .email:
             guard agreed, lastDestination != email || Date.now >= resendAt else { return }
+            pasteUnavailable = false
             delivery += 1
         case .code:
             guard let expiresAt, expiresAt > .now, code.count == 6 else { return }

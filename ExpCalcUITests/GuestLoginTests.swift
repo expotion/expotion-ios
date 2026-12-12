@@ -1,11 +1,15 @@
 import XCTest
+import UIKit
 
 final class GuestLoginTests: XCTestCase {
     @MainActor
-    private func openGuestLogin() -> XCUIApplication {
+    private func openGuestLogin(suite: UUID? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-guestLoginFixture", "-expcalc.proMode", "YES"]
+        if let suite {
+            app.launchArguments += ["-guestLoginSuite", suite.uuidString]
+        }
         app.launch()
 
         let profile = app.buttons["tracker.tab.profile"]
@@ -64,6 +68,70 @@ final class GuestLoginTests: XCTestCase {
         XCTAssertFalse(gmail.exists)
         XCTAssertFalse(app.textFields["login.code"].exists)
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    @MainActor
+    func testPendingCodeSurvivesRelaunchUntilCancelled() {
+        let app = openGuestLogin(suite: UUID())
+        requestCode("relaunch@example.invalid", in: app)
+        app.terminate()
+        app.launch()
+
+        let code = app.textFields["login.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 8))
+        let resend = app.buttons["login.resend"]
+        XCTAssertTrue(resend.waitForExistence(timeout: 5))
+        XCTAssertFalse(resend.isEnabled)
+        app.buttons["login.cancel"].tap()
+        XCTAssertTrue(code.waitForNonExistence(timeout: 5))
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["tracker.tab.profile"].waitForExistence(timeout: 8))
+        XCTAssertFalse(code.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.textFields["login.email"].exists)
+        XCTAssertFalse(app.buttons["login.cancel"].exists)
+    }
+
+    @MainActor
+    func testReturnWithCopiedCodeHandlesPasteOrSystemDenial() {
+        let app = openGuestLogin()
+        requestCode("paste@example.invalid", in: app)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5)
+                      || app.state == .runningBackgroundSuspended)
+
+        UIPasteboard.general.setItems(
+            [["public.utf8-plain-text": "012345"]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)]
+        )
+        app.activate()
+
+        // iOS can remember a previous decision and skip the system prompt.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allowPaste = NSPredicate(format: "label IN %@", ["Allow Paste", "Разрешить вставку"])
+        for host in [springboard, app] {
+            let allow = host.alerts.buttons.matching(allowPaste).firstMatch
+            if allow.waitForExistence(timeout: 3) {
+                allow.tap()
+                break
+            }
+        }
+
+        XCTAssertEqual(app.state, .runningForeground)
+        if app.staticTexts["login.pasteUnavailable"].exists {
+            // The simulator can deny cross-app paste without displaying a prompt.
+            capture(app, name: "Отказ iOS — доступен ручной ввод")
+            let field = app.textFields["login.code"]
+            field.tap()
+            field.typeText("012345")
+        }
+        XCTAssertTrue(app.textFields["login.code"].waitForNonExistence(timeout: 8))
+        app.buttons["tracker.tab.profile"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["profile.account"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["profile.login"].exists)
+    }
+    #endif
 
     @MainActor
     func testGuestCanCancelThenSignInWithLeadingZeroCode() {
