@@ -6,12 +6,16 @@ struct TrackerProSettings: View {
     var body: some View {
         List {
             Section {
-                Toggle("Включить Pro-режим", isOn: $isEnabled)
+                Toggle("Включить режим эксперта", isOn: $isEnabled)
                     .tint(ExpCalcStyle.green)
                     .accessibilityIdentifier("tracker.proMode")
             }
 
-            Section("Возможности Pro") {
+            Section("Возможности") {
+                SettingsDetail(
+                    title: "Вес в течение дня", icon: "scalemass",
+                    detail: "Записывай вес несколько раз в день и указывай время каждого замера. На дневном графике видно, как менялся вес."
+                )
                 SettingsDetail(
                     title: "Рутина", icon: "checklist",
                     detail: "Дневные списки целей, отметки и график выполнения."
@@ -27,7 +31,7 @@ struct TrackerProSettings: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Pro-режим")
+        .navigationTitle("Режим эксперта")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)

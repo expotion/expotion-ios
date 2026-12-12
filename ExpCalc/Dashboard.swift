@@ -6,13 +6,14 @@ struct DashboardView<Header: View>: View {
     let revision: Int
     let isProMode: Bool
     let back: () -> Void
-    let addWeight: () -> Void
+    let addWeight: (Date?) -> Void
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(RecordDeletionUndo.self) private var deletionUndo
     @State private var weights: [Weight] = []
+    @State private var chartDay = Date.now
     @State private var selectedRange: WeightRange = .month
     @State private var issue: String?
     @State private var loaded = false
@@ -28,7 +29,7 @@ struct DashboardView<Header: View>: View {
     }
 
     private var sorted: [Weight] {
-        weights.filter { $0.kg.isFinite && !deletionUndo.isHidden(.weight($0.id)) }.sorted { $0.date < $1.date }
+        weights.filter { $0.kg.isFinite && !deletionUndo.isHidden(.weight($0.id)) }.sorted { ($0.date, $0.time ?? "") < ($1.date, $1.time ?? "") }
     }
 
     private func delta(for sorted: [Weight]) -> Double? {
@@ -55,7 +56,7 @@ struct DashboardView<Header: View>: View {
         .recordSwipeContainer()
         .contentMargins(.bottom, bottomInset, for: .scrollContent)
         .background(weightCanvas.ignoresSafeArea())
-        .task(id: revision) { await load() }
+        .task(id: "\(revision):\(isProMode)") { await load() }
         .refreshable { await load() }
         .alert("Не удалось обновить вес", isPresented: Binding(
             get: { issue != nil }, set: { if !$0 { issue = nil } }
@@ -72,7 +73,7 @@ struct DashboardView<Header: View>: View {
                 .expFont(.headline, weight: .semibold)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
-            ExpIconButton(title: "Добавить вес", icon: "plus", action: addWeight)
+            ExpIconButton(title: "Добавить вес", icon: "plus") { addWeight(range == .day ? chartDay : nil) }
                 .accessibilityIdentifier("dashboard.addWeight")
         }
     }
@@ -82,7 +83,7 @@ struct DashboardView<Header: View>: View {
         let count = dynamicTypeSize.isAccessibilitySize ? 1 : horizontalSizeClass == .regular ? 4 : 2
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: count), spacing: 12) {
             WeightStat(label: "Текущий вес", value: sorted.last.map { weightValue($0.kg) } ?? "—")
-            WeightStat(label: "Изменение", value: delta.map { weightValue($0, signed: true) } ?? "—",
+            WeightStat(label: range == .day ? "За всё время" : "Изменение", value: delta.map { weightValue($0, signed: true) } ?? "—",
                        color: delta.map { $0 < 0 ? .green : $0 > 0 ? .orange : .primary } ?? .primary)
             WeightStat(label: "Записей", value: loaded ? sorted.count.formatted() : "—")
             WeightStat(label: "Калорий сегодня", value: todayCalories.map { diaryNumber($0, digits: 0...0) } ?? "—")
@@ -90,9 +91,12 @@ struct DashboardView<Header: View>: View {
     }
 
     private func chartCard(weights sorted: [Weight]) -> some View {
-        let snapshot = WeightSnapshot(weights: sorted, range: range)
+        let snapshot = WeightSnapshot(weights: sorted, range: range, date: range == .day ? chartDay : .now)
         return VStack(alignment: .leading, spacing: 16) {
             rangePicker
+            if range == .day {
+                DatePicker("День", selection: $chartDay, in: ...Date.now, displayedComponents: .date)
+            }
             if !loaded {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 180)
             } else if sorted.isEmpty {
@@ -103,10 +107,14 @@ struct DashboardView<Header: View>: View {
                 }
             } else {
                 if let average = snapshot.average {
-                    chartSummary(average: average, period: snapshot.period)
+                    if range == .day {
+                        daySummary(snapshot)
+                    } else {
+                        chartSummary(average: average, period: snapshot.period)
+                    }
                     WeightGraph(snapshot: snapshot, range: range)
                 } else {
-                    Text("Нет данных за выбранный период")
+                    Text(range == .day ? "Нет замеров с указанием времени" : "Нет данных за выбранный период")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 180)
                         .background(weightCanvas, in: RoundedRectangle(cornerRadius: 16))
@@ -114,6 +122,23 @@ struct DashboardView<Header: View>: View {
             }
         }
         .weightCard()
+    }
+
+    @ViewBuilder
+    private func daySummary(_ snapshot: WeightSnapshot) -> some View {
+        if let first = snapshot.points.first, let last = snapshot.points.last {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Последний замер · " + WeightRange.day.axisLabel(for: last.date))
+                    .expFont(.footnote, weight: .semibold).foregroundStyle(.secondary)
+                Text(weightValue(last.kg)).expFont(.largeTitle, weight: .semibold, design: .rounded)
+                if let rate = snapshot.hourlyChange {
+                    Text("\(weightValue(last.kg - first.kg, signed: true)) с \(WeightRange.day.axisLabel(for: first.date)) · \(rate.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always()))) кг/ч")
+                        .expFont(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("weight.daySummary")
+        }
     }
 
     private func chartSummary(average: Double, period: DateInterval) -> some View {
@@ -170,7 +195,7 @@ struct DashboardView<Header: View>: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(weightValue(weight.kg)).expFont(.body, weight: .medium).monospacedDigit()
                 if let date = DiaryDay.date(weight.date) {
-                    Text(date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "ru_RU"))))
+                    Text(date.formatted(.dateTime.day().month(.wide).year().locale(weightLocale)) + (weight.time.map { " · " + $0 } ?? ""))
                         .expFont(.footnote).foregroundStyle(.secondary)
                 } else {
                     Text(weight.date).expFont(.footnote).foregroundStyle(.secondary)
@@ -192,7 +217,7 @@ struct DashboardView<Header: View>: View {
     private func load() async {
         async let daily = api.entries(date: DiaryDay.key(.now))
         do {
-            let result = try await api.weights()
+            let result = try await api.weights(timed: isProMode)
             guard !Task.isCancelled else { return }
             weights = result
         } catch {
@@ -221,7 +246,7 @@ private struct WeightStat: View {
     }
 }
 
-private enum WeightRange: CaseIterable, Identifiable {
+enum WeightRange: CaseIterable, Identifiable {
     case day, week, month, sixMonths, year
 
     var id: Self { self }
@@ -277,7 +302,8 @@ private enum WeightRange: CaseIterable, Identifiable {
     func axisLabel(for date: Date) -> String {
         let format: Date.FormatStyle
         switch self {
-        case .day, .month: format = .dateTime.day().month(.abbreviated)
+        case .day: format = .dateTime.hour().minute()
+        case .month: format = .dateTime.day().month(.abbreviated)
         case .week: format = .dateTime.weekday(.short)
         case .sixMonths, .year: format = .dateTime.month(.abbreviated)
         }
@@ -285,11 +311,10 @@ private enum WeightRange: CaseIterable, Identifiable {
     }
 
     func ticks(in period: DateInterval, calendar: Calendar) -> [Date] {
-        if self == .day { return [period.start.addingTimeInterval(period.duration / 2)] }
         let component: Calendar.Component
         let stride: Int
         switch self {
-        case .day: return []
+        case .day: (component, stride) = (.hour, 6)
         case .week: (component, stride) = (.day, 1)
         case .month: (component, stride) = (.day, 7)
         case .sixMonths: (component, stride) = (.month, 1)
@@ -309,18 +334,23 @@ private enum WeightRange: CaseIterable, Identifiable {
     }
 }
 
-private struct WeightPoint: Identifiable {
+struct WeightPoint: Identifiable {
     let date: Date
     let kg: Double
     let period: DateInterval
     var id: Date { date }
 }
 
-private struct WeightSnapshot {
+struct WeightSnapshot {
     let period: DateInterval
     let points: [WeightPoint]
     let average: Double?
     let ticks: [Date]
+
+    var hourlyChange: Double? {
+        guard let first = points.first, let last = points.last, last.date > first.date else { return nil }
+        return (last.kg - first.kg) * 3600 / last.date.timeIntervalSince(first.date)
+    }
 
     init(weights: [Weight], range: WeightRange, date: Date = .now) {
         var calendar = Calendar(identifier: .iso8601)
@@ -328,6 +358,22 @@ private struct WeightSnapshot {
         let period = range.period(endingOn: date, calendar: calendar)
         self.period = period
         ticks = range.ticks(in: period, calendar: calendar)
+        if range == .day {
+            let key = DiaryDay.key(date)
+            // A date-only entry has no known time. Never plot it as a midday measurement.
+            let measurements = weights.compactMap { weight -> WeightPoint? in
+                guard weight.date == key, weight.kg.isFinite, let time = weight.time else { return nil }
+                let parts = time.split(separator: ":")
+                guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]),
+                      (0...23).contains(hour), (0...59).contains(minute),
+                      let instant = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: period.start),
+                      instant < period.end else { return nil }
+                return WeightPoint(date: instant, kg: weight.kg, period: period)
+            }.sorted { $0.date < $1.date }
+            points = measurements
+            average = measurements.isEmpty ? nil : measurements.reduce(0) { $0 + $1.kg } / Double(measurements.count)
+            return
+        }
         var buckets: [DateInterval: [Double]] = [:]
         var sum = 0.0
         var count = 0
@@ -353,15 +399,21 @@ private struct WeightGraph: View {
     let snapshot: WeightSnapshot
     let range: WeightRange
 
+    private func pointLabel(_ point: WeightPoint) -> String {
+        if range == .day { return range.axisLabel(for: point.date) }
+        if range.bucket == .day {
+            return point.date.formatted(.dateTime.day().month(.wide).locale(weightLocale))
+        }
+        return range.dateLabel(for: point.period)
+    }
+
     var body: some View {
         let minimum = floor((snapshot.points.map(\.kg).min() ?? 0) - 0.5)
         let maximum = ceil((snapshot.points.map(\.kg).max() ?? 1) + 0.5)
         let green = Color(red: 0.09, green: 0.63, blue: 0.28)
         Chart {
             ForEach(snapshot.points) { point in
-                let date = range.bucket == .day
-                    ? point.date.formatted(.dateTime.day().month(.wide).locale(weightLocale))
-                    : range.dateLabel(for: point.period)
+                let date = pointLabel(point)
                 LineMark(x: .value("Дата", point.date), y: .value("Вес", point.kg))
                     .foregroundStyle(green)
                     .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
@@ -421,6 +473,8 @@ private extension View {
 }
 
 struct WeightEditorView: View {
+    @AppStorage("expcalc.proMode") private var isProMode = false
+    @State private var time = Date.now
     let api: APIClient
     let onSaved: () -> Void
     @State private var date: Date
@@ -438,8 +492,16 @@ struct WeightEditorView: View {
         _date = State(initialValue: min(day, .now))
     }
 
+    private var measurementTime: String? {
+        guard isProMode else { return nil }
+        let components = Calendar.current.dateComponents([.hour, .minute], from: time)
+        return String(format: "%02d:%02d", components.hour ?? 0, components.minute ?? 0)
+    }
+
     private var recordForDate: Weight? {
-        existing.first { $0.date == DiaryDay.key(date) }
+        let key = DiaryDay.key(date)
+        let selectedTime = measurementTime
+        return existing.first { $0.date == key && $0.time == selectedTime }
     }
 
     private var kilograms: String {
@@ -465,6 +527,7 @@ struct WeightEditorView: View {
                             .focused($focused)
                             .disabled(saving)
                             .accessibilityLabel("Вес в килограммах")
+                            .accessibilityIdentifier("weight.kg")
                     }
                     VStack(alignment: .leading, spacing: 7) {
                         Text("Дата").expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
@@ -488,6 +551,11 @@ struct WeightEditorView: View {
                         .disabled(saving)
                         .accessibilityIdentifier("weight.openCalendar")
                     }
+                    if isProMode {
+                        DatePicker("Время замера", selection: $time, displayedComponents: .hourAndMinute)
+                            .accessibilityIdentifier("weight.time")
+                            .disabled(saving)
+                    }
                     if let issue { Text(issue).foregroundStyle(.red) }
                     ExpPrimaryButton(
                         title: saving ? "Сохраняю…" : recordForDate == nil ? "Сохранить" : "Обновить запись",
@@ -508,7 +576,7 @@ struct WeightEditorView: View {
         }
         .task {
             focused = true
-            if let values = try? await api.weights(), !Task.isCancelled {
+            if let values = try? await api.weights(timed: isProMode), !Task.isCancelled {
                 existing = values
             }
         }
@@ -518,13 +586,16 @@ struct WeightEditorView: View {
     private func save() {
         guard !saving, let value = DiaryDay.number(kilograms), value > 0 else { return }
         let key = DiaryDay.key(date)
+        let timestamp = measurementTime
         saving = true
         issue = nil
         Task {
             defer { saving = false }
             do {
-                _ = try await api.saveWeight(kg: value, date: key)
+                _ = try await api.saveWeight(kg: value, date: key, time: timestamp)
                 onSaved()
+            } catch APIError.failed(status: 405, message: _) where timestamp != nil {
+                issue = "Сервер пока не поддерживает замеры с указанием времени. Запись не сохранена."
             } catch { issue = error.localizedDescription }
         }
     }

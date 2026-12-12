@@ -51,6 +51,7 @@ struct Weight: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let kg: Double
     let date: String
+    var time: String? = nil
 }
 
 struct Goals: Codable, Hashable, Sendable {
@@ -424,16 +425,17 @@ struct APIClient: Sendable {
         return result.product
     }
 
-    func weights() async throws -> [Weight] {
-        let result: WeightsEnvelope = try await send("weights")
+    func weights(timed: Bool = false) async throws -> [Weight] {
+        let result: WeightsEnvelope = try await send("weights", query: timed ? [.init(name: "timed", value: "1")] : [])
         return result.weights
     }
 
-    func saveWeight(kg: Double, date: String) async throws -> Weight {
+    func saveWeight(kg: Double, date: String, time: String? = nil) async throws -> Weight {
         guard kg.isFinite, kg > 0 else { throw APIError.invalidRequest }
         let result: WeightEnvelope = try await sendJSON(
-            "weights", method: "POST", body: NewWeight(kg: kg, date: date)
+            "weights", method: time == nil ? "POST" : "PUT", body: NewWeight(kg: kg, date: date, time: time)
         )
+        guard result.weight.date == date, result.weight.time == time else { throw APIError.invalidResponse }
         return result.weight
     }
 
@@ -717,7 +719,7 @@ private struct RoutineDaysEnvelope: Decodable { let days: [RoutineDay] }
 private struct RoutineIDEnvelope: Decodable { let id: String }
 private struct NewEntry: Encodable { let productId: String; let grams: Double; let date: String; let mealType: MealType }
 private struct EntryEdit: Encodable { let id: String; let grams: Double; let productId: String?; let mealType: MealType? }
-private struct NewWeight: Encodable { let kg: Double; let date: String }
+private struct NewWeight: Encodable { let kg: Double; let date: String; let time: String? }
 private struct ErrorEnvelope: Decodable { let error: String }
 private struct SuccessEnvelope: Decodable { let success: Bool }
 private struct UserEnvelope: Decodable { let user: User }
