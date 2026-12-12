@@ -8,6 +8,7 @@ struct VoiceMealEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var chosenMeal: MealType?
     @State private var transcript = ""
     @State private var committedText = ""
     @State private var transcriptChangedAt = ContinuousClock.now
@@ -190,6 +191,8 @@ struct VoiceMealEditorView: View {
 
     private var review: some View {
         VStack(alignment: .leading, spacing: 14) {
+            MealPicker(selection: $chosenMeal, initial: api.selectedMeal)
+                .disabled(saving || rows.contains(where: { $0.saved }))
             ForEach($rows) { $row in
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
@@ -450,6 +453,8 @@ struct VoiceMealEditorView: View {
         saving = true
         error = nil
         defer { saving = false }
+        let meal = chosenMeal ?? api.selectedMeal ?? MealType.inferred(at: .now)
+        chosenMeal = meal
         for row in pendingRows {
             guard let index = rows.firstIndex(where: { $0.id == row.id }), let weight = row.weight else { continue }
             rows[index].error = nil
@@ -466,7 +471,7 @@ struct VoiceMealEditorView: View {
                     ))
                 }
                 rows[index].product = product
-                _ = try await api.addEntry(productID: product.id, grams: weight, date: day)
+                _ = try await api.forMeal(meal).addEntry(productID: product.id, grams: weight, date: day)
                 rows[index].saved = true
             } catch {
                 rows[index].error = error.localizedDescription

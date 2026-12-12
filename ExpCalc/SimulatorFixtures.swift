@@ -102,7 +102,7 @@ private final class FixtureStore: @unchecked Sendable {
             case ("PATCH", "/api/entries"):
                 let patch = try JSONDecoder().decode(EntryPatch.self, from: requestBytes(request))
                 guard let previous = (added + [original]).first(where: { $0.id == patch.id }),
-                      let selected = [product, catalog].first(where: { $0.id == (patch.productId ?? (edits[patch.id] ?? previous).product.id) })
+                      let selected = ([product, catalog] + Array(products.values)).first(where: { $0.id == (patch.productId ?? (edits[patch.id] ?? previous).product.id) })
                 else { return (404, try encoder.encode(["error": "Запись или продукт не найдены."])) }
                 let current = edits[patch.id] ?? previous
                 let updated = Entry(id: current.id, grams: patch.grams ?? current.grams, date: current.date,
@@ -117,9 +117,9 @@ private final class FixtureStore: @unchecked Sendable {
             case ("POST", "/api/products"):
                 let draft = try JSONDecoder().decode(ProductDraft.self, from: requestBytes(request))
                 let created = Product(
-                    id: "created-\(products.count)", name: draft.name,
+                    id: "created-\(products.count)", name: draft.name, brand: draft.brand, barcode: draft.barcode,
                     caloriesPer100g: draft.caloriesPer100g, proteinPer100g: draft.proteinPer100g,
-                    fatPer100g: draft.fatPer100g, carbsPer100g: draft.carbsPer100g
+                    fatPer100g: draft.fatPer100g, carbsPer100g: draft.carbsPer100g, servings: draft.servings
                 )
                 products[created.id] = created
                 return (201, try encoder.encode(["product": created]))

@@ -1,21 +1,23 @@
 import Foundation
 
 enum MealType: String, Codable, CaseIterable, Sendable, Hashable {
-    case breakfast, lunch, dinner
+    case breakfast, lunch, dinner, snack
 
     var title: String {
         switch self {
         case .breakfast: "Завтрак"
         case .lunch: "Обед"
         case .dinner: "Ужин"
+        case .snack: "Перекус"
         }
     }
 
     static func inferred(at date: Date) -> MealType {
         switch Calendar.current.component(.hour, from: date) {
-        case ..<12: .breakfast
-        case ..<17: .lunch
-        default: .dinner
+        case 4..<12: .breakfast
+        case 12..<17: .lunch
+        case 17..<22: .dinner
+        default: .snack
         }
     }
 }

@@ -19,6 +19,8 @@ actor DiaryCache {
     private let assignmentsFile: URL?
     private var assignments: [String: MealType] = [:]
     private(set) var supportsMealTypes: Bool?
+    private let servingsFile: URL?
+    private var localServings: [String: [ProductServing]] = [:]
     private var store = Store()
     private var loaded = false
     private var retired = false
@@ -26,10 +28,16 @@ actor DiaryCache {
     private var targets: [String: Task<GoalSnapshot, Error>] = [:]
 
     init(userID: String?, environment: String, directory: URL = URL.cachesDirectory) {
-        guard let userID, !userID.isEmpty else { file = nil; assignmentsFile = nil; return }
+        guard let userID, !userID.isEmpty else {
+            file = nil
+            assignmentsFile = nil
+            servingsFile = nil
+            return
+        }
         let key = SHA256.hash(data: Data("\(environment):\(userID)".utf8))
             .map { String(format: "%02x", $0) }.joined()
         assignmentsFile = URL.applicationSupportDirectory.appending(path: "meal-types-v1-\(key).json")
+        servingsFile = URL.applicationSupportDirectory.appending(path: "product-servings-v1-\(key).json")
         file = directory.appending(path: "diary-v1-\(key).json")
     }
 
@@ -39,6 +47,10 @@ actor DiaryCache {
         if let assignmentsFile, let data = try? Data(contentsOf: assignmentsFile),
            let saved = try? JSONDecoder().decode([String: MealType].self, from: data) {
             assignments = saved
+        }
+        if let servingsFile, let data = try? Data(contentsOf: servingsFile),
+           let saved = try? JSONDecoder().decode([String: [ProductServing]].self, from: data) {
+            localServings = saved
         }
         guard let file, let data = try? Data(contentsOf: file),
               let saved = try? JSONDecoder().decode(Store.self, from: data) else { return }
@@ -52,15 +64,53 @@ actor DiaryCache {
         try JSONEncoder().encode(assignments).write(to: assignmentsFile, options: [.atomic, .completeFileProtection])
     }
 
+    // A successful POST to a legacy server can omit all requested serving units.
+    // Keep only those missing units outside the rolling diary cache.
+    func recordServings(_ product: Product, requested: [ProductServing]?) -> Product {
+        guard !retired else { return product }
+        restore()
+        if let requested, !requested.isEmpty, product.servings?.isEmpty != false {
+            localServings[product.id] = requested
+            try? saveServings()
+        }
+        return resolvedProduct(product)
+    }
+
+    private func saveServings() throws {
+        guard let servingsFile else { return }
+        let directory = servingsFile.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(localServings).write(to: servingsFile, options: [.atomic, .completeFileProtection])
+    }
+
+    private func resolvedProduct(_ product: Product) -> Product {
+        guard let fallback = localServings[product.id] else { return product }
+        if product.servings?.isEmpty == false {
+            localServings[product.id] = nil
+            try? saveServings()
+            return product
+        }
+        var result = product
+        result.servings = fallback
+        return result
+    }
+
+    func resolveServings(_ products: [Product]) -> [Product] {
+        restore()
+        guard !localServings.isEmpty else { return products }
+        return products.map { resolvedProduct($0) }
+    }
+
     func resolve(_ rows: [Entry], supportsMealTypes: Bool) throws -> [Entry] {
         try Task.checkCancellation()
         guard !retired else { throw CancellationError() }
         restore()
         self.supportsMealTypes = supportsMealTypes || rows.contains { $0.mealType != nil }
-        guard !assignments.isEmpty else { return rows }
+        guard !assignments.isEmpty || !localServings.isEmpty else { return rows }
         let count = assignments.count
         let result = rows.map { row in
             var item = row
+            item.product = resolvedProduct(row.product)
             if row.mealType == nil {
                 item.mealType = assignments[row.id]
             } else {
@@ -95,6 +145,7 @@ actor DiaryCache {
         guard !retired else { return entry }
         restore()
         var item = entry
+        item.product = resolvedProduct(entry.product)
         if entry.mealType != nil {
             supportsMealTypes = true
             if assignments.removeValue(forKey: entry.id) != nil { try? saveAssignments() }
@@ -209,6 +260,7 @@ actor DiaryCache {
         targets.removeAll()
         store = Store()
         assignments.removeAll()
+        localServings.removeAll()
         if let file { try? FileManager.default.removeItem(at: file) }
     }
 }

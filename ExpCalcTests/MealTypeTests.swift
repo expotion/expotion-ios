@@ -9,8 +9,18 @@ struct MealTypeTests {
     @Test func localMealBoundariesAndExplicitChoice() throws {
         var item = entry
         #expect(item.resolvedMeal == nil)
-        for (hour, expected) in [(11, MealType.breakfast), (12, .lunch), (16, .lunch), (17, .dinner)] {
-            let time = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: hour)))
+        let boundaries: [(Int, Int, MealType)] = [
+            (0, 0, .snack), (3, 59, .snack),
+            (4, 0, .breakfast), (11, 59, .breakfast),
+            (12, 0, .lunch), (16, 59, .lunch),
+            (17, 0, .dinner), (21, 59, .dinner),
+            (22, 0, .snack), (23, 59, .snack)
+        ]
+        for (hour, minute, expected) in boundaries {
+            let time = try #require(Calendar.current.date(from: DateComponents(
+                year: 2026, month: 12, day: 12, hour: hour, minute: minute
+            )))
+            #expect(MealType.inferred(at: time) == expected)
             item.createdAt = time.ISO8601Format()
             #expect(item.resolvedMeal == expected)
             item.createdAt = time.ISO8601Format(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
@@ -33,9 +43,9 @@ struct MealTypeTests {
         let edited = Entry(id: entry.id, grams: 200, date: entry.date, product: entry.product)
         let updated = await cache.record(edited)
         #expect(updated.mealType == .breakfast)
-        let moved = try await cache.moveLocally(added, to: .lunch)
+        let moved = try await cache.moveLocally(added, to: .snack)
         #expect(moved.grams == 200)
-        #expect(moved.mealType == .lunch)
+        #expect(moved.mealType == .snack)
 
         let reopened = open()
         #expect(await reopened.cachedEntries(entry.date) == [moved])
