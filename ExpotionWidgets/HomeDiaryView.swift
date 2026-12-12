@@ -143,7 +143,7 @@ struct HomeDiaryView: View {
             }
             ForEach(data.tasks.prefix(capacity)) { task in
                 Toggle(isOn: task.completed, intent: HomeTaskIntent(
-                    day: data.day, id: task.id, completed: !task.completed, sessionID: data.sessionID
+                    day: data.day, id: task.id, sessionID: data.sessionID
                 )) {
                     Text(task.title).font(.system(size: tall ? 15 : 14))
                 }

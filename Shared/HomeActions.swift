@@ -35,15 +35,13 @@ struct HomeTaskIntent: LiveActivityIntent {
     @Parameter(title: "День") var day: Date
     @Parameter(title: "Сеанс") var session: String
     @Parameter(title: "Задача") var taskID: String
-    @Parameter(title: "Выполнено") var completed: Bool
 
     init() {}
 
-    init(day: Date, id: String, completed: Bool, sessionID: UUID) {
+    init(day: Date, id: String, sessionID: UUID) {
         self.day = day
         session = sessionID.uuidString
         taskID = id
-        self.completed = completed
     }
 
     func perform() async throws -> some IntentResult {
@@ -51,7 +49,7 @@ struct HomeTaskIntent: LiveActivityIntent {
         // Never acknowledge a write in a process without account access.
         try Self.rejectExtensionExecution()
         #else
-        try await HomeActionsHandler.markTask(day: day, session: session, id: taskID, completed: completed)
+        try await HomeActionsHandler.toggleTask(day: day, session: session, id: taskID)
         #endif
         return .result()
     }

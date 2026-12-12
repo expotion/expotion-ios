@@ -27,11 +27,29 @@ enum HomeActionsHandler {
     // A routine refresh can begin before the PUT and finish after it.
     private(set) static var completionRevision = 0
 
-    static func markTask(day: Date, session: String, id: String, completed: Bool) async throws {
+    // WidgetKit can execute the same rendered intent twice before its next timeline.
+    // Order taps per task and read the last confirmed state after the preceding PUT.
+    private static var pending: [String: Task<Void, Error>] = [:]
+
+    static func toggleTask(day: Date, session: String, id: String) async throws {
+        let previous = pending[id]
+        let operation = Task {
+            _ = await previous?.result
+            try await applyToggle(day: day, session: session, id: id)
+        }
+        pending[id] = operation
+        defer {
+            if pending[id] == operation { pending[id] = nil }
+        }
+        try await operation.value
+    }
+
+    private static func applyToggle(day: Date, session: String, id: String) async throws {
         defer { WidgetCenter.shared.reloadAllTimelines() }
         guard let (userID, initial) = context(day: day, session: session),
               initial.expert, UserDefaults.standard.bool(forKey: "expcalc.proMode"),
-              initial.tasks.contains(where: { $0.id == id }) else { throw CancellationError() }
+              let task = initial.tasks.first(where: { $0.id == id }) else { throw CancellationError() }
+        let completed = !task.completed
 
         try await APIClient(userID: userID).setRoutineCompletion(id: id, date: DiaryDay.key(day), completed: completed)
 
