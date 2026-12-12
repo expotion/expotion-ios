@@ -44,6 +44,40 @@ struct HomeDataTests {
         #expect(try JSONDecoder().decode(HomeData.self, from: encoded) == next)
     }
 
+    @Test func weightPeriodsKeepGapsAndRollAcrossYears() throws {
+        var home = HomeData.empty(on: try #require(DiaryDay.date("2026-12-31")))
+        home.updateHistory(entries: nil, measurements: [
+            Weight(id: "old", kg: 90, date: "2026-06-30"),
+            Weight(id: "first", kg: 80, date: "2026-07-01"),
+            Weight(id: "boundary", kg: 76, date: "2026-12-02"),
+            Weight(id: "daily", kg: 74, date: "2026-12-31"),
+            Weight(id: "a", kg: 71, date: "2026-12-31", time: "07:01"),
+            Weight(id: "b", kg: 73, date: "2026-12-31", time: "07:50"),
+            Weight(id: "future", kg: 55, date: "2027-01-01")
+        ])
+        #expect(home.weightSeries(.day).count == 24)
+        #expect(home.weightSeries(.day)[7] == 72)
+        #expect(home.weightSeries(.day).compactMap { $0 } == [72])
+        #expect(home.weightSeries(.month).count == 30)
+        #expect(home.weightSeries(.month)[0] == 76)
+        #expect(home.weightSeries(.week) == Array(home.weightSeries(.month).suffix(7)))
+        #expect(home.weightSeries(.sixMonths) == [80, nil, nil, nil, nil, 73.5])
+        let next = home.rolled(to: try #require(DiaryDay.date("2027-01-01")))
+        #expect(next.weightSeries(.day).allSatisfy { $0 == nil })
+        #expect(next.weightSeries(.month).compactMap { $0 }.count == 1)
+        #expect(next.weightSeries(.sixMonths) == [nil, nil, nil, nil, 73.5, nil])
+        let encoded = try JSONEncoder().encode(home)
+        #expect(try JSONDecoder().decode(HomeData.self, from: encoded) == home)
+    }
+
+    @Test func legacySnapshotStillProvidesWeekWithoutInventedTimes() throws {
+        let data = try JSONEncoder().encode(HomeData.preview)
+        let home = try JSONDecoder().decode(HomeData.self, from: data)
+        #expect(home.weightSeries(.day).allSatisfy { $0 == nil })
+        #expect(Array(home.weightSeries(.month).suffix(7)) == home.weights)
+        #expect(home.weightSeries(.sixMonths).count == 6)
+    }
+
     @Test func waterIsLocalToAccountAndDay() throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))

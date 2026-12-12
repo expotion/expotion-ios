@@ -63,7 +63,7 @@ final class NutritionSurfaces {
 
         let keys = home.days
         async let historyRequest = try? api.entries(from: keys[0], to: keys[5])
-        async let weightRequest = try? api.weights(timed: isProMode)
+        async let weightRequest = try? api.weights(timed: true)
         let (history, weights) = await (historyRequest, weightRequest)
         guard !Task.isCancelled, !retired, Calendar.current.isDateInToday(day),
               let saved = HomeData.load(), saved.sessionID == home.sessionID, saved.day == day else { return }

@@ -8,8 +8,12 @@ struct CalorieProgressRing<ProgressStyle: ShapeStyle>: View {
 
     var body: some View {
         ZStack {
+            let gaining = progress.mode == .gain && progress.overflow > 0
             Circle().strokeBorder(track, lineWidth: width)
             arc(progress.base, width: width, style: baseStyle)
+                .overlay {
+                    if gaining { Circle().strokeBorder(.white.opacity(0.28), lineWidth: width) }
+                }
             if progress.mode == .gain {
                 arc(progress.overflow, width: width * 1.5, style: baseStyle)
             } else {
@@ -22,13 +26,13 @@ struct CalorieProgressRing<ProgressStyle: ShapeStyle>: View {
     @ViewBuilder
     private func arc(_ fraction: Double, width: CGFloat, style: some ShapeStyle) -> some View {
         if fraction >= 1 {
-            Circle().strokeBorder(style, lineWidth: width)
+            Circle().stroke(style, lineWidth: width).padding(self.width / 2)
         } else if fraction > 0 {
             Circle()
                 .trim(from: 0, to: fraction)
-                .stroke(style, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                .stroke(style, style: StrokeStyle(lineWidth: width, lineCap: width > self.width ? .butt : .round))
                 .rotationEffect(.degrees(-90))
-                .padding(width / 2)
+                .padding(self.width / 2)
         }
     }
 }

@@ -33,13 +33,36 @@ extension HomeData {
         if let measurements {
             let valid = measurements.filter { $0.kg.isFinite && $0.kg > 0 && $0.date <= keys[6] }
             hasWeight = !valid.isEmpty
-            let grouped = Dictionary(grouping: valid.filter { $0.date >= keys[0] }, by: \.date)
-            weights = keys.map { key in
-                guard let rows = grouped[key] else { return nil }
-                let mean = rows.reduce(0.0) { $0 + $1.kg } / Double(rows.count)
-                return mean.isFinite ? mean : nil
+            let calendar = Calendar.current
+            let monthStart = calendar.dateInterval(of: .month, for: day)?.start ?? day
+            let monthKeys = (-5...0).map { offset in
+                DiaryDay.key(calendar.date(byAdding: .month, value: offset, to: monthStart) ?? day).prefix(7)
             }
+            let dayKeys = (-29...0).map { offset in
+                DiaryDay.key(calendar.date(byAdding: .day, value: offset, to: day) ?? day)
+            }
+            let recent = valid.filter { $0.date >= dayKeys[0] }
+            let days = Dictionary(grouping: recent, by: \.date)
+            let months = Dictionary(grouping: valid.filter { $0.date.prefix(7) >= monthKeys[0] }) { $0.date.prefix(7) }
+            var hours: [Int: [Weight]] = [:]
+            for row in days[keys[6]] ?? [] {
+                guard let time = row.time else { continue }
+                let parts = time.split(separator: ":")
+                guard parts.count == 2, let hour = Int(parts[0]), (0...23).contains(hour),
+                      let minute = Int(parts[1]), (0...59).contains(minute) else { continue }
+                hours[hour, default: []].append(row)
+            }
+            let daily = dayKeys.map { days[$0].flatMap(Self.meanWeight) }
+            weights = Array(daily.suffix(7))
+            dailyWeights = daily
+            hourlyWeights = (0..<24).map { hours[$0].flatMap(Self.meanWeight) }
+            monthlyWeights = monthKeys.map { months[$0].flatMap(Self.meanWeight) }
         }
+    }
+
+    private static func meanWeight(_ rows: [Weight]) -> Double? {
+        let mean = rows.reduce(0.0) { $0 + $1.kg } / Double(rows.count)
+        return mean.isFinite ? mean : nil
     }
 
     private static func calories(_ entries: [Entry]) -> Double {

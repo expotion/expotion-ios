@@ -1,5 +1,9 @@
 import Foundation
 
+enum HomeWeightPeriod: String, CaseIterable, Sendable {
+    case day, week, month, sixMonths
+}
+
 struct HomeMeal: Codable, Hashable, Sendable {
     var calories: Double = 0
     var names: [String] = []
@@ -20,6 +24,10 @@ struct HomeData: Codable, Hashable, Sendable {
     // Oldest to newest. A day without records is different from a logged zero.
     var week = [Double?](repeating: nil, count: 7)
     var weights = [Double?](repeating: nil, count: 7)
+    // Optional so an installed widget can still read a snapshot from the previous release.
+    var hourlyWeights: [Double?]?
+    var dailyWeights: [Double?]?
+    var monthlyWeights: [Double?]?
     var hasWeight = false
     var water: Double = 0
     var waterGoal: Double = 2_000
@@ -41,12 +49,36 @@ struct HomeData: Codable, Hashable, Sendable {
         Self(day: Calendar.current.startOfDay(for: day))
     }
 
+    func weightSeries(_ period: HomeWeightPeriod) -> [Double?] {
+        switch period {
+        case .day:
+            if let hourlyWeights, hourlyWeights.count == 24 { return hourlyWeights }
+            return Array(repeating: nil, count: 24)
+        case .week:
+            return weights
+        case .month:
+            if let dailyWeights, dailyWeights.count == 30 { return dailyWeights }
+            return Array(repeating: nil, count: 23) + weights
+        case .sixMonths:
+            if let monthlyWeights, monthlyWeights.count == 6 { return monthlyWeights }
+            return Array(repeating: nil, count: 6)
+        }
+    }
+
     func rolled(to date: Date) -> Self {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: date)
         let offset = calendar.dateComponents([.day], from: calendar.startOfDay(for: day), to: today).day ?? 7
         guard offset != 0 else { return self }
         var result = Self(sessionID: sessionID, day: today, expert: expert, hasWeight: hasWeight, waterGoal: waterGoal)
+        if (1..<30).contains(offset) {
+            result.dailyWeights = Array(weightSeries(.month).dropFirst(offset)) + Array(repeating: nil, count: offset)
+        }
+        let start = calendar.dateInterval(of: .month, for: day)?.start ?? day
+        let months = calendar.dateComponents([.month], from: start, to: today).month ?? 6
+        if offset > 0, (0..<6).contains(months), let monthlyWeights {
+            result.monthlyWeights = Array(monthlyWeights.dropFirst(months)) + Array(repeating: nil, count: months)
+        }
         if (1..<7).contains(offset) {
             for i in offset..<7 {
                 result.week[i - offset] = week[i]

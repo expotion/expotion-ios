@@ -69,7 +69,33 @@ struct ChooseHomePage: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        UserDefaults(suiteName: NutritionSurfaceStore.group)?.set(page.rawValue, forKey: key)
+        let defaults = UserDefaults(suiteName: NutritionSurfaceStore.group)
+        defaults?.set(page.rawValue, forKey: key)
+        defaults?.removeObject(forKey: key + ".choosingPeriod")
+        WidgetCenter.shared.reloadTimelines(ofKind: HomeDiaryWidget.kind)
+        return .result()
+    }
+}
+
+struct ChooseWeightPeriod: AppIntent {
+    static let title: LocalizedStringResource = "Период графика веса"
+    static let isDiscoverable = false
+    @Parameter(title: "Виджет") var key: String
+    @Parameter(title: "Период") var selection: String
+
+    init() {}
+    init(key: String, period: HomeWeightPeriod? = nil) {
+        self.key = key
+        self.selection = period?.rawValue ?? "open"
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard key.hasPrefix("home.page.") else { return .result() }
+        let defaults = UserDefaults(suiteName: NutritionSurfaceStore.group)
+        if let period = HomeWeightPeriod(rawValue: selection) {
+            defaults?.set(period.rawValue, forKey: key + ".period")
+        }
+        defaults?.set(selection == "open", forKey: key + ".choosingPeriod")
         WidgetCenter.shared.reloadTimelines(ofKind: HomeDiaryWidget.kind)
         return .result()
     }
@@ -85,6 +111,8 @@ struct HomeEntry: TimelineEntry {
     let key: String
     let page: HomePage
     let footer: HomeFooter
+    let weightPeriod: HomeWeightPeriod
+    let choosingPeriod: Bool
 
     var tabs: [HomePage] { data.expert && !data.tasks.isEmpty ? [.meals, .weight, .routine] : [.meals, .weight] }
 
@@ -97,7 +125,10 @@ struct HomeEntry: TimelineEntry {
         self.smallContent = config.smallContent
         let key = "home.page.\(family.rawValue).\(data.expert).\(config.start.rawValue).\(config.bottom.rawValue)"
         self.key = key
-        let choice = preview ? nil : UserDefaults(suiteName: NutritionSurfaceStore.group)?.string(forKey: key)
+        let defaults = preview ? nil : UserDefaults(suiteName: NutritionSurfaceStore.group)
+        weightPeriod = defaults?.string(forKey: key + ".period").flatMap(HomeWeightPeriod.init(rawValue:)) ?? .week
+        choosingPeriod = defaults?.bool(forKey: key + ".choosingPeriod") ?? false
+        let choice = defaults?.string(forKey: key)
         let requested = choice.flatMap(HomePage.init(rawValue:)) ?? config.start
         let routine = data.expert && !data.tasks.isEmpty
         if requested == .automatic || (requested == .routine && !routine) {
