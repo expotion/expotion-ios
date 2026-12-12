@@ -1,3 +1,4 @@
+import TipKit
 import SwiftUI
 import UIKit
 
@@ -145,6 +146,7 @@ struct TrackerView: View {
                     onMealsChanged: { revision += 1 },
                     onWaterChanged: { nutritionSurfaces.refreshWater(userID: api.userID) },
                     onSheetDismissed: showPendingPresentation,
+                    onLogin: onLogin,
                     bottomInset: contentInset,
                     header: { if isProMode { tabControl } }
                 )
@@ -653,6 +655,7 @@ private struct JournalView<Header: View>: View {
     let onMealsChanged: () -> Void
     let onWaterChanged: () -> Void
     let onSheetDismissed: () -> Void
+    let onLogin: (() -> Void)?
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @State private var entries: [Entry] = []
@@ -740,6 +743,16 @@ private struct JournalView<Header: View>: View {
         }
 
         summaryContent
+
+        if let onLogin {
+            TipView(GuestDiaryTip())
+                .tipViewStyle(GuestDiaryTipStyle {
+                    Task {
+                        await deletionUndo.finishBeforeLogin()
+                        onLogin()
+                    }
+                })
+        }
 
         VStack(alignment: .leading, spacing: 12) {
             Text("Приёмы пищи").expFont(.title3, weight: .semibold)
@@ -1161,5 +1174,60 @@ private struct SummaryView: View {
 
     private func format(_ value: Double, _ digits: Int) -> String {
         diaryNumber(value, digits: digits...digits)
+    }
+}
+
+private struct GuestDiaryTip: Tip {
+    var title: Text { Text("Ваш дневник привязан к этому устройству.") }
+    var message: Text? {
+        Text("\(Text("Войдите в аккаунт").foregroundStyle(ExpCalcStyle.green).fontWeight(.semibold)), чтобы не потерять данные.")
+    }
+    var image: Image? { Image(systemName: "icloud") }
+}
+
+private struct GuestDiaryTipStyle: TipViewStyle {
+    let login: () -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Button(action: login) {
+                HStack(alignment: .top, spacing: 12) {
+                    configuration.image
+                        .font(.system(size: 28))
+                        .foregroundStyle(ExpCalcStyle.green)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        configuration.title
+                            .font(.headline)
+                            .padding(.trailing, 28)
+                        configuration.message
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(18)
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("diary.guestLogin")
+            Button {
+                configuration.tip.invalidate(reason: .tipClosed)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(.quaternary, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .padding(5)
+            .accessibilityLabel("Скрыть навсегда на этом устройстве")
+            .accessibilityIdentifier("diary.dismissGuestTip")
+        }
+        .buttonStyle(.plain)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
     }
 }
