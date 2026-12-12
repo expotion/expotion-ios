@@ -67,7 +67,7 @@ struct TrackerView: View {
                     api: mealAPI,
                     day: DiaryDay.key(day),
                     opensScanner: opensScannerOnSearchEntry,
-                    trackerSearch: TrackerSearchContext(select: selectAction, close: closeFoodSearch),
+                    trackerSearch: TrackerSearchContext(collectsMeal: !isProMode, select: selectAction, close: closeFoodSearch),
                     diarySnapshot: foodDiarySnapshot,
                     focusesSearchOnEntry: true,
                     onScannerVisibility: { isEntryScannerVisible = $0 },
@@ -143,7 +143,6 @@ struct TrackerView: View {
                     header: { if isProMode { tabControl } }
                 )
                 .recordDeletionUndoBanner(bottomPadding: undoBottomPadding, isEnabled: !isWaterDetailOpen)
-                .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
             Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
@@ -151,7 +150,6 @@ struct TrackerView: View {
                     if isProMode { tabControl }
                 }
                 .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
-                .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
             if isProMode {
@@ -190,14 +188,6 @@ struct TrackerView: View {
     private var tabBarVisibility: Visibility { isProMode ? .hidden : .visible }
     private var undoBottomPadding: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 8 }
     private var contentInset: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 0 }
-
-    private var addControl: some View {
-        ExpPrimaryButton(title: "Добавить", icon: "plus", iconOnly: true) { sheet = .chooser }
-            .accessibilityIdentifier("tracker.add")
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-    }
 
     private var tabControl: some View {
         HStack(spacing: 2) {
@@ -363,11 +353,6 @@ struct TrackerView: View {
     @ViewBuilder
     private func popup(_ route: TrackerSheet) -> some View {
         switch route {
-        case .chooser:
-            TrackerAddChooser(select: selectAction, search: {
-                opensFoodSearchAfterSheet = true
-                sheet = nil
-            }, close: { sheet = nil })
         case .portion(let product):
             AddFoodView(api: mealAPI, day: DiaryDay.key(day), initialProduct: product, onSaved: refresh)
         case .edit(let entry):
@@ -583,11 +568,10 @@ private enum TrackerTab: String, CaseIterable {
 }
 
 private enum TrackerSheet {
-    case chooser, portion(Product), edit(Entry), product, weight, voice, recipe
+    case portion(Product), edit(Entry), product, weight, voice, recipe
 
     var detents: Set<PresentationDetent> {
         switch self {
-        case .chooser: [.fraction(0.65), .large]
         case .weight: [.height(330), .large]
         default: [.large]
         }
