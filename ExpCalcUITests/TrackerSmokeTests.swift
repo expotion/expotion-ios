@@ -241,6 +241,52 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testMealSections() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+        let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
+        XCTAssertTrue(meal.waitForExistence(timeout: 8))
+        let breakfast = app.buttons["meal.breakfast"]
+        if !meal.isHittable { app.swipeUp() }
+        breakfast.tap()
+        XCTAssertFalse(meal.exists)
+        breakfast.tap()
+        XCTAssertTrue(meal.waitForExistence(timeout: 3))
+        meal.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: meal.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)))
+        let undo = app.buttons["recordDeletion.undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 3))
+        XCTAssertFalse(meal.exists)
+        undo.tap()
+        XCTAssertTrue(meal.waitForExistence(timeout: 3))
+        meal.press(forDuration: 0.8)
+        app.buttons["Перенести"].tap()
+        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Обед", "meal.lunch")).firstMatch.tap()
+        let lunch = app.buttons["meal.lunch"]
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "ккал"), evaluatedWith: lunch)
+        waitForExpectations(timeout: 5)
+        let add = app.buttons["meal.add.dinner"]
+        if !add.isHittable { app.swipeUp() }
+        add.tap()
+        let search = app.textFields["foodSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        search.typeText("grech")
+        let result = app.buttons["food.result.buckwheat"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        result.tap()
+        let grams = app.textFields["foodAmount"]
+        XCTAssertTrue(grams.waitForExistence(timeout: 5))
+        grams.typeText("125")
+        saveFromNumberPad(app.buttons["saveFoodAmount"], in: app)
+        let dinner = app.buttons["meal.dinner"]
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "ккал"), evaluatedWith: dinner)
+        waitForExpectations(timeout: 8)
+    }
+
+    @MainActor
     func testEditDailyCalorieGoal() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

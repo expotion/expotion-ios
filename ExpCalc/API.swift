@@ -37,6 +37,8 @@ struct Entry: Codable, Hashable, Identifiable, Sendable {
     let grams: Double
     let date: String
     let product: Product
+    var mealType: MealType? = nil
+    var createdAt: String? = nil
 }
 
 struct Weight: Codable, Hashable, Identifiable, Sendable {
@@ -231,6 +233,13 @@ struct APIClient: Sendable {
     private let session: URLSession
     let diary: DiaryCache
     private let routes: APIRoutes?
+    private var selectedMeal: MealType?
+
+    func forMeal(_ meal: MealType) -> APIClient {
+        var client = self
+        client.selectedMeal = meal
+        return client
+    }
 
     init(
         baseURL: URL? = nil,
@@ -260,7 +269,7 @@ struct APIClient: Sendable {
             }
             #endif
             let result: EntriesEnvelope = try await send("entries", query: [.init(name: "date", value: date)])
-            return result.entries
+            return try await diary.resolve(result.entries, supportsMealTypes: result.supportsMealTypes == true)
         }
     }
 
@@ -268,18 +277,36 @@ struct APIClient: Sendable {
         let result: EntriesEnvelope = try await send("entries", query: [
             .init(name: "dateFrom", value: from), .init(name: "dateTo", value: to),
         ])
-        return result.entries
+        return try await diary.resolve(result.entries, supportsMealTypes: result.supportsMealTypes == true)
     }
 
     func addEntry(productID: String, grams: Double, date: String) async throws -> Entry {
         guard grams.isFinite, grams > 0, !productID.hasPrefix("catalog:") else {
             throw APIError.invalidRequest
         }
+        let meal = selectedMeal ?? MealType.inferred(at: .now)
         let result: EntryEnvelope = try await sendJSON(
-            "entries", method: "POST", body: NewEntry(productId: productID, grams: grams, date: date)
+            "entries", method: "POST",
+            body: NewEntry(productId: productID, grams: grams, date: date, mealType: meal)
         )
-        await diary.change(date, id: result.entry.id, entry: result.entry)
-        return result.entry
+        return await diary.record(result.entry, assigned: meal)
+    }
+
+    func moveEntry(_ entry: Entry, to meal: MealType) async throws -> Entry {
+        // A cold start can show cached rows before the first GET confirms server support.
+        if await diary.supportsMealTypes == nil {
+            _ = try await entries(date: entry.date)
+        }
+        guard await diary.supportsMealTypes == true else {
+            return try await diary.moveLocally(entry, to: meal)
+        }
+        let result: EntryEnvelope = try await sendJSON(
+            "entries", method: "PATCH", body: ["id": entry.id, "mealType": meal.rawValue]
+        )
+        guard result.entry.id == entry.id, result.entry.mealType == meal else {
+            throw APIError.invalidResponse
+        }
+        return await diary.record(result.entry)
     }
 
     func updateEntry(id: String, grams: Double, productID: String? = nil) async throws -> Entry {
@@ -293,8 +320,7 @@ struct APIClient: Sendable {
               productID == nil || result.entry.product.id == productID else {
             throw APIError.invalidResponse
         }
-        await diary.change(result.entry.date, id: result.entry.id, entry: result.entry)
-        return result.entry
+        return await diary.record(result.entry)
     }
 
     func deleteEntry(id: String, date: String) async throws {
@@ -572,13 +598,13 @@ struct APIClient: Sendable {
     }
 }
 
-private struct NewEntry: Encodable { let productId: String; let grams: Double; let date: String }
+private struct NewEntry: Encodable { let productId: String; let grams: Double; let date: String; let mealType: MealType }
 private struct EntryEdit: Encodable { let id: String; let grams: Double; let productId: String? }
 private struct NewWeight: Encodable { let kg: Double; let date: String }
 private struct ErrorEnvelope: Decodable { let error: String }
 private struct SuccessEnvelope: Decodable { let success: Bool }
 private struct UserEnvelope: Decodable { let user: User }
-private struct EntriesEnvelope: Decodable { let entries: [Entry] }
+private struct EntriesEnvelope: Decodable { let entries: [Entry]; let supportsMealTypes: Bool? }
 private struct EntryEnvelope: Decodable { let entry: Entry }
 private struct ProductsEnvelope: Decodable { let products: [Product] }
 private struct ProductEnvelope: Decodable { let product: Product }

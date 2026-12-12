@@ -65,6 +65,7 @@ struct ExpPrimaryButton: View {
     let title: String
     var icon: String? = nil
     var iconOnly = false
+    var diameter: CGFloat = ExpCalcStyle.addButtonSize
     let action: () -> Void
 
     var body: some View {
@@ -82,9 +83,9 @@ struct ExpPrimaryButton: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, iconOnly ? 0 : 16)
             .frame(
-                minWidth: iconOnly ? ExpCalcStyle.addButtonSize : 0,
-                maxWidth: iconOnly ? ExpCalcStyle.addButtonSize : .infinity,
-                minHeight: ExpCalcStyle.addButtonSize
+                minWidth: iconOnly ? diameter : 0,
+                maxWidth: iconOnly ? diameter : .infinity,
+                minHeight: diameter
             )
             .contentShape(Capsule())
         }
