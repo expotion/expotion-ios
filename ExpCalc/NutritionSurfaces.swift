@@ -9,45 +9,81 @@ final class NutritionSurfaces {
     private(set) var error: String?
     private var retired = false
 
-    func refresh(api: APIClient, liveEnabled: Bool, isProMode: Bool) async {
+    private var lastHistory: (day: Date, expert: Bool, revision: Int, fetched: Date)?
+
+    func refresh(api: APIClient, liveEnabled: Bool, isProMode: Bool, revision: Int = 0) async {
         guard !retired else { return }
         let day = Calendar.current.startOfDay(for: .now)
         let key = DiaryDay.key(day)
         if !liveEnabled { await endActivities() }
 
-        async let nutrition = loadNutrition(api: api, day: day, date: key)
-        async let routines = loadRoutines(api: api, date: key)
-        let (latest, upcoming) = await (nutrition, routines)
+        async let entryRequest = try? api.entries(date: key)
+        async let goalRequest = try? api.goals(date: key)
+        let completionRevision = HomeActionsHandler.completionRevision
+        async let routineRequest = try? api.routineDays(from: key, to: key)
+        let (entries, goals, routines) = await (entryRequest, goalRequest, routineRequest)
         guard !Task.isCancelled, !retired, Calendar.current.isDateInToday(day) else { return }
 
         let stored = NutritionSurfaceStore.load()
         let cached = stored.flatMap { Calendar.current.isDate($0.day, inSameDayAs: day) ? $0 : nil }
-        var snapshot = latest ?? cached ?? .empty(on: day)
-        snapshot.upcomingRoutines = upcoming ?? cached?.upcomingRoutines
+        let previous = HomeData.load()
+        var home = previous?.rolled(to: day) ?? .empty(on: day)
+        home.expert = isProMode
+        home.updateWater(userID: api.userID)
+        var snapshot = cached ?? .empty(on: day)
+        if let entries {
+            home.updateMeals(entries)
+            if let goals {
+                snapshot = makeSnapshot(day: day, entries: entries, goals: goals.daily)
+            }
+        }
+        if let routines, completionRevision == HomeActionsHandler.completionRevision {
+            let items = routines.first { $0.date == key }?.items ?? []
+            home.tasks = items.map { HomeTask(id: $0.id, title: String($0.title.prefix(120)), completed: $0.completed) }
+            snapshot.upcomingRoutines = home.tasks.lazy.filter { !$0.completed }.prefix(4).map(\.title)
+        } else {
+            snapshot.upcomingRoutines = cached?.upcomingRoutines
+        }
         snapshot.showsRoutineInActivity = isProMode
-        if snapshot != stored {
-            NutritionSurfaceStore.save(snapshot)
+        if snapshot != stored || home != previous {
+            if snapshot != stored { NutritionSurfaceStore.save(snapshot) }
+            if home != previous { HomeData.save(home) }
             WidgetCenter.shared.reloadAllTimelines()
         }
         if liveEnabled {
-            if latest != nil || snapshot.calorieGoal > 0 {
+            if (entries != nil && goals != nil) || snapshot.calorieGoal > 0 {
                 await updateActivity(snapshot)
             } else {
                 error = "Не удалось загрузить КБЖУ для эфира активности."
             }
         }
+        // A slow history fetch must never delay the current totals or Live Activity.
+        guard !Task.isCancelled, !retired else { return }
+        if let lastHistory, lastHistory.day == day, lastHistory.expert == isProMode,
+           lastHistory.revision == revision, Date.now.timeIntervalSince(lastHistory.fetched) < 300 { return }
+
+        let keys = home.days
+        async let historyRequest = try? api.entries(from: keys[0], to: keys[5])
+        async let weightRequest = try? api.weights(timed: true)
+        let (history, weights) = await (historyRequest, weightRequest)
+        guard !Task.isCancelled, !retired, Calendar.current.isDateInToday(day),
+              let saved = HomeData.load(), saved.sessionID == home.sessionID, saved.day == day else { return }
+        if history != nil && weights != nil { lastHistory = (day, isProMode, revision, .now) }
+        var updated = saved
+        updated.updateHistory(entries: history, measurements: weights)
+        if updated != saved {
+            HomeData.save(updated)
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 
-    private func loadNutrition(api: APIClient, day: Date, date: String) async -> NutritionSnapshot? {
-        async let entries = api.entries(date: date)
-        async let goals = api.goals(date: date)
-        return try? await makeSnapshot(day: day, entries: entries, goals: goals.daily)
-    }
-
-    private func loadRoutines(api: APIClient, date: String) async -> [String]? {
-        guard let days = try? await api.routineDays(from: date, to: date) else { return nil }
-        return days.first(where: { $0.date == date })?.items
-            .filter { !$0.completed }.prefix(4).map { String($0.title.prefix(120)) } ?? []
+    func refreshWater(userID: String?) {
+        guard !retired, let previous = HomeData.load() else { return }
+        var home = previous.rolled(to: .now)
+        home.updateWater(userID: userID)
+        guard home != previous else { return }
+        HomeData.save(home)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     func resetActivityPreference() {
@@ -59,6 +95,8 @@ final class NutritionSurfaces {
         retired = true
         resetActivityPreference()
         NutritionSurfaceStore.save(nil)
+        HomeData.save(nil)
+        RoutineInbox.shared?.clear()
         WidgetCenter.shared.reloadAllTimelines()
         let previous = Set(Activity<NutritionActivityAttributes>.activities.map(\.id))
         Task { await endActivities(ids: previous) }

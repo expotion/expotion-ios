@@ -13,6 +13,9 @@ struct TrackerView: View {
     @State private var nutritionDateRevision = 0
     @State private var routineRevision = 0
     @State private var routineShortcutID: UUID?
+    @State private var createRoutineOnEntry = false
+    @State private var deferredShortcut: NutritionShortcutRouter.Request?
+    @State private var opensMenuOnSearchEntry = false
     @State private var signingOut = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(NutritionShortcutRouter.self) private var shortcuts
@@ -68,9 +71,9 @@ struct TrackerView: View {
                     api: mealAPI,
                     day: DiaryDay.key(day),
                     opensScanner: opensScannerOnSearchEntry,
-                    trackerSearch: TrackerSearchContext(collectsMeal: !isProMode, select: selectAction, close: closeFoodSearch),
+                    trackerSearch: TrackerSearchContext(collectsMeal: !isProMode, select: selectAction, close: closeFoodSearch, opensMenu: opensMenuOnSearchEntry),
                     diarySnapshot: foodDiarySnapshot,
-                    focusesSearchOnEntry: true,
+                    focusesSearchOnEntry: !opensMenuOnSearchEntry,
                     onScannerVisibility: { isEntryScannerVisible = $0 },
                     onSaved: refresh
                 )
@@ -88,7 +91,7 @@ struct TrackerView: View {
         }
         .task(id: "\(revision):\(goalsRevision):\(nutritionDateRevision):\(routineRevision):\(scenePhase):\(showsNutritionActivity):\(isProMode)") {
             if scenePhase == .active && !signingOut {
-                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity, isProMode: isProMode)
+                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity, isProMode: isProMode, revision: revision)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
@@ -140,6 +143,8 @@ struct TrackerView: View {
                     }, editGoals: { isGoalsEditorOpen = true },
                     edit: { sheet = .edit($0) },
                     onMealsChanged: { revision += 1 },
+                    onWaterChanged: { nutritionSurfaces.refreshWater(userID: api.userID) },
+                    onSheetDismissed: showPendingPresentation,
                     bottomInset: contentInset,
                     header: { if isProMode { tabControl } }
                 )
@@ -147,7 +152,7 @@ struct TrackerView: View {
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
             Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
-                DashboardView(api: api, revision: revision, isProMode: isProMode, back: { activeTab = .diary }, addWeight: { sheet = .weight($0 ?? day) }, bottomInset: contentInset) {
+                DashboardView(api: api, revision: revision, isProMode: isProMode, back: { activeTab = .diary }, addWeight: { sheet = .weight($0 ?? day) }, onWeightChanged: { revision += 1 }, bottomInset: contentInset) {
                     if isProMode { tabControl }
                 }
                 .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
@@ -155,7 +160,7 @@ struct TrackerView: View {
             }
             if isProMode {
                 Tab(TrackerTab.routine.title, systemImage: TrackerTab.routine.icon, value: .routine) {
-                    RoutineView(api: api, onMutation: { routineRevision += 1 }) { tabControl }
+                    RoutineView(api: api, createOnEntry: $createRoutineOnEntry, onMutation: { routineRevision += 1 }) { tabControl }
                         .id(routineShortcutID)
                         .toolbar(tabBarVisibility, for: .tabBar)
                 }
@@ -238,7 +243,7 @@ struct TrackerView: View {
     private func openPendingShortcut() {
         guard scenePhase == .active, let request = shortcuts.takePendingRequest() else { return }
 
-        let waitsForDismissal = sheet != nil || isGoalsEditorOpen
+        let waitsForDismissal = sheet != nil || isGoalsEditorOpen || isDiaryCalendarOpen || isWaterDetailOpen
         if !Calendar.current.isDateInToday(day) { day = .now }
         activeTab = .diary
         isDiaryCalendarOpen = false
@@ -249,27 +254,44 @@ struct TrackerView: View {
         sheet = nil
         isGoalsEditorOpen = false
 
+        if waitsForDismissal || deferredShortcut != nil {
+            deferredShortcut = request
+            return
+        }
+        presentShortcut(request)
+    }
+
+    private func presentShortcut(_ request: NutritionShortcutRouter.Request) {
         switch request.shortcut {
         case .diary:
             break
-        case .routine:
+        case .routine, .addRoutine:
             if isProMode {
+                createRoutineOnEntry = request.shortcut == .addRoutine
                 routineShortcutID = request.id
                 activeTab = .routine
             } else {
                 activeTab = .profile
                 profilePath = [.proSettings]
             }
-        case .meal, .barcode:
+        case .weight:
+            sheet = .weight(.now)
+        case .voice:
+            sheet = .voice
+        case .water:
+            isWaterDetailOpen = true
+        case .meal, .barcode, .breakfast, .lunch, .dinner, .snack, .more:
             shortcutSearchID = request.id
+            selectedMeal = MealType(rawValue: request.shortcut.rawValue)
             opensScannerOnSearchEntry = request.shortcut == .barcode
-            if waitsForDismissal { opensFoodSearchAfterSheet = true }
-            else { showFoodSearch() }
+            opensMenuOnSearchEntry = request.shortcut == .more
+            showFoodSearch()
         }
     }
 
     private func closeFoodSearch() {
         isFoodSearchOpen = false
+        opensMenuOnSearchEntry = false
         opensScannerOnSearchEntry = false
         isEntryScannerVisible = false
         foodDiarySnapshot = nil
@@ -336,7 +358,7 @@ struct TrackerView: View {
 
             Section {
                 NavigationLink(value: ProfileRoute.proSettings) {
-                    ProfileSettingRow(title: "Pro-режим", icon: "slider.horizontal.3", color: .blue)
+                    ProfileSettingRow(title: "Режим эксперта", icon: "slider.horizontal.3", color: .blue)
                 }
                 .accessibilityIdentifier("profile.proSettings")
                 NavigationLink(value: ProfileRoute.activitySettings) {
@@ -438,8 +460,7 @@ struct TrackerView: View {
         signingOut = true
         showsNutritionActivity = false
         ProductSearchCache.shared.clear()
-        let diary = api.diary
-        Task { await diary.signOut() }
+        Task { await api.diary.signOut() }
         nutritionSurfaces.signOut()
         onLogout()
     }
@@ -450,7 +471,13 @@ struct TrackerView: View {
     }
 
     private func showPendingPresentation() {
-        guard opensFoodSearchAfterSheet, sheet == nil, !isGoalsEditorOpen else { return }
+        guard sheet == nil, !isGoalsEditorOpen, !isWaterDetailOpen, !isDiaryCalendarOpen else { return }
+        if let request = deferredShortcut {
+            deferredShortcut = nil
+            presentShortcut(request)
+            return
+        }
+        guard opensFoodSearchAfterSheet else { return }
         opensFoodSearchAfterSheet = false
         showFoodSearch()
     }
@@ -605,14 +632,10 @@ private enum TrackerSheet {
 
 private struct JournalView<Header: View>: View {
     @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.2)))
-    private var summaryDrag = SummaryDrag()
     @State private var collapsedMeals: Set<MealType> = []
     @State private var changing: Set<String> = []
     @State private var mealError: String?
-    @State private var summaryWidth: CGFloat = 0
-    @State private var summarySlide: CGFloat?
+    @State private var mealRowFrames: [String: CGRect] = [:]
     @State private var summaryCache: [String: DaySummary] = [:]
     @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
     let api: APIClient
@@ -628,6 +651,8 @@ private struct JournalView<Header: View>: View {
     let editGoals: () -> Void
     let edit: (Entry) -> Void
     let onMealsChanged: () -> Void
+    let onWaterChanged: () -> Void
+    let onSheetDismissed: () -> Void
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @State private var entries: [Entry] = []
@@ -652,6 +677,8 @@ private struct JournalView<Header: View>: View {
         .contentMargins(.bottom, bottomInset, for: .scrollContent)
         .recordSwipeContainer()
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
+        .contentShape(Rectangle())
+        .simultaneousGesture(daySwipe)
         .task(id: "\(key):\(revision):\(scenePhase)") {
             if scenePhase == .active { await load() }
         }
@@ -667,7 +694,7 @@ private struct JournalView<Header: View>: View {
         .alert("Не удалось изменить запись", isPresented: Binding(
             get: { mealError != nil }, set: { if !$0 { mealError = nil } }
         )) { Button("OK") {} } message: { Text(mealError ?? "") }
-        .sheet(isPresented: $showCalendar) {
+        .sheet(isPresented: $showCalendar, onDismiss: onSheetDismissed) {
             DiaryCalendarSheet(day: $day) { showCalendar = false }
         }
     }
@@ -712,10 +739,7 @@ private struct JournalView<Header: View>: View {
             }
         }
 
-        summaryPager
-
-        WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen)
-            .id(key)
+        summaryContent
 
         VStack(alignment: .leading, spacing: 12) {
             Text("Приёмы пищи").expFont(.title3, weight: .semibold)
@@ -742,6 +766,9 @@ private struct JournalView<Header: View>: View {
                 }
             }
         }
+
+        WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen, onMutation: onWaterChanged, onDismiss: onSheetDismissed)
+            .id(key)
     }
     .frame(maxWidth: textSize.isAccessibilitySize ? 680 : 560).padding(.horizontal, 16).padding(.bottom, 12)
     .frame(maxWidth: .infinity)
@@ -750,27 +777,6 @@ private struct JournalView<Header: View>: View {
     private var loadedSummary: DaySummary? {
         guard loadedDay == key, let goals else { return nil }
         return DaySummary(key: key, entries: entries, goals: goals)
-    }
-
-    private var summaryStride: CGFloat { summaryWidth + 12 }
-
-    private var summaryPager: some View {
-        summaryContent
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .top) {
-                if summaryWidth > 0, !reduceMotion {
-                    neighborCard(-1)
-                    neighborCard(1)
-                }
-            }
-            .offset(x: summarySlide ?? summaryDrag.offset)
-            .frame(maxWidth: .infinity)
-            .clipped()
-            .contentShape(Rectangle())
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                summaryWidth = size.width
-            }
-            .simultaneousGesture(summaryGesture)
     }
 
     @ViewBuilder
@@ -796,20 +802,6 @@ private struct JournalView<Header: View>: View {
         }
     }
 
-    @ViewBuilder
-    private func neighborCard(_ amount: Int) -> some View {
-        if let date = adjacentDay(amount) {
-            Group {
-                if let snapshot = summaryCache[DiaryDay.key(date)] { summaryCard(snapshot) }
-                else { loadingSummary }
-            }
-            .frame(width: summaryWidth)
-            .offset(x: CGFloat(amount) * summaryStride)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-    }
-
     private func summaryCard(_ summary: DaySummary) -> some View {
         SummaryView(entries: summary.entries.filter { !deletionUndo.isHidden(.meal($0.id)) },
                     goals: summary.goals, editGoals: editGoals)
@@ -824,54 +816,19 @@ private struct JournalView<Header: View>: View {
             .accessibilityIdentifier("diary.summaryPlaceholder")
     }
 
-    private var summaryGesture: some Gesture {
-        DragGesture(minimumDistance: 15)
-            .updating($summaryDrag) { value, state, _ in
-                guard summarySlide == nil else { return }
-                if state.axis == nil {
-                    state.axis = abs(value.translation.width) > abs(value.translation.height) * 1.2
-                        ? .horizontal : .vertical
-                }
-                if state.axis == .horizontal {
-                    let x = value.translation.width
-                    state.offset = reduceMotion ? 0 : gestureOffset(x)
-                }
-            }
+    private var daySwipe: some Gesture {
+        DragGesture(minimumDistance: 15, coordinateSpace: .global)
             .onEnded { value in
-                guard summarySlide == nil else { return }
                 let x = value.translation.width
-                guard summaryDrag.axis != .vertical, abs(x) > abs(value.translation.height) * 1.2 else { return }
-                let projected = value.predictedEndTranslation.width
-                let pastThreshold = abs(x) > 52 || (abs(x) > 24 && abs(projected) > 95 && x * projected > 0)
-                guard pastThreshold, x > 0 || !isToday else { return }
-                slideDay(x > 0 ? -1 : 1, startingOffset: x)
-            }
-    }
+                guard abs(x) > abs(value.translation.height) * 1.3 else { return }
+                let predicted = value.predictedEndTranslation.width
+                let passedThreshold = abs(x) >= 55 || (abs(x) >= 24 && abs(predicted) >= 100 && x * predicted > 0)
+                guard passedThreshold else { return }
 
-    private func gestureOffset(_ x: CGFloat) -> CGFloat {
-        if x < 0 && isToday { return max(-36, x * 0.15) }
-        return min(summaryStride, max(-summaryStride, x))
-    }
-
-    private func slideDay(_ amount: Int, startingOffset: CGFloat) {
-        guard let next = adjacentDay(amount) else { return }
-        guard !reduceMotion, summaryWidth > 0 else {
-            day = next
-            return
-        }
-        let startingDay = key
-        let edge = -CGFloat(amount) * summaryStride
-        summarySlide = gestureOffset(startingOffset)
-        withAnimation(.easeOut(duration: 0.2), completionCriteria: .removed) {
-            summarySlide = edge
-        } completion: {
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                if key == startingDay { day = next }
-                summarySlide = nil
+                // Leave the entire trailing gesture to the row, including full swipe.
+                if x < 0 && mealRowFrames.values.contains(where: { $0.contains(value.startLocation) }) { return }
+                move(x > 0 ? -1 : 1)
             }
-        }
     }
 
     private struct DaySummary: Equatable, Sendable {
@@ -901,11 +858,6 @@ private struct JournalView<Header: View>: View {
                 if let summary { summaryCache[summary.key] = summary }
             }
         }
-    }
-
-    private struct SummaryDrag {
-        var axis: Axis?
-        var offset: CGFloat = 0
     }
 
     private func mealSection(_ meal: MealType, rows: [Entry]) -> some View {
@@ -1044,6 +996,10 @@ private struct JournalView<Header: View>: View {
         .tint(.primary)
         .recordSwipeDelete(.meal(entry.id), radius: 0) { deleteMealEntry(entry) }
         .disabled(changing.contains(entry.id))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            mealRowFrames[entry.id] = frame
+        }
+        .onDisappear { mealRowFrames[entry.id] = nil }
     }
 
     private func portion(_ field: KeyPath<Product, Double?>, _ entry: Entry, digits: Int = 1) -> String {
@@ -1053,8 +1009,10 @@ private struct JournalView<Header: View>: View {
     }
 
     private func move(_ amount: Int) {
-        guard summarySlide == nil, let next = adjacentDay(amount) else { return }
-        day = next
+        guard let next = adjacentDay(amount) else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { day = next }
     }
 
     private func adjacentDay(_ amount: Int) -> Date? {

@@ -13,8 +13,8 @@ struct VoiceMealEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var chosenMeal: MealType?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var chosenMeal: MealType?
     @State private var transcript = ""
     @State private var committedText = ""
     @State private var transcriptChangedAt = ContinuousClock.now
@@ -235,16 +235,8 @@ struct VoiceMealEditorView: View {
         error = nil
         let text = typedText.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let response = try await api.parseMealText(text)
-            try Task.checkCancellation()
-            guard !response.items.isEmpty else { throw MealEntryError.emptyRecording }
             transcript = text
-            rows = response.items.map {
-                VoiceRow(name: $0.name,
-                         grams: $0.grams?.formatted(.number.grouping(.never).precision(.fractionLength(0...2))) ?? "",
-                         cookingMethod: $0.cookingMethod)
-            }
-            reviewing = true
+            try await recognize(nil)
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }
@@ -252,11 +244,6 @@ struct VoiceMealEditorView: View {
 
     private var review: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if !transcript.isEmpty {
-                Text("«\(transcript)»").expFont(.subheadline).italic().foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .mealCard()
-            }
             if onCollect == nil {
                 MealPicker(selection: $chosenMeal, initial: api.selectedMeal)
                     .disabled(saving || rows.contains(where: { $0.saved }))
@@ -359,8 +346,10 @@ struct VoiceMealEditorView: View {
                 Text("Все строки удалены.").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
             }
-            Button("Добавить продукт", systemImage: "plus") {
+            Button {
                 rows.append(VoiceRow(name: "", grams: "", cookingMethod: nil))
+            } label: {
+                Label("Добавить продукт", fixedSymbol: "plus")
             }
             .buttonStyle(.glass)
             .tint(.primary)

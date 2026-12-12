@@ -47,6 +47,11 @@ final class NutritionShortcutRouter {
 }
 
 final class ExpCalcAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        HomeActionsHandler.registerRoutineSync()
+        return true
+    }
+
     func application(
         _ application: UIApplication,
         configurationForConnecting session: UISceneSession,
