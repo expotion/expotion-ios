@@ -1,7 +1,7 @@
 import Foundation
 import CryptoKit
 
-/// One instance per signed-in tracker. Only confirmed server data is persisted.
+/// One instance per signed-in tracker.
 /// The diary and widgets share in-flight reads, never a persistent network response.
 actor DiaryCache {
     private struct Day: Codable {
@@ -15,6 +15,12 @@ actor DiaryCache {
     }
 
     private let file: URL?
+    // Older servers omit mealType. Keep the user's choices outside the rolling 14-day cache.
+    private let assignmentsFile: URL?
+    private var assignments: [String: MealType] = [:]
+    private(set) var supportsMealTypes: Bool?
+    private let servingsFile: URL?
+    private var localServings: [String: [ProductServing]] = [:]
     private var store = Store()
     private var loaded = false
     private var retired = false
@@ -22,18 +28,143 @@ actor DiaryCache {
     private var targets: [String: Task<GoalSnapshot, Error>] = [:]
 
     init(userID: String?, environment: String, directory: URL = URL.cachesDirectory) {
-        guard let userID, !userID.isEmpty else { file = nil; return }
+        guard let userID, !userID.isEmpty else {
+            file = nil
+            assignmentsFile = nil
+            servingsFile = nil
+            return
+        }
         let key = SHA256.hash(data: Data("\(environment):\(userID)".utf8))
             .map { String(format: "%02x", $0) }.joined()
+        assignmentsFile = URL.applicationSupportDirectory.appending(path: "meal-types-v1-\(key).json")
+        servingsFile = URL.applicationSupportDirectory.appending(path: "product-servings-v1-\(key).json")
         file = directory.appending(path: "diary-v1-\(key).json")
     }
 
     private func restore() {
         guard !loaded, !retired else { return }
         loaded = true
+        if let assignmentsFile, let data = try? Data(contentsOf: assignmentsFile),
+           let saved = try? JSONDecoder().decode([String: MealType].self, from: data) {
+            assignments = saved
+        }
+        if let servingsFile, let data = try? Data(contentsOf: servingsFile),
+           let saved = try? JSONDecoder().decode([String: [ProductServing]].self, from: data) {
+            localServings = saved
+        }
         guard let file, let data = try? Data(contentsOf: file),
               let saved = try? JSONDecoder().decode(Store.self, from: data) else { return }
         store = saved
+    }
+
+    private func saveAssignments() throws {
+        guard let assignmentsFile else { return }
+        let directory = assignmentsFile.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(assignments).write(to: assignmentsFile, options: [.atomic, .completeFileProtection])
+    }
+
+    // A successful POST to a legacy server can omit all requested serving units.
+    // Keep only those missing units outside the rolling diary cache.
+    func recordServings(_ product: Product, requested: [ProductServing]?) -> Product {
+        guard !retired else { return product }
+        restore()
+        if let requested {
+            let returned = product.servings ?? []
+            let missing = returned.isEmpty ? requested : requested.filter { $0.customName != nil && !returned.contains($0) }
+            localServings[product.id] = missing.isEmpty ? nil : missing
+            try? saveServings()
+        }
+        return resolvedProduct(product)
+    }
+
+    private func saveServings() throws {
+        guard let servingsFile else { return }
+        let directory = servingsFile.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(localServings).write(to: servingsFile, options: [.atomic, .completeFileProtection])
+    }
+
+    private func resolvedProduct(_ product: Product) -> Product {
+        guard let fallback = localServings[product.id] else { return product }
+        let returned = product.servings ?? []
+        let missing = returned.isEmpty ? fallback : fallback.filter { unit in
+            unit.customName != nil && !returned.contains { $0.key == unit.key }
+        }
+        if missing != fallback {
+            localServings[product.id] = missing.isEmpty ? nil : missing
+            try? saveServings()
+        }
+        guard !missing.isEmpty else { return product }
+        var result = product
+        result.servings = returned + missing
+        return result
+    }
+
+    func resolveServings(_ products: [Product]) -> [Product] {
+        restore()
+        guard !localServings.isEmpty else { return products }
+        return products.map { resolvedProduct($0) }
+    }
+
+    func resolve(_ rows: [Entry], supportsMealTypes: Bool) throws -> [Entry] {
+        try Task.checkCancellation()
+        guard !retired else { throw CancellationError() }
+        restore()
+        self.supportsMealTypes = supportsMealTypes || rows.contains { $0.mealType != nil }
+        guard !assignments.isEmpty || !localServings.isEmpty else { return rows }
+        let count = assignments.count
+        let result = rows.map { row in
+            var item = row
+            item.product = resolvedProduct(row.product)
+            if row.mealType == nil {
+                item.mealType = assignments[row.id]
+            } else {
+                assignments[row.id] = nil
+            }
+            return item
+        }
+        if assignments.count != count { try? saveAssignments() }
+        return result
+    }
+
+    func moveLocally(_ entry: Entry, to meal: MealType) throws -> Entry {
+        guard !retired else { throw CancellationError() }
+        var item = entry
+        if let rows = cachedEntries(entry.date) {
+            guard let latest = rows.first(where: { $0.id == entry.id }) else { throw APIError.invalidResponse }
+            item = latest
+        }
+        let previous = assignments.updateValue(meal, forKey: entry.id)
+        do {
+            try saveAssignments()
+        } catch {
+            assignments[entry.id] = previous
+            throw error
+        }
+        item.mealType = meal
+        change(item.date, id: item.id, entry: item)
+        return item
+    }
+
+    func record(_ entry: Entry, assigned: MealType? = nil) -> Entry {
+        guard !retired else { return entry }
+        restore()
+        var item = entry
+        item.product = resolvedProduct(entry.product)
+        if entry.mealType != nil {
+            supportsMealTypes = true
+            if assignments.removeValue(forKey: entry.id) != nil { try? saveAssignments() }
+        } else {
+            if let assigned {
+                supportsMealTypes = false
+                assignments[entry.id] = assigned
+                try? saveAssignments()
+            }
+            item.mealType = assignments[entry.id]
+        }
+        change(item.date, id: item.id, entry: item)
+        return item
     }
 
     private func persist() {
@@ -104,6 +235,8 @@ actor DiaryCache {
     func change(_ day: String, id: String, entry: Entry?) {
         guard !retired else { return }
         meals.removeValue(forKey: day)?.cancel()
+        restore()
+        if entry == nil, assignments.removeValue(forKey: id) != nil { try? saveAssignments() }
         // Never present a single newly added entry as the full day.
         guard var items = cachedEntries(day) else { return }
         if let index = items.firstIndex(where: { $0.id == id }) {
@@ -132,6 +265,8 @@ actor DiaryCache {
         meals.removeAll()
         targets.removeAll()
         store = Store()
+        assignments.removeAll()
+        localServings.removeAll()
         if let file { try? FileManager.default.removeItem(at: file) }
     }
 }
