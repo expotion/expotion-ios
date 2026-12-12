@@ -3,7 +3,7 @@ import Testing
 @testable import ExpCalc
 
 struct RepositoryContextTests {
-    private let events = HTTPConnectionEvents(isOffline: { true }, restored: {}, failed: {})
+    private let events = HTTPConnectionEvents(isOffline: { true }, failed: { _, _ in })
 
     @Test func offlineStateIsInjectedAndReplayBypassesIt() async {
         let session = HTTPSession(userID: "test")

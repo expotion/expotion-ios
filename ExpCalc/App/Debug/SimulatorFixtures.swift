@@ -40,6 +40,8 @@ private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
 }
 
 private final class FixtureStore: @unchecked Sendable {
+    private var entriesOutageUntil: Date?
+    private var guestFailures = ProcessInfo.processInfo.arguments.contains("-recoverGuestFixture") ? 4 : 0
     private let lock = NSLock()
     private let product = Product(id: "buckwheat", name: "Гречка", caloriesPer100g: 110, proteinPer100g: 4, fatPer100g: 1, carbsPer100g: 21)
     private let catalog = Product(
@@ -125,6 +127,10 @@ private final class FixtureStore: @unchecked Sendable {
                 guard let token = body["guestToken"], token.count == 64,
                       token.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else { return (400, Data()) }
                 if url.path.hasSuffix("/guest") {
+                    if guestFailures > 0 {
+                        guestFailures -= 1
+                        return (503, Data())
+                    }
                     guard linkedGuests[token] == nil else { return (409, Data()) }
                     return try issue(User(id: "guest-" + String(token.prefix(12)), email: "private@example.invalid"))
                 }
@@ -139,6 +145,11 @@ private final class FixtureStore: @unchecked Sendable {
                 if first && email == "lost@example.invalid" { throw URLError(.networkConnectionLost) }
                 return try issue(User(id: "fixture-account", email: email))
             case ("GET", "/api/entries"):
+                if ProcessInfo.processInfo.arguments.contains("-recoverEntriesFixture") {
+                    let end = entriesOutageUntil ?? Date.now.addingTimeInterval(12)
+                    entriesOutageUntil = end
+                    if Date.now < end { return (503, Data()) }
+                }
                 let date = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
                 let entries = (added.reversed() + diary).map { edits[$0.id] ?? $0 }
                 struct DiaryResponse: Encodable {

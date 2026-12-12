@@ -17,7 +17,7 @@ struct HTTPSession: Sendable {
 
     var managedConnection: Bool {
         #if DEBUG
-        if baseURL.host == "fixture.invalid" && ProcessInfo.processInfo.arguments.contains("-offlineDiaryFixture") { return true }
+        if baseURL.host == "fixture.invalid" && ProcessInfo.processInfo.arguments.contains(where: { ["-offlineDiaryFixture", "-recoverGuestFixture", "-recoverEntriesFixture"].contains($0) }) { return true }
         #endif
         guard cacheEnvironment == "development" || cacheEnvironment == "production" else { return false }
         if let routes { return routes === APIRoutes.production }

@@ -93,6 +93,14 @@ final class DiarySession {
         }
     }
 
+    // A reachable route alone cannot open a guest diary. Retry with the persisted
+    // guest identity, and let an in-flight sign-in finish before reporting success.
+    func resumeAfterConnectionFailure() async -> Bool {
+        guard !loading else { return false }
+        if current == nil && failure != nil { await start() }
+        return !loading && failure == nil && (current != nil || recovery)
+    }
+
     private func openGuest() async throws {
         guard let token = state.guestToken else { throw APIError.invalidRequest }
         do {

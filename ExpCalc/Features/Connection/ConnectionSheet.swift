@@ -28,7 +28,7 @@ struct ConnectionSheet: View {
     @State private var started = Date.now
     @State private var checking = true
     let close: () -> Void
-    let recovered: () -> Void
+    let recovered: @MainActor @Sendable () async -> Bool
 
     var body: some View {
         Group {
@@ -114,17 +114,17 @@ struct ConnectionSheet: View {
             .background(Color.white)
         }
         .task(id: started) {
+            do { try await Task.sleep(for: .seconds(ConnectionCheck.seconds)) } catch { return }
+            checking = false
+        }
+        .task(id: started) {
             let origins = APIClient.usesProductionRoutes
                 ? ConnectionRegion.allCases.flatMap(\.origins) : [APIClient.development]
-            let ready = await ConnectionCheck.waitForRecovery(origins: origins)
-            guard !Task.isCancelled else { return }
-            if ready {
+            let ready = await ConnectionCheck.confirmedRecovery(origins: origins) {
                 if APIClient.usesProductionRoutes { await APIRoutes.production.networkChanged() }
-                guard !Task.isCancelled else { return }
-                recovered()
-            } else {
-                checking = false
+                return await recovered()
             }
+            if !Task.isCancelled && !ready { checking = false }
         }
     }
 

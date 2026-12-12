@@ -3,8 +3,12 @@ import Foundation
 /// Used only for managed routes. Fixtures and custom transports can omit this dependency.
 struct HTTPConnectionEvents: Sendable {
     let isOffline: @MainActor @Sendable () -> Bool
-    let restored: @MainActor @Sendable () -> Void
-    let failed: @MainActor @Sendable () -> Void
+    let failed: @MainActor @Sendable (APIRequest, String?) -> Void
+    var owner: String? = nil
+
+    func scoped(to owner: String?) -> Self {
+        Self(isOffline: isOffline, failed: failed, owner: owner)
+    }
 }
 
 /// Typed request/response boundary. The transport has no knowledge of the UI or offline queue.
@@ -61,10 +65,9 @@ struct HTTPClient: Sendable {
         let data: Data
         do {
             data = try await transport.data(for: request)
-            await connection?.restored()
         } catch {
             if let connection, !Task.isCancelled, HTTPPolicy.needsCheck(error) {
-                await connection.failed()
+                await connection.failed(request, connection.owner)
             }
             throw error
         }

@@ -20,7 +20,7 @@ struct APIClient: SyncScope {
         routes: APIRoutes? = nil
     ) {
         let session = HTTPSession(baseURL: baseURL, userID: userID, session: session, routes: routes)
-        self.init(context: RepositoryContext(session: session, connection: .application))
+        self.init(context: RepositoryContext(session: session, connection: .application(owner: session.userID)))
     }
 
     init(context: RepositoryContext) {
@@ -29,13 +29,17 @@ struct APIClient: SyncScope {
 
     func authenticated(_ auth: AuthSession, expired: (@Sendable () async -> Void)? = nil) -> APIClient {
         let identity = context.session.authenticated(auth, expired: expired)
-        return APIClient(context: RepositoryContext(session: identity, connection: context.connection))
+        return APIClient(context: RepositoryContext(session: identity, connection: context.connection?.scoped(to: identity.userID)))
     }
 
     var onlineOnly: APIClient {
         var client = self
         client.context.replaying = true
         return client
+    }
+
+    func canResume(_ reads: [APIRequest]) async -> Bool {
+        await ConnectionCheck.verifyReads(reads, using: context.http.transport)
     }
 
     var authRepository: AuthRepository { AuthRepository(http: context.http, userID: userID) }
@@ -50,9 +54,9 @@ struct APIClient: SyncScope {
 }
 
 private extension HTTPConnectionEvents {
-    static let application = HTTPConnectionEvents(
-        isOffline: { ConnectionPresenter.shared.isOffline },
-        restored: { ConnectionPresenter.shared.restored() },
-        failed: { ConnectionPresenter.shared.failed() }
-    )
+    static func application(owner: String?) -> Self {
+        Self(isOffline: { ConnectionPresenter.shared.isOffline },
+             failed: { request, userID in ConnectionPresenter.shared.failed(request, owner: userID) },
+             owner: owner)
+    }
 }

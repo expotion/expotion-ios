@@ -81,6 +81,13 @@ private struct SessionView: View {
             }
         }
         .task {
+            ConnectionPresenter.shared.verifyRecovery = { [weak session] reads in
+                guard let session else { return false }
+                guard await session.resumeAfterConnectionFailure() else { return false }
+                guard let api = session.current else { return session.recovery }
+                let currentReads = reads.values.filter { $0.owner == api.userID }.map(\.request)
+                return await api.canResume(currentReads)
+            }
             await session.start()
             if session.pendingLogin != nil && (session.account == nil || session.recovery) {
                 login = true

@@ -17,6 +17,17 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
     @ObservationIgnored private var autoClose: Task<Void, Never>?
     @ObservationIgnored private weak var previousWindow: UIWindow?
 
+    @ObservationIgnored var verifyRecovery: @MainActor ([String: OwnedRead]) async -> Bool = { _ in false }
+    @ObservationIgnored private var failedReads: [String: OwnedRead] = [:]
+
+    struct OwnedRead: Sendable {
+        let request: APIRequest
+        let owner: String?
+    }
+    @ObservationIgnored private var failureRevision = UUID()
+    @ObservationIgnored private var verifying = false
+    var isPresenting: Bool { overlay != nil }
+
     private override init() {
         super.init()
         NotificationCenter.default.addObserver(
@@ -25,7 +36,11 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
         )
     }
 
-    func failed() {
+    func failed(_ request: APIRequest, owner: String?) {
+        failureRevision = UUID()
+        if request.isRead && !request.isAuthentication && request.body == nil {
+            failedReads[request.path] = OwnedRead(request: request, owner: owner)
+        }
         guard !isOffline else { return }
         autoClose?.cancel()
         confirmation = nil
@@ -43,8 +58,14 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
         presentIfNeeded()
     }
 
-    func restored() {
-        guard isOffline else { return }
+    func confirmRecovery() async -> Bool {
+        guard isOffline, !verifying, !Task.isCancelled else { return !isOffline }
+        verifying = true
+        defer { verifying = false }
+        let revision = failureRevision
+        guard await verifyRecovery(failedReads), !Task.isCancelled,
+              failureRevision == revision else { return false }
+        failedReads.removeAll()
         isOffline = false
         wantsPresentation = false
         if overlay == nil { showConfirmation() }
@@ -55,6 +76,7 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
             self.close()
         }
         NotificationCenter.default.post(name: .connectionRestored, object: nil)
+        return true
     }
 
     // After an explicit offline choice, keep the current editor and keyboard usable.
@@ -93,7 +115,7 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
 
         let host = UIHostingController(rootView: ConnectionSheet(
             close: { [weak self] in self?.close() },
-            recovered: { [weak self] in self?.restored() }
+            recovered: { [weak self] in await self?.confirmRecovery() ?? false }
         ))
         host.overrideUserInterfaceStyle = .light
         host.modalPresentationStyle = .pageSheet

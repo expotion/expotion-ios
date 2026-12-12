@@ -3,6 +3,32 @@ import UIKit
 
 final class GuestLoginTests: XCTestCase {
     @MainActor
+    func testHealthyProbeWaitsForGuestDiaryBeforeShowingSuccess() {
+        checkRecovery("-recoverGuestFixture")
+    }
+
+    @MainActor
+    func testHealthySessionCannotDismissOutageWhileDiaryReadsFail() {
+        checkRecovery("-recoverEntriesFixture")
+    }
+
+    @MainActor
+    private func checkRecovery(_ fixture: String) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-guestLoginFixture", fixture, "-guestLoginSuite", UUID().uuidString]
+        app.launch()
+        let offline = app.buttons["connection.offline"]
+        XCTAssertTrue(offline.waitForExistence(timeout: 10))
+        let premature = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: offline)
+        premature.isInverted = true
+        wait(for: [premature], timeout: 6)
+        XCTAssertTrue(offline.waitForNonExistence(timeout: 25))
+        XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 8))
+        XCTAssertFalse(offline.exists)
+    }
+
+    @MainActor
     private func launchGuest(suite: UUID? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
