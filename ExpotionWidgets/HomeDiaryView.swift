@@ -132,7 +132,10 @@ struct HomeDiaryView: View {
 
     private func routines(height: CGFloat, scale: CGFloat) -> some View {
         let row = (tall ? 32.0 : 26.0) * scale
-        let capacity = max(1, Int((height - 20 * scale) / row))
+        // WidgetKit can propose zero width or height during a size transition.
+        // Leave room for at most the tasks and the add action.
+        let slots = row > 0 ? (height - 20 * scale) / row : 0
+        let capacity = slots.isFinite ? Int(min(Double(data.tasks.count + 1), max(0, slots))) : 0
         return VStack(alignment: .leading, spacing: 0) {
             Link(destination: NutritionShortcut.routine.url) {
                 HStack {
@@ -149,7 +152,7 @@ struct HomeDiaryView: View {
                 }
                 .toggleStyle(TaskToggleStyle(height: row))
             }
-            if data.tasks.count < capacity {
+            if capacity > data.tasks.count {
                 Link(destination: NutritionShortcut.addRoutine.url) {
                     Label("Добавить рутину", systemImage: "plus").foregroundStyle(.green)
                         .frame(maxWidth: .infinity, alignment: .leading).frame(height: row)
