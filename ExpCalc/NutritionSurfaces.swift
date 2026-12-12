@@ -19,6 +19,7 @@ final class NutritionSurfaces {
 
         async let entryRequest = try? api.entries(date: key)
         async let goalRequest = try? api.goals(date: key)
+        let completionRevision = HomeActionsHandler.completionRevision
         async let routineRequest = try? api.routineDays(from: key, to: key)
         let (entries, goals, routines) = await (entryRequest, goalRequest, routineRequest)
         guard !Task.isCancelled, !retired, Calendar.current.isDateInToday(day) else { return }
@@ -36,7 +37,7 @@ final class NutritionSurfaces {
                 snapshot = makeSnapshot(day: day, entries: entries, goals: goals.daily)
             }
         }
-        if let routines {
+        if let routines, completionRevision == HomeActionsHandler.completionRevision {
             let items = routines.first { $0.date == key }?.items ?? []
             home.tasks = items.map { HomeTask(id: $0.id, title: String($0.title.prefix(120)), completed: $0.completed) }
             snapshot.upcomingRoutines = home.tasks.lazy.filter { !$0.completed }.prefix(4).map(\.title)

@@ -24,11 +24,14 @@ enum HomeActionsHandler {
         NutritionSurfaces().refreshWater(userID: userID)
     }
 
+    // A routine refresh can begin before the PUT and finish after it.
+    private(set) static var completionRevision = 0
+
     static func markTask(day: Date, session: String, id: String, completed: Bool) async throws {
         defer { WidgetCenter.shared.reloadAllTimelines() }
         guard let (userID, initial) = context(day: day, session: session),
               initial.expert, UserDefaults.standard.bool(forKey: "expcalc.proMode"),
-              let task = initial.tasks.first(where: { $0.id == id }), task.completed != completed else { return }
+              initial.tasks.contains(where: { $0.id == id }) else { throw CancellationError() }
 
         try await APIClient(userID: userID).setRoutineCompletion(id: id, date: DiaryDay.key(day), completed: completed)
 
@@ -38,6 +41,7 @@ enum HomeActionsHandler {
               let index = current.tasks.firstIndex(where: { $0.id == id }) else { return }
         var updated = current
         updated.tasks[index].completed = completed
+        completionRevision &+= 1
         HomeData.save(updated)
 
         guard var snapshot = NutritionSurfaceStore.load(), Calendar.current.isDateInToday(snapshot.day) else { return }

@@ -136,21 +136,18 @@ struct HomeDiaryView: View {
         return VStack(alignment: .leading, spacing: 0) {
             Link(destination: NutritionShortcut.routine.url) {
                 HStack {
-                    Text("Выполнено").fontWeight(.semibold)
+                    Text("Действия:").fontWeight(.semibold)
                     Spacer()
                     Text("\(data.tasks.filter(\.completed).count) из \(data.tasks.count) ›").foregroundStyle(.secondary)
                 }.frame(height: 20 * scale)
             }
             ForEach(data.tasks.prefix(capacity)) { task in
-                Group {
-                    if #available(iOS 27, *) {
-                        Button(intent: HomeTaskIntent(day: data.day, id: task.id, completed: !task.completed, sessionID: data.sessionID)) {
-                            taskLabel(task)
-                        }
-                    } else {
-                        Link(destination: NutritionShortcut.routine.url) { taskLabel(task) }
-                    }
-                }.frame(height: row)
+                Toggle(isOn: task.completed, intent: HomeTaskIntent(
+                    day: data.day, id: task.id, completed: !task.completed, sessionID: data.sessionID
+                )) {
+                    Text(task.title).font(.system(size: tall ? 15 : 14))
+                }
+                .toggleStyle(TaskToggleStyle(height: row))
             }
             if data.tasks.count < capacity {
                 Link(destination: NutritionShortcut.addRoutine.url) {
@@ -161,14 +158,21 @@ struct HomeDiaryView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func taskLabel(_ task: HomeTask) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: task.completed ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(task.completed ? Color.green : .secondary).font(.system(size: 17))
-            Text(task.title).strikethrough(task.completed).foregroundStyle(task.completed ? .secondary : .primary)
-                .font(.system(size: tall ? 15 : 14))
-            Spacer(minLength: 0)
-        }.contentShape(Rectangle())
+    private struct TaskToggleStyle: ToggleStyle {
+        let height: CGFloat
+
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: 8) {
+                Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(configuration.isOn ? Color.green : .secondary)
+                    .font(.system(size: 17))
+                configuration.label.strikethrough(configuration.isOn)
+                    .foregroundStyle(configuration.isOn ? .secondary : .primary)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+            .contentShape(Rectangle())
+        }
     }
 
     private func weekday(_ index: Int) -> String {
