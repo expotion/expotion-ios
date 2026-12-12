@@ -8,11 +8,13 @@ struct TrackerComposer<Field: View>: View {
     var identifierPrefix = "tracker"
     var fadesAtKeyboard = false
     var showsQuickActions = true
+    var opensMenuOnEntry = false
     let select: (TrackerQuickAction) -> Void
     @ViewBuilder let field: () -> Field
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isMenuOpen = false
+    @State private var openedInitialMenu = false
     @State private var pendingAction: TrackerQuickAction?
 
     private let controlSize = ExpCalcStyle.searchControlSize
@@ -27,6 +29,11 @@ struct TrackerComposer<Field: View>: View {
                         .glassEffect(.regular.interactive(), in: .circle)
                         .accessibilityLabel("Действия")
                         .accessibilityIdentifier("\(identifierPrefix).menu")
+                        .onAppear {
+                            guard opensMenuOnEntry, !openedInitialMenu else { return }
+                            openedInitialMenu = true
+                            isMenuOpen = true
+                        }
                         .popover(isPresented: $isMenuOpen, arrowEdge: .bottom) {
                             quickActions
                                 .presentationCompactAdaptation(.popover)

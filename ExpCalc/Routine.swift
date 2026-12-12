@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RoutineView<Header: View>: View {
     let api: APIClient
+    @Binding var createOnEntry: Bool
     var onMutation: () -> Void = {}
     @ViewBuilder let header: () -> Header
 
@@ -89,6 +90,12 @@ struct RoutineView<Header: View>: View {
         .task(id: historyRetry) { await loadChartHistory() }
         .task(id: RoutineRequest(window: window, revision: revision, active: scenePhase == .active)) {
             if scenePhase == .active { await load(window) }
+        }
+        .onChange(of: createOnEntry, initial: true) { _, requested in
+            guard requested else { return }
+            createOnEntry = false
+            selectedDay = today
+            editor = RoutineEditorRoute(date: today, item: nil)
         }
         .sheet(item: $editor) { route in
             RoutineEditor(route: route, date: route.date) { title, repeatMode, repeatDays in

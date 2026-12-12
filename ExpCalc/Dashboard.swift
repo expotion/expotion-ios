@@ -7,6 +7,7 @@ struct DashboardView<Header: View>: View {
     let isProMode: Bool
     let back: () -> Void
     let addWeight: (Date?) -> Void
+    let onWeightDeleted: () -> Void
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -210,6 +211,7 @@ struct DashboardView<Header: View>: View {
         .recordSwipeDelete(.weight(weight.id), radius: ExpCalcStyle.smallCardRadius) {
             deletionUndo.schedule(.weight(weight.id), title: "Запись веса удалена") {
                 try await api.deleteWeight(id: weight.id)
+                onWeightDeleted()
             }
         }
     }

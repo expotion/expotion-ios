@@ -1,0 +1,78 @@
+import Foundation
+
+struct HomeMeal: Codable, Hashable, Sendable {
+    var calories: Double = 0
+    var names: [String] = []
+}
+
+struct HomeTask: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let title: String
+    var completed: Bool
+}
+
+// Kept separate from the size-limited ActivityKit payload. No account credentials.
+struct HomeData: Codable, Hashable, Sendable {
+    var sessionID = UUID()
+    var day: Date
+    var expert = false
+    var meals = Array(repeating: HomeMeal(), count: 4)
+    // Oldest to newest. A day without records is different from a logged zero.
+    var week = [Double?](repeating: nil, count: 7)
+    var weights = [Double?](repeating: nil, count: 7)
+    var hasWeight = false
+    var water: Double = 0
+    var waterGoal: Double = 2_000
+    var tasks: [HomeTask] = []
+
+    static var preview: Self {
+        Self(day: Calendar.current.startOfDay(for: .now), expert: true, meals: [
+            HomeMeal(calories: 428, names: ["Омлет с овощами", "Банан"]),
+            HomeMeal(calories: 520, names: ["Гречка с курицей"]),
+            HomeMeal(calories: 392, names: ["Рис с лососем"]),
+            HomeMeal(calories: 160, names: ["Греческий йогурт"])
+        ], week: [1720, 1950, 1420, 1900, 1660, 1850, 1500],
+        weights: [76.3, 76.1, 76.2, 75.8, 75.9, 75.7, 75.5], hasWeight: true, water: 1250,
+        tasks: [HomeTask(id: "walk", title: "Прогулка 20 минут", completed: true),
+                HomeTask(id: "workout", title: "Тренировка", completed: false)])
+    }
+
+    static func empty(on day: Date) -> Self {
+        Self(day: Calendar.current.startOfDay(for: day))
+    }
+
+    func rolled(to date: Date) -> Self {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: date)
+        let offset = calendar.dateComponents([.day], from: calendar.startOfDay(for: day), to: today).day ?? 7
+        guard offset != 0 else { return self }
+        var result = Self(sessionID: sessionID, day: today, expert: expert, hasWeight: hasWeight, waterGoal: waterGoal)
+        if (1..<7).contains(offset) {
+            for i in offset..<7 {
+                result.week[i - offset] = week[i]
+                result.weights[i - offset] = weights[i]
+            }
+        }
+        return result
+    }
+
+    private static let key = "home.widget.snapshot"
+
+    static func load() -> Self? {
+        guard let data = UserDefaults(suiteName: NutritionSurfaceStore.group)?.data(forKey: key),
+              let value = try? JSONDecoder().decode(Self.self, from: data),
+              value.meals.count == 4, value.week.count == 7, value.weights.count == 7 else { return nil }
+        return value
+    }
+
+    static func save(_ value: Self?) {
+        let defaults = UserDefaults(suiteName: NutritionSurfaceStore.group)
+        guard let value else {
+            defaults?.removeObject(forKey: key)
+            return
+        }
+        if let data = try? JSONEncoder().encode(value) {
+            defaults?.set(data, forKey: key)
+        }
+    }
+}

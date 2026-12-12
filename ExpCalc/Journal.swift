@@ -12,6 +12,9 @@ struct TrackerView: View {
     @State private var nutritionDateRevision = 0
     @State private var routineRevision = 0
     @State private var routineShortcutID: UUID?
+    @State private var createRoutineOnEntry = false
+    @State private var deferredShortcut: NutritionShortcutRouter.Request?
+    @State private var opensMenuOnSearchEntry = false
     @State private var signingOut = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(NutritionShortcutRouter.self) private var shortcuts
@@ -67,9 +70,9 @@ struct TrackerView: View {
                     api: mealAPI,
                     day: DiaryDay.key(day),
                     opensScanner: opensScannerOnSearchEntry,
-                    trackerSearch: TrackerSearchContext(collectsMeal: !isProMode, select: selectAction, close: closeFoodSearch),
+                    trackerSearch: TrackerSearchContext(collectsMeal: !isProMode, select: selectAction, close: closeFoodSearch, opensMenu: opensMenuOnSearchEntry),
                     diarySnapshot: foodDiarySnapshot,
-                    focusesSearchOnEntry: true,
+                    focusesSearchOnEntry: !opensMenuOnSearchEntry,
                     onScannerVisibility: { isEntryScannerVisible = $0 },
                     onSaved: refresh
                 )
@@ -87,7 +90,7 @@ struct TrackerView: View {
         }
         .task(id: "\(revision):\(goalsRevision):\(nutritionDateRevision):\(routineRevision):\(scenePhase):\(showsNutritionActivity):\(isProMode)") {
             if scenePhase == .active && !signingOut {
-                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity, isProMode: isProMode)
+                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity, isProMode: isProMode, revision: revision)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
@@ -139,6 +142,8 @@ struct TrackerView: View {
                     }, editGoals: { isGoalsEditorOpen = true },
                     edit: { sheet = .edit($0) },
                     onMealsChanged: { revision += 1 },
+                    onWaterChanged: { nutritionSurfaces.refreshWater(userID: api.userID) },
+                    onSheetDismissed: showPendingPresentation,
                     bottomInset: contentInset,
                     header: { if isProMode { tabControl } }
                 )
@@ -146,7 +151,7 @@ struct TrackerView: View {
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
             Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
-                DashboardView(api: api, revision: revision, isProMode: isProMode, back: { activeTab = .diary }, addWeight: { sheet = .weight($0 ?? day) }, bottomInset: contentInset) {
+                DashboardView(api: api, revision: revision, isProMode: isProMode, back: { activeTab = .diary }, addWeight: { sheet = .weight($0 ?? day) }, onWeightDeleted: { revision += 1 }, bottomInset: contentInset) {
                     if isProMode { tabControl }
                 }
                 .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
@@ -154,7 +159,7 @@ struct TrackerView: View {
             }
             if isProMode {
                 Tab(TrackerTab.routine.title, systemImage: TrackerTab.routine.icon, value: .routine) {
-                    RoutineView(api: api, onMutation: { routineRevision += 1 }) { tabControl }
+                    RoutineView(api: api, createOnEntry: $createRoutineOnEntry, onMutation: { routineRevision += 1 }) { tabControl }
                         .id(routineShortcutID)
                         .toolbar(tabBarVisibility, for: .tabBar)
                 }
@@ -237,7 +242,7 @@ struct TrackerView: View {
     private func openPendingShortcut() {
         guard scenePhase == .active, let request = shortcuts.takePendingRequest() else { return }
 
-        let waitsForDismissal = sheet != nil || isGoalsEditorOpen
+        let waitsForDismissal = sheet != nil || isGoalsEditorOpen || isDiaryCalendarOpen || isWaterDetailOpen
         if !Calendar.current.isDateInToday(day) { day = .now }
         activeTab = .diary
         isDiaryCalendarOpen = false
@@ -248,27 +253,44 @@ struct TrackerView: View {
         sheet = nil
         isGoalsEditorOpen = false
 
+        if waitsForDismissal || deferredShortcut != nil {
+            deferredShortcut = request
+            return
+        }
+        presentShortcut(request)
+    }
+
+    private func presentShortcut(_ request: NutritionShortcutRouter.Request) {
         switch request.shortcut {
         case .diary:
             break
-        case .routine:
+        case .routine, .addRoutine:
             if isProMode {
+                createRoutineOnEntry = request.shortcut == .addRoutine
                 routineShortcutID = request.id
                 activeTab = .routine
             } else {
                 activeTab = .profile
                 profilePath = [.proSettings]
             }
-        case .meal, .barcode:
+        case .weight:
+            sheet = .weight(.now)
+        case .voice:
+            sheet = .voice
+        case .water:
+            isWaterDetailOpen = true
+        case .meal, .barcode, .breakfast, .lunch, .dinner, .snack, .more:
             shortcutSearchID = request.id
+            selectedMeal = MealType(rawValue: request.shortcut.rawValue)
             opensScannerOnSearchEntry = request.shortcut == .barcode
-            if waitsForDismissal { opensFoodSearchAfterSheet = true }
-            else { showFoodSearch() }
+            opensMenuOnSearchEntry = request.shortcut == .more
+            showFoodSearch()
         }
     }
 
     private func closeFoodSearch() {
         isFoodSearchOpen = false
+        opensMenuOnSearchEntry = false
         opensScannerOnSearchEntry = false
         isEntryScannerVisible = false
         foodDiarySnapshot = nil
@@ -432,7 +454,13 @@ struct TrackerView: View {
     }
 
     private func showPendingPresentation() {
-        guard opensFoodSearchAfterSheet, sheet == nil, !isGoalsEditorOpen else { return }
+        guard sheet == nil, !isGoalsEditorOpen, !isWaterDetailOpen, !isDiaryCalendarOpen else { return }
+        if let request = deferredShortcut {
+            deferredShortcut = nil
+            presentShortcut(request)
+            return
+        }
+        guard opensFoodSearchAfterSheet else { return }
         opensFoodSearchAfterSheet = false
         showFoodSearch()
     }
@@ -598,6 +626,8 @@ private struct JournalView<Header: View>: View {
     let editGoals: () -> Void
     let edit: (Entry) -> Void
     let onMealsChanged: () -> Void
+    let onWaterChanged: () -> Void
+    let onSheetDismissed: () -> Void
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @State private var entries: [Entry] = []
@@ -639,7 +669,7 @@ private struct JournalView<Header: View>: View {
         .alert("Не удалось изменить запись", isPresented: Binding(
             get: { mealError != nil }, set: { if !$0 { mealError = nil } }
         )) { Button("OK") {} } message: { Text(mealError ?? "") }
-        .sheet(isPresented: $showCalendar) {
+        .sheet(isPresented: $showCalendar, onDismiss: onSheetDismissed) {
             DiaryCalendarSheet(day: $day) { showCalendar = false }
         }
     }
@@ -712,7 +742,7 @@ private struct JournalView<Header: View>: View {
             }
         }
 
-        WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen)
+        WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen, onMutation: onWaterChanged, onDismiss: onSheetDismissed)
             .id(key)
     }
     .frame(maxWidth: textSize.isAccessibilitySize ? 680 : 560).padding(.horizontal, 16).padding(.bottom, 12)

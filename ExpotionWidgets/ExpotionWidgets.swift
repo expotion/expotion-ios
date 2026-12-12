@@ -5,6 +5,7 @@ import WidgetKit
 @main
 struct ExpotionWidgets: WidgetBundle {
     var body: some Widget {
+        HomeDiaryWidget()
         NutritionSummaryWidget()
         AddMealWidget()
         CalorieRingWidget()
@@ -266,7 +267,7 @@ private struct RoutineGoalList: View {
     }
 }
 
-private struct CalorieRing: View {
+struct CalorieRing: View {
     let nutrition: NutritionSnapshot
     let compact: Bool
 
@@ -301,7 +302,7 @@ private struct CalorieRing: View {
     }
 }
 
-private struct MacroBar: View {
+struct MacroBar: View {
     let label: String
     let name: String
     let value: Double
