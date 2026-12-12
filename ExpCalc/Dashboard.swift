@@ -1,5 +1,6 @@
 import Charts
 import SwiftUI
+import UIKit
 
 struct DashboardView<Header: View>: View {
     let api: APIClient
@@ -7,13 +8,15 @@ struct DashboardView<Header: View>: View {
     let isProMode: Bool
     let back: () -> Void
     let addWeight: (Date?) -> Void
-    let onWeightDeleted: () -> Void
+    let onWeightChanged: () -> Void
     let bottomInset: CGFloat
     @ViewBuilder let header: () -> Header
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(RecordDeletionUndo.self) private var deletionUndo
     @State private var weights: [Weight] = []
+    @State private var showingHistory = false
+    @State private var historyDay = Date.now
     @State private var chartDay = Date.now
     @State private var selectedRange: WeightRange = .month
     @State private var issue: String?
@@ -39,7 +42,12 @@ struct DashboardView<Header: View>: View {
     }
 
     var body: some View {
-        let visibleWeights = sorted
+        let measurements = sorted
+        let groups = Dictionary(grouping: measurements, by: \.date)
+        // Match the server’s daily summary while retaining original timestamps for edits.
+        let visibleWeights = isProMode ? measurements : groups
+            .compactMap { _, day in day.first(where: { $0.time == nil }) ?? day.last }
+            .sorted { $0.date < $1.date }
         return ScrollView {
             VStack(spacing: 8) {
                 header()
@@ -47,7 +55,7 @@ struct DashboardView<Header: View>: View {
                     weightHeader
                     chartCard(weights: visibleWeights)
                     stats(weights: visibleWeights)
-                    if !visibleWeights.isEmpty { history(weights: visibleWeights) }
+                    history(days: groups)
                 }
                 .frame(maxWidth: 960)
                 .padding(18)
@@ -175,51 +183,77 @@ struct DashboardView<Header: View>: View {
         }
     }
 
-    private func history(weights sorted: [Weight]) -> some View {
-        let newestID = sorted.last?.id
+    private func history(days: [String: [Weight]]) -> some View {
+        let recent = days.keys.sorted(by: >).prefix(3)
         return VStack(alignment: .leading, spacing: 10) {
-            Text("История").expFont(.headline).accessibilityAddTraits(.isHeader)
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(sorted.reversed()) { weight in
-                    VStack(alignment: .leading, spacing: 0) {
-                        if weight.id != newestID { Divider() }
-                        historyRow(weight)
+            HStack {
+                Text("История").expFont(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Вся история") { historyDay = .now; showingHistory = true }
+                    .foregroundStyle(ExpCalcStyle.green)
+                    .accessibilityIdentifier("weight.archive")
+            }
+            ForEach(recent, id: \.self) { key in
+                if let date = DiaryDay.date(key), let group = days[key], let last = group.last {
+                    if key != recent.first { Divider() }
+                    let row = Button {
+                        historyDay = date
+                        showingHistory = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            VStack(spacing: 0) {
+                                Text(date.formatted(.dateTime.weekday(.abbreviated).locale(weightLocale)).uppercased()).expFont(.caption2)
+                                Text(date.formatted(.dateTime.day())).expFont(.headline)
+                            }
+                            .frame(width: 44, height: 46)
+                            .foregroundStyle(Calendar.current.isDateInToday(date) ? ExpCalcStyle.green : Color.secondary)
+                            .background(weightCanvas, in: RoundedRectangle(cornerRadius: 12))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(dayTitle(date)).expFont(.body, weight: .medium)
+                                Text("Замеров: \(group.count)" + (last.time.map { " · " + $0 } ?? ""))
+                                    .expFont(.footnote).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Text(weightValue(last.kg)).expFont(.body, weight: .semibold).monospacedDigit()
+                            ExpSymbol("chevron.right", size: 13).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 3).contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("weight.history.\(last.id)")
+                    if group.count == 1 {
+                        row.recordSwipeDelete(.weight(last.id), radius: 12) { delete(last) }
+                    } else { row }
                 }
             }
         }
         .weightCard()
+        .sheet(isPresented: $showingHistory) {
+            WeightArchive(api: api, day: $historyDay, groups: days, delete: delete) { saved in
+                weights.removeAll { $0.id == saved.id || ($0.date == saved.date && $0.time == saved.time) }
+                weights.append(saved)
+                onWeightChanged()
+            }
+        }
     }
 
-    private func historyRow(_ weight: Weight) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(weightValue(weight.kg)).expFont(.body, weight: .medium).monospacedDigit()
-                if let date = DiaryDay.date(weight.date) {
-                    Text(date.formatted(.dateTime.day().month(.wide).year().locale(weightLocale)) + (weight.time.map { " · " + $0 } ?? ""))
-                        .expFont(.footnote).foregroundStyle(.secondary)
-                } else {
-                    Text(weight.date).expFont(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-        }
-        .padding(.vertical, 5)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("weight.history.\(weight.id)")
-        .recordSwipeDelete(.weight(weight.id), radius: ExpCalcStyle.smallCardRadius) {
-            deletionUndo.schedule(.weight(weight.id), title: "Запись веса удалена") {
-                try await api.deleteWeight(id: weight.id)
-                onWeightDeleted()
-            }
+    private func dayTitle(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return "Сегодня" }
+        if Calendar.current.isDateInYesterday(date) { return "Вчера" }
+        return date.formatted(.dateTime.day().month(.wide).locale(weightLocale))
+    }
+
+    private func delete(_ weight: Weight) {
+        deletionUndo.schedule(.weight(weight.id), title: "Запись веса удалена") {
+            try await api.deleteWeight(id: weight.id)
+            onWeightChanged()
         }
     }
 
     private func load() async {
         async let daily = api.entries(date: DiaryDay.key(.now))
         do {
-            let result = try await api.weights(timed: isProMode)
+            let result = try await api.weights(timed: true)
             guard !Task.isCancelled else { return }
             weights = result
         } catch {
@@ -229,6 +263,197 @@ struct DashboardView<Header: View>: View {
             todayEntries = entries
         }
         if !Task.isCancelled { loaded = true }
+    }
+}
+
+private struct WeightArchive: View {
+    let api: APIClient
+    @Binding var day: Date
+    let groups: [String: [Weight]]
+    let delete: (Weight) -> Void
+    let saved: (Weight) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var todayRequest = 0
+    @State private var editor: Editor?
+
+    private enum Editor: Identifiable {
+        case add
+        case edit(Weight)
+        var id: String {
+            switch self {
+            case .add: "add"
+            case .edit(let weight): "edit-" + weight.id
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("История веса").expFont(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Сегодня") { day = .now; todayRequest += 1 }
+                    .foregroundStyle(ExpCalcStyle.green)
+                ExpIconButton(title: "Закрыть историю веса", icon: "xmark") { dismiss() }
+                    .accessibilityIdentifier("weight.archive.close")
+            }
+            .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 8)
+            ScrollView {
+                VStack(spacing: 14) {
+                    VStack(spacing: 4) {
+                        NativeWeightCalendar(day: $day, latest: groups.compactMapValues { $0.last?.kg }, todayRequest: todayRequest)
+                        Text("Под датой — последний вес за день, кг").expFont(.footnote).foregroundStyle(.secondary)
+                    }
+                    .weightCard(padding: 12)
+                    details(groups[DiaryDay.key(day)] ?? [])
+                }
+                .frame(maxWidth: 480).padding(.horizontal, 16).padding(.bottom, 80)
+            }
+            .recordSwipeContainer()
+        }
+        .background(weightCanvas.ignoresSafeArea())
+        .recordDeletionUndoBanner()
+        .sheet(item: $editor) { route in
+            let original: Weight? = if case .edit(let value) = route { value } else { nil }
+            WeightEditorView(api: api, day: day, editing: original, didSave: { weight in
+                day = DiaryDay.date(weight.date) ?? day
+                saved(weight)
+            }) { editor = nil }
+        }
+    }
+
+    private func details(_ values: [Weight]) -> some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text(day.formatted(.dateTime.day().month(.wide).year().locale(weightLocale)))
+                    .expFont(.headline)
+                Spacer()
+                Button { editor = .add } label: { Label("Добавить", systemImage: "plus") }
+                    .foregroundStyle(ExpCalcStyle.green)
+                    .accessibilityIdentifier("weight.archive.add")
+            }
+            if let first = values.first, let last = values.last {
+                HStack {
+                    metric("Средний вес", weightValue(values.reduce(0) { $0 + $1.kg } / Double(values.count)))
+                    metric("За день", values.count > 1 ? weightValue(last.kg - first.kg, signed: true) : "—")
+                }
+                ForEach(values.reversed()) { weight in
+                    Divider()
+                    Button { editor = .edit(weight) } label: {
+                        HStack {
+                            Text(weight.time ?? "Без времени")
+                            Spacer()
+                            Text(weightValue(weight.kg)).expFont(.body, weight: .semibold)
+                            ExpSymbol("pencil", size: 16).foregroundStyle(.secondary)
+                        }
+                        .monospacedDigit().frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("weight.measurement.\(weight.id)")
+                    .recordSwipeDelete(.weight(weight.id), radius: 12) { delete(weight) }
+                }
+            } else {
+                Text("Замеров нет").foregroundStyle(.secondary).padding(.vertical)
+            }
+        }
+        .weightCard()
+    }
+
+    private func metric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).expFont(.footnote).foregroundStyle(.secondary)
+            Text(value).expFont(.headline).monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct NativeWeightCalendar: UIViewRepresentable {
+    @Binding var day: Date
+    let latest: [String: Double]
+    let todayRequest: Int
+
+    private static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "ru_RU")
+        calendar.timeZone = .autoupdatingCurrent
+        calendar.firstWeekday = 2
+        return calendar
+    }
+
+    private static func components(_ date: Date) -> DateComponents {
+        calendar.dateComponents([.year, .month, .day], from: date)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UICalendarView {
+        let view = UICalendarView()
+        view.calendar = Self.calendar
+        view.locale = Locale(identifier: "ru_RU")
+        view.tintColor = UIColor(ExpCalcStyle.green)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.availableDateRange = DateInterval(start: .distantPast, end: .now)
+        view.delegate = context.coordinator
+        let selection = UICalendarSelectionSingleDate(delegate: context.coordinator)
+        view.selectionBehavior = selection
+        let selected = Self.components(min(day, .now))
+        view.visibleDateComponents = selected
+        selection.selectedDate = selected
+        return view
+    }
+
+    func updateUIView(_ view: UICalendarView, context: Context) {
+        let old = context.coordinator.parent
+        context.coordinator.parent = self
+        let jump = old.todayRequest != todayRequest
+        let selection = view.selectionBehavior as? UICalendarSelectionSingleDate
+        let currentDate = selection?.selectedDate.flatMap { Self.calendar.date(from: $0) }
+        if jump || currentDate.map({ !Self.calendar.isDate($0, inSameDayAs: day) }) != false {
+            let selected = Self.components(jump ? .now : min(day, .now))
+            view.setVisibleDateComponents(selected, animated: jump)
+            selection?.setSelected(selected, animated: jump)
+        }
+        if old.latest != latest {
+            let changed = Set(old.latest.keys).union(latest.keys).filter { old.latest[$0] != latest[$0] }
+            view.reloadDecorations(forDateComponents: changed.compactMap(DiaryDay.date).map(Self.components), animated: true)
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UICalendarView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width > 0 else { return nil }
+        return uiView.systemLayoutSizeFitting(
+            CGSize(width: width, height: 0),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+    }
+
+    final class Coordinator: NSObject, UICalendarViewDelegate, UICalendarSelectionSingleDateDelegate {
+        var parent: NativeWeightCalendar
+        init(_ parent: NativeWeightCalendar) { self.parent = parent }
+
+        func dateSelection(_ selection: UICalendarSelectionSingleDate, didSelectDate components: DateComponents?) {
+            guard let components, let date = NativeWeightCalendar.calendar.date(from: components) else { return }
+            parent.day = date
+        }
+
+        func calendarView(_ view: UICalendarView, decorationFor components: DateComponents) -> UICalendarView.Decoration? {
+            guard let date = view.calendar.date(from: components),
+                  let kg = parent.latest[DiaryDay.key(date)] else { return nil }
+            let value = kg.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "ru_RU")))
+            return .customView {
+                let label = UILabel()
+                label.text = value
+                label.textColor = .secondaryLabel
+                label.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+                label.textAlignment = .center
+                label.adjustsFontSizeToFitWidth = true
+                label.minimumScaleFactor = 0.75
+                label.accessibilityLabel = value + " кг"
+                return label
+            }
+        }
     }
 }
 
@@ -488,13 +713,19 @@ struct WeightEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
 
-    init(api: APIClient, day: Date, onSaved: @escaping () -> Void) {
+    private let editing: Weight?
+    private let didSave: ((Weight) -> Void)?
+
+    init(api: APIClient, day: Date, editing: Weight? = nil, didSave: ((Weight) -> Void)? = nil, onSaved: @escaping () -> Void) {
         self.api = api
         self.onSaved = onSaved
+        self.editing = editing
+        self.didSave = didSave
         _date = State(initialValue: min(day, .now))
     }
 
     private var measurementTime: String? {
+        if let editing { return editing.time }
         guard isProMode else { return nil }
         let components = Calendar.current.dateComponents([.hour, .minute], from: time)
         return String(format: "%02d:%02d", components.hour ?? 0, components.minute ?? 0)
@@ -502,6 +733,7 @@ struct WeightEditorView: View {
 
     private var recordForDate: Weight? {
         let key = DiaryDay.key(date)
+        if let editing { return editing }
         let selectedTime = measurementTime
         return existing.first { $0.date == key && $0.time == selectedTime }
     }
@@ -550,10 +782,12 @@ struct WeightEditorView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(saving)
+                        .disabled(saving || editing != nil)
                         .accessibilityIdentifier("weight.openCalendar")
                     }
-                    if isProMode {
+                    if let editing {
+                        if let time = editing.time { LabeledContent("Время замера", value: time) }
+                    } else if isProMode {
                         DatePicker("Время замера", selection: $time, displayedComponents: .hourAndMinute)
                             .accessibilityIdentifier("weight.time")
                             .disabled(saving)
@@ -578,7 +812,7 @@ struct WeightEditorView: View {
         }
         .task {
             focused = true
-            if let values = try? await api.weights(timed: isProMode), !Task.isCancelled {
+            if editing == nil, let values = try? await api.weights(timed: isProMode), !Task.isCancelled {
                 existing = values
             }
         }
@@ -594,7 +828,8 @@ struct WeightEditorView: View {
         Task {
             defer { saving = false }
             do {
-                _ = try await api.saveWeight(kg: value, date: key, time: timestamp)
+                let saved = try await api.saveWeight(kg: value, date: editing?.date ?? key, time: timestamp)
+                didSave?(saved)
                 onSaved()
             } catch APIError.failed(status: 405, message: _) where timestamp != nil {
                 issue = "Сервер пока не поддерживает замеры с указанием времени. Запись не сохранена."

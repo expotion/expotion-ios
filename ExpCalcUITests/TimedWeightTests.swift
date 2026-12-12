@@ -38,4 +38,39 @@ final class TimedWeightTests: XCTestCase {
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
         XCTAssertTrue(summary.label.contains("кг/ч"))
     }
+
+    @MainActor
+    func testEditMeasurementInCalendar() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-timedWeightSamples", "-expcalc.proMode", "YES"]
+        app.launch()
+        app.buttons["tracker.tab.dashboard"].tap()
+        let archive = app.buttons["weight.archive"]
+        for _ in 0..<3 where !archive.isHittable { app.swipeUp() }
+        archive.tap()
+        let close = app.buttons["weight.archive.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "weight.measurement."))
+        let count = rows.count
+        XCTAssertGreaterThan(count, 1)
+        let row = rows.element(boundBy: 0)
+        let id = row.identifier
+        if !row.isHittable { app.swipeUp() }
+        row.tap()
+        let field = app.textFields["weight.kg"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["weight.openCalendar"].isEnabled)
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "73")
+        let update = app.buttons["Обновить запись"]
+        if !update.isHittable { app.swipeUp() }
+        update.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(rows.count, count)
+        XCTAssertTrue(app.buttons[id].label.contains("73"))
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(archive.waitForExistence(timeout: 5))
+    }
 }

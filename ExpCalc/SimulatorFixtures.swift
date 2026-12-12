@@ -206,14 +206,15 @@ private final class FixtureStore: @unchecked Sendable {
                 let timed = query.contains { $0.name == "timed" && $0.value == "1" }
                 let records = weights.filter { timed || $0.time == nil }
                 return (200, try encoder.encode(["weights": records]))
-            case ("PUT", "/api/weights"):
-                struct TimedInput: Decodable {
+            case ("POST", "/api/weights"), ("PUT", "/api/weights"):
+                struct WeightInput: Decodable {
                     let kg: Double
                     let date: String
-                    let time: String
+                    let time: String?
                 }
-                let input = try JSONDecoder().decode(TimedInput.self, from: requestBytes(request))
-                let id = "timed-\(input.date)-\(input.time)"
+                let input = try JSONDecoder().decode(WeightInput.self, from: requestBytes(request))
+                let existing = weights.first { $0.date == input.date && $0.time == input.time }
+                let id = existing?.id ?? (input.time.map { "timed-\(input.date)-\($0)" } ?? "daily-\(input.date)")
                 let weight = Weight(id: id, kg: input.kg, date: input.date, time: input.time)
                 weights.removeAll { $0.id == id }
                 weights.append(weight)
