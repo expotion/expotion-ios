@@ -587,6 +587,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = Y65V6KJ64C;
 				GENERATE_INFOPLIST_FILE = YES;
+				EXPOTION_API_ENVIRONMENT = development;
 				INFOPLIST_FILE = Configuration/Widgets-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Expotion;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -614,6 +615,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = Y65V6KJ64C;
 				GENERATE_INFOPLIST_FILE = YES;
+				EXPOTION_API_ENVIRONMENT = development;
 				INFOPLIST_FILE = Configuration/Widgets-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Expotion;
 				LD_RUNPATH_SEARCH_PATHS = (

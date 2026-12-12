@@ -104,7 +104,7 @@ struct HomeData: Codable, Hashable, Sendable {
         return result
     }
 
-    private static let key = "home.widget.snapshot"
+    private static let key = AppEnvironment.key("home.widget.snapshot")
 
     static func load() -> Self? {
         guard let data = UserDefaults(suiteName: NutritionSurfaceStore.group)?.data(forKey: key),

@@ -3,8 +3,7 @@ import Foundation
 /// Owns identity, origin trust, request headers and URLSession configuration.
 /// A new authenticated session retains the configured routes and URL protocol fixtures.
 struct HTTPSession: Sendable {
-    static let usesProductionRoutes =
-        Bundle.main.object(forInfoDictionaryKey: "ExpotionAPIEnvironment") as? String == "production"
+    static let usesProductionRoutes = AppEnvironment.isProduction
 
     let userID: String?
     let baseURL: URL

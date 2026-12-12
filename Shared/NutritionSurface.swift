@@ -40,7 +40,7 @@ struct NutritionActivityAttributes: ActivityAttributes {
 
 enum NutritionSurfaceStore {
     static let group = "group.ru.expcalc.app.dev"
-    private static let key = "nutrition.snapshot"
+    private static let key = AppEnvironment.key("nutrition.snapshot")
 
     static func load() -> NutritionSnapshot? {
         guard let data = UserDefaults(suiteName: group)?.data(forKey: key) else { return nil }

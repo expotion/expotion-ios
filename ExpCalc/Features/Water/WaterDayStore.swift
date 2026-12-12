@@ -4,7 +4,7 @@ import Foundation
 struct WaterKeys {
     private let prefix: String
     init(userID: String?) {
-        prefix = "expcalc.water.\(userID ?? "local")"
+        prefix = AppEnvironment.key("expcalc.water.\(userID ?? "local")")
     }
 
     var goal: String { "\(prefix).goal" }
