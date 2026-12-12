@@ -547,21 +547,25 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertGreaterThan(bottomTabs.frame.midY, app.frame.midY)
         XCTAssertFalse(app.buttons["tracker.search"].exists)
 
-        let addFrame = addMeal.frame
-        let addPoint = app.coordinate(withNormalizedOffset: .zero).withOffset(
-            CGVector(dx: addFrame.midX - app.frame.minX, dy: addFrame.midY - app.frame.minY)
-        )
-        addPoint.tap()
+        addMeal.tap()
         let meal = app.buttons["tracker.addProduct"]
+        let scanner = app.buttons["tracker.addBarcode"]
         XCTAssertTrue(meal.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Отмена"].exists)
         XCTAssertTrue(app.buttons["Закрыть"].exists)
-        let includesAddPoint = NSPredicate { _, _ in
-            meal.frame.contains(CGPoint(x: addFrame.midX, y: addFrame.midY))
-        }
-        expectation(for: includesAddPoint, evaluatedWith: nil)
-        waitForExpectations(timeout: 5)
-        addPoint.tap()
+        XCTAssertTrue(scanner.isHittable)
+        XCTAssertGreaterThan(scanner.frame.minX, meal.frame.maxX)
+        XCTAssertEqual(scanner.frame.midY, meal.frame.midY, accuracy: 2)
+        XCTAssertEqual(meal.frame.midY, app.frame.midY, accuracy: app.frame.height * 0.1)
+        XCTAssertLessThan(meal.frame.maxY, app.buttons["Вес"].frame.minY)
+        scanner.tap()
+        let back = app.buttons["barcode.camera.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 8))
+        back.tap()
+        XCTAssertTrue(addMeal.waitForExistence(timeout: 8))
+        addMeal.tap()
+        XCTAssertTrue(meal.waitForExistence(timeout: 8))
+        meal.tap()
         let search = app.textFields["foodSearch"]
         assertSearchAboveKeyboard(search, in: app)
         let searchTitle = app.staticTexts["Поиск продуктов"]

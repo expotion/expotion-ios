@@ -32,7 +32,6 @@ struct TrackerView: View {
         return api
     }
     @State private var foodDiarySnapshot: FoodDiarySnapshot?
-    @State private var addButtonCenterY: CGFloat?
     @State private var sheet: TrackerSheet?
     @State private var isGoalsEditorOpen = false
     @State private var opensFoodSearchAfterSheet = false
@@ -194,9 +193,6 @@ struct TrackerView: View {
 
     private var addControl: some View {
         ExpPrimaryButton(title: "Добавить", icon: "plus", iconOnly: true) { sheet = .chooser }
-            .background {
-                ScreenFrameReader { addButtonCenterY = $0.midY }
-            }
             .accessibilityIdentifier("tracker.add")
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.horizontal, 16)
@@ -368,7 +364,7 @@ struct TrackerView: View {
     private func popup(_ route: TrackerSheet) -> some View {
         switch route {
         case .chooser:
-            TrackerAddChooser(addButtonCenterY: addButtonCenterY, select: selectAction, search: {
+            TrackerAddChooser(select: selectAction, search: {
                 opensFoodSearchAfterSheet = true
                 sheet = nil
             }, close: { sheet = nil })
@@ -591,7 +587,7 @@ private enum TrackerSheet {
 
     var detents: Set<PresentationDetent> {
         switch self {
-        case .chooser: [.fraction(0.86), .large]
+        case .chooser: [.fraction(0.65), .large]
         case .weight: [.height(330), .large]
         default: [.large]
         }
