@@ -1,7 +1,7 @@
 import Foundation
 
 /// Session-scoped composition of repositories. Meal selection belongs to the editor.
-struct APIClient: StorageIdentity {
+struct APIClient: SyncScope {
     static let usesProductionRoutes = HTTPSession.usesProductionRoutes
     static let development = HTTPSession.development
 
@@ -10,12 +10,7 @@ struct APIClient: StorageIdentity {
     var cacheEnvironment: String { context.session.cacheEnvironment }
     var managedConnection: Bool { context.session.managedConnection }
     var replaying: Bool { context.replaying }
-    var isOffline: Bool {
-        get async {
-            guard !replaying, let events = context.connection else { return false }
-            return await events.isOffline()
-        }
-    }
+    var isOffline: Bool { get async { await context.isOffline } }
     var diary: DiaryCache { context.diary }
 
     init(

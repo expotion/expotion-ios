@@ -24,21 +24,21 @@ actor OfflineStore {
         try snapshots.save(queue, to: file)
     }
 
-    func isOffline(api: APIClient) async -> Bool {
+    func isOffline(api: any ConnectionState) async -> Bool {
         await api.isOffline
     }
-    func pendingCount(api: APIClient) async -> Int {
+    func pendingCount(api: any StorageIdentity) async -> Int {
         guard api.userID != nil else { return 0 }
         guard let q = try? read(api) else { return 1 }
         let metrics = await OfflineMetrics.shared.pendingCount(api: api)
         let recipes = await OfflineRecipes.shared.pendingCount(api: api)
         return metrics + recipes + q.creations.count + q.changes.count
     }
-    func products(api: APIClient) async -> [Product] {
+    func products(api: any StorageIdentity) async -> [Product] {
         let own = (try? read(api).creations.map(\.product)) ?? []
         return await own + OfflineRecipes.shared.products(api: api)
     }
-    func product(id: String, api: APIClient) async -> Product? {
+    func product(id: String, api: any DiaryStorage) async -> Product? {
         if let q = try? read(api) {
             if let p = q.products[id] ?? q.creations.first(where: { $0.product.id == id })?.product { return p }
             if let p = q.changes.last(where: { $0.row.product.id == id })?.row.product { return p }
@@ -52,7 +52,7 @@ actor OfflineStore {
         if let p = await LocalCatalog.shared.product(id: id, api: api) { return p }
         return await api.diary.knownProduct(id)
     }
-    func create(_ draft: ProductDraft, api: APIClient) async throws -> Product {
+    func create(_ draft: ProductDraft, api: any StorageIdentity) async throws -> Product {
         let p = Product(id: "offline:" + UUID().uuidString, name: draft.name, brand: draft.brand,
                         barcode: draft.barcode, caloriesPer100g: draft.caloriesPer100g,
                         proteinPer100g: draft.proteinPer100g, fatPer100g: draft.fatPer100g,
@@ -63,7 +63,7 @@ actor OfflineStore {
         await LocalCatalog.shared.store([p], api: api)
         return p
     }
-    func barcode(_ code: String, api: APIClient) async throws -> Product? {
+    func barcode(_ code: String, api: any StorageIdentity) async throws -> Product? {
         if let p = await products(api: api).first(where: { $0.barcode == code }) { return p }
         guard var p = await LocalCatalog.shared.byBarcode(code, api: api) else { return nil }
         guard p.catalog == true || p.id.hasPrefix("catalog:") else { return p }
@@ -81,7 +81,7 @@ actor OfflineStore {
         try read(api).merged(rows, from: from, to: to)
     }
 
-    func insert(productID: String, grams: Double, date: String, meal: MealType, api: APIClient) async throws -> Entry {
+    func insert(productID: String, grams: Double, date: String, meal: MealType, api: any DiaryStorage) async throws -> Entry {
         guard let product = await product(id: productID, api: api) else { throw APIError.invalidRequest }
         let row = Entry(id: "offline:" + UUID().uuidString, grams: grams, date: date, product: product,
                         mealType: meal, createdAt: Date.now.ISO8601Format())
@@ -91,7 +91,7 @@ actor OfflineStore {
         await LocalCatalog.shared.storeEntries([row], api: api)
         return await api.diary.record(row)
     }
-    func edit(id: String, grams: Double, productID: String?, meal: MealType?, api: APIClient) async throws -> Entry {
+    func edit(id: String, grams: Double, productID: String?, meal: MealType?, api: any DiaryStorage) async throws -> Entry {
         let cached = await api.diary.knownEntry(id)
         guard let old = try read(api).changes.last(where: { $0.row.id == id })?.row ?? cached else { throw APIError.invalidRequest }
         var p = old.product
@@ -105,7 +105,7 @@ actor OfflineStore {
         try save(q, api)
         return await api.diary.record(row)
     }
-    func remove(id: String, date: String, api: APIClient) async throws {
+    func remove(id: String, date: String, api: any DiaryStorage) async throws {
         let cached = await api.diary.knownEntry(id)
         var q = try read(api)
         guard let row = q.changes.last(where: { $0.row.id == id })?.row ?? cached else { throw APIError.invalidRequest }
@@ -114,7 +114,7 @@ actor OfflineStore {
         await api.diary.change(date, id: id, entry: nil)
     }
 
-    func sync(api: APIClient) async {
+    func sync(api: some SyncScope) async {
         guard let url = try? snapshots.file(api), syncing.insert(url).inserted else { return }
         defer { syncing.remove(url) }
         await OfflineSyncEngine.run(on: self, api: api)

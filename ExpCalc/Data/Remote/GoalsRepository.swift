@@ -12,7 +12,7 @@ struct GoalsRepository: Sendable {
                 ])
                 return GoalSnapshot(daily: result.goals, current: result.currentGoals ?? result.goals)
             }
-            if context.session.userID != nil, let saved = try await OfflineMetrics.shared.goals(api: context.storageClient, date: date, remote: remote) {
+            if context.session.userID != nil, let saved = try await OfflineMetrics.shared.goals(api: context, date: date, remote: remote) {
                 return saved
             }
             if let remote { return remote }
@@ -23,7 +23,7 @@ struct GoalsRepository: Sendable {
 
     func saveGoals(_ goals: Goals) async throws -> Goals {
         let date = DiaryDay.key(.now)
-        guard case .goals(let saved, _) = try await OfflineMetrics.shared.submit(.goals(goals, date), api: context.storageClient)
+        guard case .goals(let saved, _) = try await OfflineMetrics.shared.submit(.goals(goals, date), api: context)
         else { throw APIError.invalidResponse }
         await context.diary.savedGoals(saved, today: date)
         return saved

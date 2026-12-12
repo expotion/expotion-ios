@@ -21,30 +21,30 @@ actor OfflineRecipes {
         snapshots = AccountSnapshotStore(directory: directory, prefix: "offline-recipes")
     }
 
-    private func read(_ api: APIClient) throws -> State {
+    private func read(_ api: any StorageIdentity) throws -> State {
         let file = try snapshots.file(api)
         return try snapshots.read(file, default: State())
     }
 
-    private func save(_ state: State, _ api: APIClient) throws {
+    private func save(_ state: State, _ api: any StorageIdentity) throws {
         let file = try snapshots.file(api)
         try snapshots.save(state, to: file)
     }
 
-    func pendingCount(api: APIClient) -> Int {
+    func pendingCount(api: any StorageIdentity) -> Int {
         guard api.userID != nil else { return 0 }
         return (try? read(api).queue.count) ?? 1
     }
 
-    func products(api: APIClient) -> [Product] {
+    func products(api: any StorageIdentity) -> [Product] {
         (try? read(api).queue.map { $0.local.product }) ?? []
     }
 
-    func remoteID(_ id: String, api: APIClient) -> String? {
+    func remoteID(_ id: String, api: any StorageIdentity) -> String? {
         try? read(api).productIDs[id]
     }
 
-    func list(api: APIClient, remote: [Recipe]?) throws -> [Recipe] {
+    func list(api: any StorageIdentity, remote: [Recipe]?) throws -> [Recipe] {
         var state = try read(api)
         if let remote {
             state.remote = remote
@@ -53,7 +53,7 @@ actor OfflineRecipes {
         return state.queue.reversed().map(\.local) + state.remote
     }
 
-    func create(_ draft: RecipeDraft, api: APIClient) async throws -> Recipe {
+    func create(_ draft: RecipeDraft, api: some RecipeSyncScope) async throws -> Recipe {
         let deferred = draft.ingredients.contains {
             $0.productId.hasPrefix("offline:") || $0.productId.hasPrefix("offline-recipe:")
         }
@@ -85,7 +85,7 @@ actor OfflineRecipes {
         return local
     }
 
-    private func resolvedDraft(_ recipe: Recipe, api: APIClient) async throws -> RecipeDraft {
+    private func resolvedDraft(_ recipe: Recipe, api: any DiaryStorage) async throws -> RecipeDraft {
         var lines: [RecipeDraft.Ingredient] = []
         for line in recipe.ingredients {
             var id = line.product.id
@@ -102,7 +102,7 @@ actor OfflineRecipes {
         return RecipeDraft(name: recipe.name, ingredients: lines, finishedWeight: recipe.finishedWeight)
     }
 
-    func sync(api: APIClient) async {
+    func sync(api: some RecipeSyncScope) async {
         guard let key = try? snapshots.file(api), pendingCount(api: api) > 0,
               syncing.insert(key).inserted else { return }
         defer { syncing.remove(key) }

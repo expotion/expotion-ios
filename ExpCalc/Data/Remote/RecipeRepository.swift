@@ -9,7 +9,7 @@ struct RecipeRepository: Sendable {
             return result.recipes
         }
         let remote: RecipesEnvelope? = try await context.metricRead { try await context.http.send("recipes") }
-        return try await OfflineRecipes.shared.list(api: context.storageClient, remote: remote?.recipes)
+        return try await OfflineRecipes.shared.list(api: context, remote: remote?.recipes)
     }
 
     func createRecipe(_ draft: RecipeDraft) async throws -> Recipe {
@@ -17,7 +17,7 @@ struct RecipeRepository: Sendable {
         normalized.name = ProductLimits.name(draft.name)
         guard normalized.name.count >= 2 else { throw APIError.invalidRequest }
         if !context.replaying, context.session.userID != nil {
-            return try await OfflineRecipes.shared.create(normalized, api: context.storageClient)
+            return try await OfflineRecipes.shared.create(normalized, api: context)
         }
         let result: RecipeEnvelope = try await context.http.sendJSON("recipes", method: "POST", body: normalized)
         return result.recipe

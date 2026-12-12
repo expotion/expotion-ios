@@ -12,10 +12,10 @@ struct ProductRepository: Sendable {
                 .init(name: "search", value: query), .init(name: "limit", value: String(limit)),
             ])
             let products = await context.diary.resolveServings(result.products)
-            await LocalCatalog.shared.store(products, api: context.storageClient)
+            await LocalCatalog.shared.store(products, api: context)
             return products
         } local: {
-            await LocalCatalog.shared.search(query, api: context.storageClient)
+            await LocalCatalog.shared.search(query, api: context)
         }
     }
 
@@ -36,7 +36,7 @@ struct ProductRepository: Sendable {
             calories: draft.caloriesPer100g, protein: draft.proteinPer100g,
             fat: draft.fatPer100g, carbs: draft.carbsPer100g
         ) else { throw APIError.invalidProductNutrition }
-        if !context.replaying, normalized.copyOf?.hasPrefix("offline:") == true { return try await OfflineStore.shared.create(normalized, api: context.storageClient) }
+        if !context.replaying, normalized.copyOf?.hasPrefix("offline:") == true { return try await OfflineStore.shared.create(normalized, api: context) }
         return try await context.localFallback {
             let result: ProductEnvelope
             do {
@@ -50,10 +50,10 @@ struct ProductRepository: Sendable {
             }
             guard result.product.id != draft.copyOf else { throw APIError.invalidResponse }
             let product = await context.diary.recordServings(result.product, requested: normalized.servings)
-            await LocalCatalog.shared.store([product], api: context.storageClient)
+            await LocalCatalog.shared.store([product], api: context)
             return product
         } local: {
-            try await OfflineStore.shared.create(normalized, api: context.storageClient)
+            try await OfflineStore.shared.create(normalized, api: context)
         }
     }
 
@@ -64,20 +64,20 @@ struct ProductRepository: Sendable {
                     "products/barcode", method: "POST", body: ["barcode": barcode]
                 )
                 let resolved = await context.diary.resolveServings([result.product])
-                await LocalCatalog.shared.store(resolved, api: context.storageClient)
+                await LocalCatalog.shared.store(resolved, api: context)
                 return resolved.first
             } catch APIError.failed(status: 404, message: _) {
                 return nil
             }
         } local: {
-            try await OfflineStore.shared.barcode(barcode, api: context.storageClient)
+            try await OfflineStore.shared.barcode(barcode, api: context)
         }
     }
 
     func productServingDetails(id: String) async throws -> Product {
-        let offline = await OfflineStore.shared.isOffline(api: context.storageClient)
+        let offline = await OfflineStore.shared.isOffline(api: context)
         if id.hasPrefix("offline") || offline {
-            guard let cached = await OfflineStore.shared.product(id: id, api: context.storageClient) else { throw APIError.invalidRequest }
+            guard let cached = await OfflineStore.shared.product(id: id, api: context) else { throw APIError.invalidRequest }
             return cached
         }
         let result: ProductEnvelope = try await context.http.sendJSON("yazio", method: "POST", body: ["id": id])

@@ -16,15 +16,15 @@ struct DiaryRepository: Sendable {
             #endif
             let rows: [Entry]
             do {
-                if await OfflineStore.shared.isOffline(api: context.storageClient) { throw APIError.noReadyRoute }
+                if await OfflineStore.shared.isOffline(api: context) { throw APIError.noReadyRoute }
                 let result: EntriesEnvelope = try await context.http.send("entries", query: [.init(name: "date", value: date)])
                 rows = try await context.diary.resolve(result.entries, supportsMealTypes: result.supportsMealTypes == true)
-                await LocalCatalog.shared.storeEntries(rows, api: context.storageClient)
+                await LocalCatalog.shared.storeEntries(rows, api: context)
             } catch {
                 guard context.session.managedConnection, HTTPPolicy.needsCheck(error) else { throw error }
                 rows = await context.diary.cachedEntries(date) ?? []
             }
-            return try await OfflineStore.shared.merged(rows, from: date, to: date, api: context.storageClient)
+            return try await OfflineStore.shared.merged(rows, from: date, to: date, api: context)
         }
     }
 
@@ -33,30 +33,30 @@ struct DiaryRepository: Sendable {
             .init(name: "dateFrom", value: from), .init(name: "dateTo", value: to),
         ])
         let rows = try await context.diary.resolve(result.entries, supportsMealTypes: result.supportsMealTypes == true)
-        await LocalCatalog.shared.storeEntries(rows, api: context.storageClient)
-        return try await OfflineStore.shared.merged(rows, from: from, to: to, api: context.storageClient)
+        await LocalCatalog.shared.storeEntries(rows, api: context)
+        return try await OfflineStore.shared.merged(rows, from: from, to: to, api: context)
     }
 
     func addEntry(productID: String, grams: Double, date: String, meal: MealType) async throws -> Entry {
         guard grams.isFinite, grams > 0, !productID.hasPrefix("catalog:") else {
             throw APIError.invalidRequest
         }
-        if !context.replaying, productID.hasPrefix("offline") { return try await OfflineStore.shared.insert(productID: productID, grams: grams, date: date, meal: meal, api: context.storageClient) }
+        if !context.replaying, productID.hasPrefix("offline") { return try await OfflineStore.shared.insert(productID: productID, grams: grams, date: date, meal: meal, api: context) }
         return try await context.localFallback {
             let result: EntryEnvelope = try await context.http.sendJSON(
                 "entries", method: "POST",
                 body: NewEntry(productId: productID, grams: grams, date: date, mealType: meal)
             )
             let entry = await context.diary.record(result.entry, assigned: meal)
-            await LocalCatalog.shared.storeEntries([entry], api: context.storageClient)
+            await LocalCatalog.shared.storeEntries([entry], api: context)
             return entry
         } local: {
-            try await OfflineStore.shared.insert(productID: productID, grams: grams, date: date, meal: meal, api: context.storageClient)
+            try await OfflineStore.shared.insert(productID: productID, grams: grams, date: date, meal: meal, api: context)
         }
     }
 
     func moveEntry(_ entry: Entry, to meal: MealType) async throws -> Entry {
-        if !context.replaying, entry.id.hasPrefix("offline:") { return try await OfflineStore.shared.edit(id: entry.id, grams: entry.grams, productID: nil, meal: meal, api: context.storageClient) }
+        if !context.replaying, entry.id.hasPrefix("offline:") { return try await OfflineStore.shared.edit(id: entry.id, grams: entry.grams, productID: nil, meal: meal, api: context) }
         return try await context.localFallback {
             // A cold start can show cached rows before the first GET confirms server support.
             if await context.diary.supportsMealTypes == nil {
@@ -73,7 +73,7 @@ struct DiaryRepository: Sendable {
             }
             return await context.diary.record(result.entry)
         } local: {
-            try await OfflineStore.shared.edit(id: entry.id, grams: entry.grams, productID: nil, meal: meal, api: context.storageClient)
+            try await OfflineStore.shared.edit(id: entry.id, grams: entry.grams, productID: nil, meal: meal, api: context)
         }
     }
 
@@ -81,7 +81,7 @@ struct DiaryRepository: Sendable {
         guard grams.isFinite, grams > 0, productID?.hasPrefix("catalog:") != true else {
             throw APIError.invalidRequest
         }
-        if !context.replaying, id.hasPrefix("offline:") || productID?.hasPrefix("offline") == true { return try await OfflineStore.shared.edit(id: id, grams: grams, productID: productID, meal: mealType, api: context.storageClient) }
+        if !context.replaying, id.hasPrefix("offline:") || productID?.hasPrefix("offline") == true { return try await OfflineStore.shared.edit(id: id, grams: grams, productID: productID, meal: mealType, api: context) }
         return try await context.localFallback {
             let result: EntryEnvelope = try await context.http.sendJSON(
                 "entries", method: "PATCH", body: EntryEdit(id: id, grams: grams, productId: productID, mealType: mealType)
@@ -92,17 +92,17 @@ struct DiaryRepository: Sendable {
             }
             return await context.diary.record(result.entry, assigned: mealType)
         } local: {
-            try await OfflineStore.shared.edit(id: id, grams: grams, productID: productID, meal: mealType, api: context.storageClient)
+            try await OfflineStore.shared.edit(id: id, grams: grams, productID: productID, meal: mealType, api: context)
         }
     }
 
     func deleteEntry(id: String, date: String) async throws {
-        if !context.replaying, id.hasPrefix("offline:") { return try await OfflineStore.shared.remove(id: id, date: date, api: context.storageClient) }
+        if !context.replaying, id.hasPrefix("offline:") { return try await OfflineStore.shared.remove(id: id, date: date, api: context) }
         return try await context.localFallback {
             try await context.http.delete("entries", id: id)
             await context.diary.change(date, id: id, entry: nil)
         } local: {
-            try await OfflineStore.shared.remove(id: id, date: date, api: context.storageClient)
+            try await OfflineStore.shared.remove(id: id, date: date, api: context)
         }
     }
 }

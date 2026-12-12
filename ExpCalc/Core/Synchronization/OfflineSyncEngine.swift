@@ -10,7 +10,7 @@ enum OfflineSyncPolicy {
 /// The store owns the per-account lock. Keep reconciliation on that actor and
 /// reread its queue after each suspension to retain concurrent local edits.
 enum OfflineSyncEngine {
-    static func run(on store: isolated OfflineStore, api: APIClient) async {
+    static func run(on store: isolated OfflineStore, api: some SyncScope) async {
         let count = await store.pendingCount(api: api)
         guard count > 0 else { return }
         let remote = api.onlineOnly
@@ -38,7 +38,7 @@ enum OfflineSyncEngine {
         }
     }
 
-    private static func publish(_ creation: FoodMutationQueue.Creation, on store: isolated OfflineStore, api: APIClient) async throws -> Product {
+    private static func publish(_ creation: FoodMutationQueue.Creation, on store: isolated OfflineStore, api: some FoodSyncScope) async throws -> Product {
         guard var draft = creation.draft else {
             guard let code = creation.product.barcode, let resolved = try await api.productRepository.resolveBarcode(code) else {
                 throw APIError.invalidResponse
@@ -49,7 +49,7 @@ enum OfflineSyncEngine {
             draft.copyOf = try store.read(api).products[source]?.id
         }
         // Persist the pre-write snapshot. A response can be lost after the server commits.
-        let matches = try await api.productRepository.searchProducts(query: draft.name).filter {
+        let matches = try await api.productRepository.searchProducts(query: draft.name, limit: CatalogCachePolicy.searchResultLimit).filter {
             $0.name == draft.name && $0.brand == draft.brand && $0.caloriesPer100g == draft.caloriesPer100g &&
             $0.proteinPer100g == draft.proteinPer100g && $0.fatPer100g == draft.fatPer100g &&
             $0.carbsPer100g == draft.carbsPer100g && $0.barcode == draft.barcode && $0.catalog != true
@@ -64,7 +64,7 @@ enum OfflineSyncEngine {
         return try await api.productRepository.createProduct(draft)
     }
 
-    private static func publish(_ op: FoodMutationQueue.Mutation, on store: isolated OfflineStore, api: APIClient) async throws {
+    private static func publish(_ op: FoodMutationQueue.Mutation, on store: isolated OfflineStore, api: some FoodSyncScope) async throws {
         let row = op.row
         let q = try store.read(api)
         let id = q.ids[row.id] ?? row.id

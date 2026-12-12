@@ -22,12 +22,9 @@ struct RepositoryContext: Sendable {
         )
     }
 
-    // Legacy storage and synchronization interfaces still accept a session-scoped client.
-    var storageClient: APIClient { APIClient(context: self) }
-
     func localFallback<T>(_ remote: () async throws -> T, local: () async throws -> T) async throws -> T {
         guard !replaying, session.userID != nil else { return try await remote() }
-        if await OfflineStore.shared.isOffline(api: storageClient) { return try await local() }
+        if await OfflineStore.shared.isOffline(api: self) { return try await local() }
         do { return try await remote() }
         catch {
             // Only enqueue writes that could not reach a server.
@@ -40,7 +37,7 @@ struct RepositoryContext: Sendable {
     }
 
     func metricRead<T: Sendable>(_ fetch: () async throws -> T) async throws -> T? {
-        if await OfflineStore.shared.isOffline(api: storageClient) { return nil }
+        if await OfflineStore.shared.isOffline(api: self) { return nil }
         do { return try await fetch() }
         catch {
             guard session.managedConnection, session.userID != nil, !Task.isCancelled, HTTPPolicy.needsCheck(error) else { throw error }
@@ -48,3 +45,29 @@ struct RepositoryContext: Sendable {
         }
     }
 }
+
+extension RepositoryContext: MetricSyncScope, RecipeSyncScope {
+    var userID: String? { session.userID }
+    var cacheEnvironment: String { session.cacheEnvironment }
+    var managedConnection: Bool { session.managedConnection }
+    var onlineOnly: Self {
+        var copy = self
+        copy.replaying = true
+        return copy
+    }
+    var metricRemote: MetricRemote { MetricRemote(http: http) }
+    var routineRepository: RoutineRepository { RoutineRepository(context: self) }
+    var recipeRepository: RecipeRepository { RecipeRepository(context: self) }
+    var isOffline: Bool {
+        get async {
+            guard !replaying, let events = connection else { return false }
+            return await events.isOffline()
+        }
+    }
+}
+
+extension ProductRepository: ProductPublishing {}
+extension DiaryRepository: DiaryPublishing {}
+extension MetricRemote: MetricSending {}
+extension RoutineRepository: RoutineReconciliationReading {}
+extension RecipeRepository: RecipePublishing {}

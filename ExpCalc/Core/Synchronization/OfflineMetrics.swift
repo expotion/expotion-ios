@@ -14,12 +14,12 @@ actor OfflineMetrics {
         try snapshots.read(file, default: MetricSnapshot())
     }
 
-    func pendingCount(api: APIClient) -> Int {
+    func pendingCount(api: any StorageIdentity) -> Int {
         guard let file = try? snapshots.file(api) else { return 0 }
         return (try? load(file).pending.count) ?? 1
     }
 
-    func weights(api: APIClient, timed: Bool, remote: [Weight]?) throws -> [Weight] {
+    func weights(api: any StorageIdentity, timed: Bool, remote: [Weight]?) throws -> [Weight] {
         let file = try snapshots.file(api)
         var state = try load(file)
         if let remote {
@@ -31,7 +31,7 @@ actor OfflineMetrics {
         return state.weights.filter { timed || $0.time == nil }.sorted { ($0.date, $0.time ?? "") < ($1.date, $1.time ?? "") }
     }
 
-    func goals(api: APIClient, date: String, remote: GoalSnapshot?) throws -> GoalSnapshot? {
+    func goals(api: any StorageIdentity, date: String, remote: GoalSnapshot?) throws -> GoalSnapshot? {
         let file = try snapshots.file(api)
         var state = try load(file)
         if let remote, state.current != remote.current || state.daily[date] != remote.daily {
@@ -44,7 +44,7 @@ actor OfflineMetrics {
         return GoalSnapshot(daily: state.daily[date] ?? current, current: current)
     }
 
-    func days(api: APIClient, from: String, to: String, remote: [RoutineDay]?) throws -> [RoutineDay] {
+    func days(api: any StorageIdentity, from: String, to: String, remote: [RoutineDay]?) throws -> [RoutineDay] {
         let file = try snapshots.file(api)
         var state = try load(file)
         let changed = remote?.contains { state.days[$0.date] != $0 } == true
@@ -64,7 +64,7 @@ actor OfflineMetrics {
         return state.days.values.filter { from <= $0.date && $0.date <= to }.sorted { $0.date < $1.date }
     }
 
-    func submit(_ change: MetricChange, api: APIClient, timeout: TimeInterval = OfflineSyncPolicy.submissionTimeout) async throws -> MetricChange {
+    func submit(_ change: MetricChange, api: some MetricSyncScope, timeout: TimeInterval = OfflineSyncPolicy.submissionTimeout) async throws -> MetricChange {
         guard api.userID != nil else { return try await api.metricRemote.sendMetric(change, timeout: timeout) }
         let file = try snapshots.file(api)
         let offline = await OfflineStore.shared.isOffline(api: api)
@@ -95,7 +95,7 @@ actor OfflineMetrics {
         return change
     }
 
-    func sync(api: APIClient) async {
+    func sync(api: some MetricSyncScope) async {
         guard let file = try? snapshots.file(api), flushing.insert(file).inserted else { return }
         defer { flushing.remove(file) }
         do {
