@@ -4,6 +4,11 @@ struct CacheSettings: View {
     let api: APIClient
 
     @Environment(\.scenePhase) private var scenePhase
+    @State private var limit: Int?
+    @State private var changingLimit = false
+    @State private var limitFailed = false
+    private let limits = [1, 5, 10, 25, 50, 100, 0]
+
     @State private var bytes: Int?
     @State private var pending: Int?
     @State private var confirming = false
@@ -40,6 +45,25 @@ struct CacheSettings: View {
             }
 
             Section {
+                Picker("Максимальный размер", selection: Binding(
+                    get: { limit ?? 0 },
+                    set: { value in
+                        changingLimit = true
+                        Task { await updateLimit(value) }
+                    }
+                )) {
+                    ForEach(limits, id: \.self) { mb in
+                        Text(mb == 0 ? "Без ограничений" : "\(mb) МБ").tag(mb * 1_000_000)
+                    }
+                }
+                .pickerStyle(.menu)
+                .disabled(limit == nil || changingLimit || clearing)
+                .accessibilityIdentifier("cache.limit")
+            } footer: {
+                Text("При превышении лимита сначала удаляются старые результаты поиска, затем кешированные продукты из дневника. Записи дневника и изменения, ожидающие синхронизации, сохраняются.")
+            }
+
+            Section {
                 Label("Продукты из поиска и дневника", fixedSymbol: "magnifyingglass")
                     .labelStyle(.titleAndIcon)
                 Button {
@@ -57,7 +81,7 @@ struct CacheSettings: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .disabled(clearing || (bytes ?? 0) == 0)
+                .disabled(changingLimit || clearing || (bytes ?? 0) == 0)
                 .accessibilityIdentifier("cache.clear")
                 .confirmationDialog("Очистить кеш продуктов?", isPresented: $confirming, titleVisibility: .visible) {
                     Button("Очистить кеш", role: .destructive) {
@@ -98,12 +122,26 @@ struct CacheSettings: View {
         .onReceive(NotificationCenter.default.publisher(for: .offlineSyncFinished)) { _ in
             Task { await refresh() }
         }
+        .alert("Не удалось изменить лимит", isPresented: $limitFailed) {
+            Button("Закрыть", role: .cancel) {}
+        }
         .alert("Не удалось очистить кеш", isPresented: $clearFailed) {
             Button("Закрыть", role: .cancel) {}
         }
     }
 
+    private func updateLimit(_ value: Int) async {
+        defer { changingLimit = false }
+        do {
+            try await LocalCatalog.shared.setLimit(bytes: value, api: api)
+        } catch {
+            limitFailed = true
+        }
+        await refresh()
+    }
+
     private func refresh() async {
+        limit = await LocalCatalog.shared.limit(api: api)
         bytes = await LocalCatalog.shared.size(api: api)
         pending = await OfflineStore.shared.pendingCount(api: api)
     }

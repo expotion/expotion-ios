@@ -48,18 +48,82 @@ actor LocalCatalog {
         return true
     }
 
+    private func limitKey(_ file: URL) -> String {
+        "expcalc.catalog.limit." + directory.lastPathComponent + "." + file.lastPathComponent
+    }
+
+    func limit(api: APIClient) -> Int {
+        guard let file = file(api) else { return 0 }
+        return UserDefaults.standard.integer(forKey: limitKey(file))
+    }
+
+    func setLimit(bytes: Int, api: APIClient) throws {
+        guard bytes >= 0, load(api), let file = loaded else { throw APIError.invalidRequest }
+        let previous = limit(api: api)
+        if bytes > 0, size(api: api) > bytes {
+            try persist(file, maximum: bytes)
+        } else if previous > 0, bytes == 0 || bytes > previous {
+            // Let the next history refresh refill entries evicted by the smaller budget.
+            if index.syncedThrough != nil {
+                let stamp = index.syncedThrough
+                index.syncedThrough = nil
+                do { try persist(file, maximum: bytes) }
+                catch { index.syncedThrough = stamp; throw error }
+            }
+        }
+        UserDefaults.standard.set(bytes, forKey: limitKey(file))
+    }
+
     private func save() {
         guard let file = loaded else { return }
         orderedIDs = nil
-        do {
-            var folder = directory
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            var options = URLResourceValues()
-            options.isExcludedFromBackup = true
-            try folder.setResourceValues(options)
-            try JSONEncoder().encode(index).write(to: file, options: [.atomic, .completeFileProtection])
-        } catch {
-            // This cache is reconstructible. Keep the current in-memory preview on I/O failure.
+        try? persist(file, maximum: UserDefaults.standard.integer(forKey: limitKey(file)))
+    }
+
+    private func persist(_ file: URL, maximum: Int) throws {
+        let encoder = JSONEncoder()
+        var candidate = index
+        var data = try encoder.encode(candidate)
+        if maximum > 0, data.count > maximum {
+            // Use the encoded size of each discarded row, including its metadata.
+            // Avoid re-encoding the entire catalog after every removal.
+            var remaining = data.count
+            let emptySize = try encoder.encode(Index()).count
+            for id in ordered.reversed() {
+                guard let product = candidate.products.removeValue(forKey: id) else { continue }
+                var row = Index(products: [id: product])
+                if let stamp = candidate.lastUsed.removeValue(forKey: id) {
+                    row.lastUsed[id] = stamp
+                    if !candidate.lastUsed.isEmpty { remaining -= 1 }
+                } else {
+                    row.viewed = [id]
+                    if !candidate.viewed.isEmpty { candidate.viewed.removeLast() }
+                    if !candidate.viewed.isEmpty { remaining -= 1 }
+                }
+                if !candidate.products.isEmpty { remaining -= 1 }
+                remaining -= try encoder.encode(row).count - emptySize
+                if remaining <= maximum { break }
+            }
+            data = try encoder.encode(candidate)
+            if data.count > maximum {
+                do { try FileManager.default.removeItem(at: file) }
+                catch CocoaError.fileNoSuchFile {}
+                index = Index()
+                orderedIDs = nil
+                searchable.removeAll()
+                return
+            }
+        }
+        var folder = directory
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var options = URLResourceValues()
+        options.isExcludedFromBackup = true
+        try folder.setResourceValues(options)
+        try data.write(to: file, options: [.atomic, .completeFileProtection])
+        if candidate.products.count != index.products.count {
+            index = candidate
+            orderedIDs = nil
+            searchable = searchable.filter { candidate.products[$0.key] != nil }
         }
     }
 
@@ -77,7 +141,7 @@ actor LocalCatalog {
         var seen = Set<String>()
         let ids = products.map(\.id).filter { seen.insert($0).inserted && index.lastUsed[$0] == nil }
         index.viewed = ids + index.viewed.filter { !seen.contains($0) }
-        // Only transient search results are bounded. Products ever added to meals stay available.
+        // The count cap applies only to search results. The optional byte limit covers both.
         for id in index.viewed.dropFirst(2_000) where index.lastUsed[id] == nil {
             index.products[id] = nil
             searchable[id] = nil

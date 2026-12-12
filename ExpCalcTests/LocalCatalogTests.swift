@@ -24,6 +24,73 @@ struct LocalCatalogTests {
         #expect(await reopened.product(id: "p0", api: api) == viewed.first)
     }
 
+    @Test func loweringLimitEvictsOldViewsAndBoundsFurtherWrites() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let api = APIClient(userID: UUID().uuidString)
+        let cache = LocalCatalog(directory: directory)
+        let entry = Entry(id: "row", grams: 100, date: "2020-01-01", product: milk)
+        await cache.storeEntries([entry], api: api)
+        let name = String(repeating: "Я", count: 1_000)
+        let old = Product(id: "old", name: name)
+        let recent = Product(id: "new", name: name)
+        let latest = Product(id: "now", name: name)
+        await cache.store([old], api: api)
+        let limit = await cache.size(api: api) + 128
+        await cache.store([recent], api: api)
+        #expect(await cache.size(api: api) > limit)
+
+        try await cache.setLimit(bytes: limit, api: api)
+        #expect(await cache.size(api: api) <= limit)
+        #expect(await cache.product(id: old.id, api: api) == nil)
+        #expect(await cache.product(id: recent.id, api: api) == recent)
+        #expect(await cache.search("", api: api) == [milk])
+
+        let reopened = LocalCatalog(directory: directory)
+        #expect(await reopened.limit(api: api) == limit)
+        await reopened.store([latest], api: api)
+        #expect(await reopened.size(api: api) <= limit)
+        #expect(await reopened.product(id: recent.id, api: api) == nil)
+        #expect(await reopened.product(id: latest.id, api: api) == latest)
+        #expect(await reopened.search("", api: api) == [milk])
+        try await reopened.setLimit(bytes: 0, api: api)
+        await reopened.store([old], api: api)
+        #expect(await reopened.size(api: api) > limit)
+    }
+
+    @Test func diaryCacheKeepsMostRecentEntryAtExactLimit() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let api = APIClient(userID: UUID().uuidString)
+        let cache = LocalCatalog(directory: directory)
+        let new = Entry(id: "new", grams: 100, date: "2026-12-12", product: milk)
+        let old = Entry(id: "old", grams: 100, date: "2025-01-01",
+                        product: Product(id: "catalog:old/item", name: "Сыр"))
+        await cache.storeEntries([new], api: api, syncedThrough: new.date)
+        let exact = await cache.size(api: api)
+        try await cache.setLimit(bytes: exact, api: api)
+        await cache.storeEntries([old], api: api)
+        #expect(await cache.size(api: api) == exact)
+        let reopened = LocalCatalog(directory: directory)
+        #expect(await reopened.search("", api: api) == [milk])
+        try await reopened.setLimit(bytes: 0, api: api)
+        #expect(await reopened.historyStart(api: api, through: new.date) == "0001-01-01")
+    }
+
+    @Test func clearingCacheKeepsLimitScopedToAccount() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let api = APIClient(userID: UUID().uuidString)
+        let other = APIClient(userID: UUID().uuidString)
+        let cache = LocalCatalog(directory: directory)
+        #expect(await cache.limit(api: api) == 0)
+        try await cache.setLimit(bytes: 5_000_000, api: api)
+        await cache.store([milk], api: api)
+        try await cache.clear(api: api)
+        let reopened = LocalCatalog(directory: directory)
+        #expect(await reopened.size(api: api) == 0)
+        #expect(await reopened.limit(api: api) == 5_000_000)
+        #expect(await reopened.limit(api: other) == 0)
+        try await reopened.setLimit(bytes: 0, api: api)
+    }
+
     @Test func clearIsScopedToUserAndEnvironment() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let cache = LocalCatalog(directory: directory)
