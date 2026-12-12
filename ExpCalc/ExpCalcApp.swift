@@ -111,6 +111,7 @@ private struct SessionView: View {
         return DiarySession()
     }()
     @State private var login = false
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         Group {
@@ -142,6 +143,33 @@ private struct SessionView: View {
             }
         }
         .task { await session.start() }
+        .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
+            Task {
+                if let api = session.current {
+                    if await OfflineStore.shared.pendingCount(api: api) == 0 {
+                        NotificationCenter.default.post(name: .offlineSyncFinished, object: nil)
+                    } else {
+                        await OfflineStore.shared.sync(api: api)
+                    }
+                } else if session.failure != nil { await session.start() }
+            }
+        }
+        .task(id: "\(phase)-\(session.revision)") {
+            guard phase == .active else { return }
+            while !Task.isCancelled {
+                if ConnectionPresenter.shared.isOffline {
+                    let origins = APIClient.usesProductionRoutes ? APIRoutes.productionOrigins : [APIClient.development]
+                    if await ConnectionCheck.waitForRecovery(origins: origins, timeout: .seconds(4)),
+                       !Task.isCancelled {
+                        if APIClient.usesProductionRoutes { await APIRoutes.production.networkChanged() }
+                        ConnectionPresenter.shared.restored()
+                    }
+                } else if let api = session.current, api.managedConnection {
+                    await OfflineStore.shared.sync(api: api)
+                }
+                do { try await Task.sleep(for: .seconds(15)) } catch { break }
+            }
+        }
         .sheet(isPresented: $login) {
             EmailLoginSheet(request: session.request, verify: session.verify, initialEmail: session.loginEmail)
         }

@@ -164,6 +164,12 @@ struct BarcodeLookupPage: View {
             focusedOnEntry = true
             focused = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
+            // Do not replay a POST whose response may have been lost.
+            if response?.request == request, case .offline(retryWhenConnected: true)? = response?.outcome {
+                retry += 1
+            }
+        }
         .task(id: request) { await lookup(request) }
         .task(id: selectingRequest) {
             if let selectingRequest { await resolveSelection(selectingRequest) }
@@ -196,9 +202,11 @@ struct BarcodeLookupPage: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("barcode.lookup.result")
-                case .missing:
+                case .missing, .offline:
                     VStack(spacing: 12) {
-                        message("Товар с таким штрихкодом не найден")
+                        if case .missing = response.outcome {
+                            message("Товар с таким штрихкодом не найден")
+                        }
                         Button("Использовать штрихкод") {
                             focused = false
                             onMissing(code)
@@ -246,7 +254,10 @@ struct BarcodeLookupPage: View {
             response = Response(request: request, outcome: product.map(Outcome.found) ?? .missing)
         } catch where !Task.isCancelled {
             guard self.request == request else { return }
-            response = Response(request: request, outcome: .failed)
+            let outcome: Outcome = ConnectionRegion.needsCheck(error)
+                ? .offline(retryWhenConnected: (error as? APIError) == .noReadyRoute)
+                : .failed
+            response = Response(request: request, outcome: outcome)
         } catch {}
     }
 
@@ -265,7 +276,7 @@ struct BarcodeLookupPage: View {
                 response = Response(request: request, outcome: .missing)
             }
         } catch where !Task.isCancelled {
-            guard self.request == request, selectingRequest == request else { return }
+            guard self.request == request, selectingRequest == request, !ConnectionRegion.needsCheck(error) else { return }
             response = Response(request: request, outcome: .failed)
         } catch {}
     }
@@ -283,6 +294,7 @@ struct BarcodeLookupPage: View {
     private enum Outcome {
         case found(Product)
         case missing
+        case offline(retryWhenConnected: Bool)
         case failed
     }
 }

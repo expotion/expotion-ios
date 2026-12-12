@@ -203,7 +203,7 @@ struct RecipeEditorView: View {
             ))
             onCreated(recipe.product)
         } catch {
-            self.error = error.localizedDescription
+            self.error = ConnectionRegion.inlineMessage(for: error)
         }
     }
 }
@@ -325,9 +325,10 @@ struct MealProductPicker: View {
             searching = false
         } catch {
             guard !Task.isCancelled else { return }
-            results = []
             searching = false
-            self.error = error.localizedDescription
+            guard !ConnectionRegion.needsCheck(error) else { return }
+            results = []
+            self.error = ConnectionRegion.inlineMessage(for: error)
         }
     }
 
@@ -340,7 +341,7 @@ struct MealProductPicker: View {
             onSelected(try await materializeMealProduct(product, api: api))
             dismiss()
         } catch {
-            self.error = error.localizedDescription
+            self.error = ConnectionRegion.inlineMessage(for: error)
         }
     }
 }

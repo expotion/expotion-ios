@@ -257,7 +257,7 @@ struct DashboardView<Header: View>: View {
             guard !Task.isCancelled else { return }
             weights = result
         } catch {
-            if !Task.isCancelled { issue = error.localizedDescription }
+            if !Task.isCancelled { issue = ConnectionRegion.inlineMessage(for: error) }
         }
         if let entries = try? await daily, !Task.isCancelled {
             todayEntries = entries
@@ -828,7 +828,7 @@ struct WeightEditorView: View {
                 onSaved()
             } catch APIError.failed(status: 405, message: _) where timestamp != nil {
                 issue = "Сервер пока не поддерживает замеры с указанием времени. Запись не сохранена."
-            } catch { issue = error.localizedDescription }
+            } catch { issue = ConnectionRegion.inlineMessage(for: error) }
         }
     }
 }
@@ -1040,7 +1040,7 @@ struct GoalsEditorView: View {
         Task {
             defer { saving = false }
             do { onSaved(try await api.saveGoals(draft)) }
-            catch { issue = error.localizedDescription }
+            catch { issue = ConnectionRegion.inlineMessage(for: error) }
         }
     }
 }

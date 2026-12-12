@@ -137,26 +137,26 @@ struct ProductEstimate: Decodable, Sendable {
     let notes: String?
 }
 
-struct Recipe: Decodable, Identifiable, Sendable {
+struct Recipe: Codable, Identifiable, Sendable {
     let id: String
     let name: String
     let finishedWeight: Double
     let product: Product
     let ingredients: [Ingredient]
 
-    struct Ingredient: Decodable, Identifiable, Sendable {
+    struct Ingredient: Codable, Identifiable, Sendable {
         let id: String
         let product: Product
         let grams: Double
     }
 }
 
-struct RecipeDraft: Encodable, Sendable {
+struct RecipeDraft: Codable, Sendable {
     var name: String
     var ingredients: [Ingredient]
     var finishedWeight: Double? = nil
 
-    struct Ingredient: Encodable, Sendable {
+    struct Ingredient: Codable, Sendable {
         let productId: String
         let grams: Double
     }
@@ -288,9 +288,38 @@ struct APIClient: Sendable {
         client.selectedMeal = meal
         return client
     }
+    var managedConnection: Bool {
+        #if DEBUG
+        if baseURL.host == "fixture.invalid" && ProcessInfo.processInfo.arguments.contains("-offlineDiaryFixture") { return true }
+        #endif
+        guard cacheEnvironment == "development" || cacheEnvironment == "production" else { return false }
+        if let routes { return routes === APIRoutes.production }
+        return true
+    }
+    private(set) var replaying = false
+    var onlineOnly: APIClient {
+        var client = self
+        client.replaying = true
+        return client
+    }
+
+    private func localFallback<T>(_ remote: () async throws -> T, local: () async throws -> T) async throws -> T {
+        guard !replaying, userID != nil else { return try await remote() }
+        if await OfflineStore.shared.isOffline(api: self) { return try await local() }
+        do { return try await remote() }
+        catch {
+            // Only enqueue writes that could not reach a server.
+            guard managedConnection, !Task.isCancelled,
+                  (error as? APIError) == .noReadyRoute ||
+                    [URLError.Code.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains((error as? URLError)?.code ?? .unknown)
+            else { throw error }
+            return try await local()
+        }
+    }
+
     private var bearer: String?
     private var expired: (@Sendable () async -> Void)?
-    private static let development = URL(string: "https://1337.expotion.tech")!
+    static let development = URL(string: "https://1337.expotion.tech")!
 
     init(
         baseURL: URL? = nil,
@@ -361,14 +390,27 @@ struct APIClient: Sendable {
     }
 
     func entries(date: String) async throws -> [Entry] {
-        try await diary.entries(date) { [self] in
+        if replaying {
+            let result: EntriesEnvelope = try await send("entries", query: [.init(name: "date", value: date)])
+            return result.entries
+        }
+        return try await diary.entries(date) { [self] in
             #if DEBUG
             if baseURL.host == "fixture.invalid", ProcessInfo.processInfo.arguments.contains("-slowDiaryFixture") {
                 try await Task.sleep(for: .seconds(7))
             }
             #endif
-            let result: EntriesEnvelope = try await send("entries", query: [.init(name: "date", value: date)])
-            return try await diary.resolve(result.entries, supportsMealTypes: result.supportsMealTypes == true)
+            let rows: [Entry]
+            do {
+                if await OfflineStore.shared.isOffline(api: self) { throw APIError.noReadyRoute }
+                let result: EntriesEnvelope = try await send("entries", query: [.init(name: "date", value: date)])
+                rows = try await diary.resolve(result.entries, supportsMealTypes: result.supportsMealTypes == true)
+                await LocalCatalog.shared.storeEntries(rows, api: self)
+            } catch {
+                guard managedConnection, ConnectionRegion.needsCheck(error) else { throw error }
+                rows = await diary.cachedEntries(date) ?? []
+            }
+            return try await OfflineStore.shared.merged(rows, from: date, to: date, api: self)
         }
     }
 
@@ -376,7 +418,9 @@ struct APIClient: Sendable {
         let result: EntriesEnvelope = try await send("entries", query: [
             .init(name: "dateFrom", value: from), .init(name: "dateTo", value: to),
         ])
-        return try await diary.resolve(result.entries, supportsMealTypes: result.supportsMealTypes == true)
+        let rows = try await diary.resolve(result.entries, supportsMealTypes: result.supportsMealTypes == true)
+        await LocalCatalog.shared.storeEntries(rows, api: self)
+        return try await OfflineStore.shared.merged(rows, from: from, to: to, api: self)
     }
 
     func addEntry(productID: String, grams: Double, date: String) async throws -> Entry {
@@ -384,54 +428,82 @@ struct APIClient: Sendable {
             throw APIError.invalidRequest
         }
         let meal = selectedMeal ?? MealType.inferred(at: .now)
-        let result: EntryEnvelope = try await sendJSON(
-            "entries", method: "POST",
-            body: NewEntry(productId: productID, grams: grams, date: date, mealType: meal)
-        )
-        return await diary.record(result.entry, assigned: meal)
+        if !replaying, productID.hasPrefix("offline") { return try await OfflineStore.shared.insert(productID: productID, grams: grams, date: date, meal: meal, api: self) }
+        return try await localFallback {
+            let result: EntryEnvelope = try await sendJSON(
+                "entries", method: "POST",
+                body: NewEntry(productId: productID, grams: grams, date: date, mealType: meal)
+            )
+            let entry = await diary.record(result.entry, assigned: meal)
+            await LocalCatalog.shared.storeEntries([entry], api: self)
+            return entry
+        } local: {
+            try await OfflineStore.shared.insert(productID: productID, grams: grams, date: date, meal: meal, api: self)
+        }
     }
 
     func moveEntry(_ entry: Entry, to meal: MealType) async throws -> Entry {
-        // A cold start can show cached rows before the first GET confirms server support.
-        if await diary.supportsMealTypes == nil {
-            _ = try await entries(date: entry.date)
+        if !replaying, entry.id.hasPrefix("offline:") { return try await OfflineStore.shared.edit(id: entry.id, grams: entry.grams, productID: nil, meal: meal, api: self) }
+        return try await localFallback {
+            // A cold start can show cached rows before the first GET confirms server support.
+            if await diary.supportsMealTypes == nil {
+                _ = try await entries(date: entry.date)
+            }
+            guard await diary.supportsMealTypes == true else {
+                return try await diary.moveLocally(entry, to: meal)
+            }
+            let result: EntryEnvelope = try await sendJSON(
+                "entries", method: "PATCH", body: ["id": entry.id, "mealType": meal.rawValue]
+            )
+            guard result.entry.id == entry.id, result.entry.mealType == meal else {
+                throw APIError.invalidResponse
+            }
+            return await diary.record(result.entry)
+        } local: {
+            try await OfflineStore.shared.edit(id: entry.id, grams: entry.grams, productID: nil, meal: meal, api: self)
         }
-        guard await diary.supportsMealTypes == true else {
-            return try await diary.moveLocally(entry, to: meal)
-        }
-        let result: EntryEnvelope = try await sendJSON(
-            "entries", method: "PATCH", body: ["id": entry.id, "mealType": meal.rawValue]
-        )
-        guard result.entry.id == entry.id, result.entry.mealType == meal else {
-            throw APIError.invalidResponse
-        }
-        return await diary.record(result.entry)
     }
 
     func updateEntry(id: String, grams: Double, productID: String? = nil, mealType: MealType? = nil) async throws -> Entry {
         guard grams.isFinite, grams > 0, productID?.hasPrefix("catalog:") != true else {
             throw APIError.invalidRequest
         }
-        let result: EntryEnvelope = try await sendJSON(
-            "entries", method: "PATCH", body: EntryEdit(id: id, grams: grams, productId: productID, mealType: mealType)
-        )
-        guard result.entry.id == id,
-              productID == nil || result.entry.product.id == productID else {
-            throw APIError.invalidResponse
+        if !replaying, id.hasPrefix("offline:") || productID?.hasPrefix("offline") == true { return try await OfflineStore.shared.edit(id: id, grams: grams, productID: productID, meal: mealType, api: self) }
+        return try await localFallback {
+            let result: EntryEnvelope = try await sendJSON(
+                "entries", method: "PATCH", body: EntryEdit(id: id, grams: grams, productId: productID, mealType: mealType)
+            )
+            guard result.entry.id == id,
+                  productID == nil || result.entry.product.id == productID else {
+                throw APIError.invalidResponse
+            }
+            return await diary.record(result.entry, assigned: mealType)
+        } local: {
+            try await OfflineStore.shared.edit(id: id, grams: grams, productID: productID, meal: mealType, api: self)
         }
-        return await diary.record(result.entry, assigned: mealType)
     }
 
     func deleteEntry(id: String, date: String) async throws {
-        try await delete("entries", id: id)
-        await diary.change(date, id: id, entry: nil)
+        if !replaying, id.hasPrefix("offline:") { return try await OfflineStore.shared.remove(id: id, date: date, api: self) }
+        return try await localFallback {
+            try await delete("entries", id: id)
+            await diary.change(date, id: id, entry: nil)
+        } local: {
+            try await OfflineStore.shared.remove(id: id, date: date, api: self)
+        }
     }
 
     func searchProducts(query: String, limit: Int = 50) async throws -> [Product] {
-        let result: ProductsEnvelope = try await send("products", query: [
-            .init(name: "search", value: query), .init(name: "limit", value: String(limit)),
-        ])
-        return await diary.resolveServings(result.products)
+        return try await localFallback {
+            let result: ProductsEnvelope = try await send("products", query: [
+                .init(name: "search", value: query), .init(name: "limit", value: String(limit)),
+            ])
+            let products = await diary.resolveServings(result.products)
+            await LocalCatalog.shared.store(products, api: self)
+            return products
+        } local: {
+            await LocalCatalog.shared.search(query, api: self)
+        }
     }
 
     func createProduct(_ draft: ProductDraft) async throws -> Product {
@@ -451,84 +523,123 @@ struct APIClient: Sendable {
             calories: draft.caloriesPer100g, protein: draft.proteinPer100g,
             fat: draft.fatPer100g, carbs: draft.carbsPer100g
         ) else { throw APIError.invalidProductNutrition }
-        let result: ProductEnvelope
-        do {
-            result = try await sendJSON("products", method: "POST", body: normalized)
-        } catch APIError.failed(status: 400, message: "Проверьте типы, количество и вес порций")
-            where normalized.servings?.contains(where: { $0.customName != nil }) == true {
-            // Preset-only servers reject custom keys before writing. Keep those units on device.
-            var legacy = normalized
-            legacy.servings = normalized.servings?.filter { $0.customName == nil }
-            result = try await sendJSON("products", method: "POST", body: legacy)
+        if !replaying, normalized.copyOf?.hasPrefix("offline:") == true { return try await OfflineStore.shared.create(normalized, api: self) }
+        return try await localFallback {
+            let result: ProductEnvelope
+            do {
+                result = try await sendJSON("products", method: "POST", body: normalized)
+            } catch APIError.failed(status: 400, message: "Проверьте типы, количество и вес порций")
+                where normalized.servings?.contains(where: { $0.customName != nil }) == true {
+                // Preset-only servers reject custom keys before writing. Keep those units on device.
+                var legacy = normalized
+                legacy.servings = normalized.servings?.filter { $0.customName == nil }
+                result = try await sendJSON("products", method: "POST", body: legacy)
+            }
+            guard result.product.id != draft.copyOf else { throw APIError.invalidResponse }
+            let product = await diary.recordServings(result.product, requested: normalized.servings)
+            await LocalCatalog.shared.store([product], api: self)
+            return product
+        } local: {
+            try await OfflineStore.shared.create(normalized, api: self)
         }
-        guard result.product.id != draft.copyOf else { throw APIError.invalidResponse }
-        return await diary.recordServings(result.product, requested: normalized.servings)
     }
 
     func resolveBarcode(_ barcode: String) async throws -> Product? {
-        do {
-            let result: ProductEnvelope = try await sendJSON(
-                "products/barcode", method: "POST", body: ["barcode": barcode]
-            )
-            return await diary.resolveServings([result.product]).first
-        } catch APIError.failed(status: 404, message: _) {
-            return nil
+        return try await localFallback {
+            do {
+                let result: ProductEnvelope = try await sendJSON(
+                    "products/barcode", method: "POST", body: ["barcode": barcode]
+                )
+                let resolved = await diary.resolveServings([result.product])
+                await LocalCatalog.shared.store(resolved, api: self)
+                return resolved.first
+            } catch APIError.failed(status: 404, message: _) {
+                return nil
+            }
+        } local: {
+            try await OfflineStore.shared.barcode(barcode, api: self)
         }
     }
 
     func productServingDetails(id: String) async throws -> Product {
+        let offline = await OfflineStore.shared.isOffline(api: self)
+        if id.hasPrefix("offline") || offline {
+            guard let cached = await OfflineStore.shared.product(id: id, api: self) else { throw APIError.invalidRequest }
+            return cached
+        }
         let result: ProductEnvelope = try await sendJSON("yazio", method: "POST", body: ["id": id])
         guard result.product.id == id else { throw APIError.invalidResponse }
         return result.product
     }
 
     func weights(timed: Bool = false) async throws -> [Weight] {
-        let result: WeightsEnvelope = try await send("weights", query: timed ? [.init(name: "timed", value: "1")] : [])
-        return result.weights
+        let result: WeightsEnvelope? = try await metricRead {
+            try await send("weights", query: timed ? [.init(name: "timed", value: "1")] : [])
+        }
+        guard userID != nil else { return result?.weights ?? [] }
+        return try await OfflineMetrics.shared.weights(api: self, timed: timed, remote: result?.weights)
+    }
+
+    private func metricRead<T: Sendable>(_ fetch: () async throws -> T) async throws -> T? {
+        if await OfflineStore.shared.isOffline(api: self) { return nil }
+        do { return try await fetch() }
+        catch {
+            guard managedConnection, userID != nil, !Task.isCancelled, ConnectionRegion.needsCheck(error) else { throw error }
+            return nil
+        }
     }
 
     func saveWeight(kg: Double, date: String, time: String? = nil) async throws -> Weight {
         guard kg.isFinite, kg > 0 else { throw APIError.invalidRequest }
-        let result: WeightEnvelope = try await sendJSON(
-            "weights", method: time == nil ? "POST" : "PUT", body: NewWeight(kg: kg, date: date, time: time)
-        )
-        guard result.weight.date == date, result.weight.time == time else { throw APIError.invalidResponse }
-        return result.weight
+        let item = Weight(id: "offline-" + UUID().uuidString, kg: kg, date: date, time: time)
+        guard case .weight(let saved) = try await OfflineMetrics.shared.submit(.weight(item), api: self)
+        else { throw APIError.invalidResponse }
+        return saved
     }
 
     func deleteWeight(id: String) async throws {
-        try await delete("weights", id: id)
+        _ = try await OfflineMetrics.shared.submit(.removeWeight(id), api: self)
     }
 
     func goals(date: String) async throws -> GoalSnapshot {
         try await diary.goals(date) { [self] in
-            let result: GoalsEnvelope = try await send("goals", query: [
-                .init(name: "date", value: date),
-                .init(name: "timeZone", value: TimeZone.autoupdatingCurrent.identifier),
-            ])
-            return GoalSnapshot(daily: result.goals, current: result.currentGoals ?? result.goals)
+            let remote: GoalSnapshot? = try await metricRead {
+                let result: GoalsEnvelope = try await send("goals", query: [
+                    .init(name: "date", value: date),
+                    .init(name: "timeZone", value: TimeZone.autoupdatingCurrent.identifier),
+                ])
+                return GoalSnapshot(daily: result.goals, current: result.currentGoals ?? result.goals)
+            }
+            if userID != nil, let saved = try await OfflineMetrics.shared.goals(api: self, date: date, remote: remote) {
+                return saved
+            }
+            if let remote { return remote }
+            if let cached = await diary.cachedGoals(date) { return cached }
+            return GoalSnapshot(daily: .standard, current: .standard)
         }
     }
 
     func saveGoals(_ goals: Goals) async throws -> Goals {
-        let update = GoalUpdate(
-            cal: goals.cal, prot: goals.prot, fat: goals.fat, carb: goals.carb,
-            mode: goals.mode,
-            timeZone: TimeZone.autoupdatingCurrent.identifier
-        )
-        let result: GoalsEnvelope = try await sendJSON("goals", method: "PUT", body: update)
-        guard result.goals.hasSameTargets(as: goals) else { throw APIError.goalsNotSaved }
-        await diary.savedGoals(result.goals, today: DiaryDay.key(.now))
-        return result.goals
+        let date = DiaryDay.key(.now)
+        guard case .goals(let saved, _) = try await OfflineMetrics.shared.submit(.goals(goals, date), api: self)
+        else { throw APIError.invalidResponse }
+        await diary.savedGoals(saved, today: date)
+        return saved
+    }
+
+    func remoteRoutineDays(from: String, to: String) async throws -> [RoutineDay] {
+        let result: RoutineDaysEnvelope = try await send("routines", query: [
+            .init(name: "from", value: from), .init(name: "to", value: to),
+        ])
+        return result.days
     }
 
     func routineDays(from: String, to: String) async throws -> [RoutineDay] {
         await HomeActionsHandler.flushMarks(userID: userID)
-        let result: RoutineDaysEnvelope = try await send("routines", query: [
-            .init(name: "from", value: from), .init(name: "to", value: to),
-        ])
-        guard let userID, let edits = await HomeActionsHandler.pending(for: userID) else { return result.days }
-        var days = result.days
+        let remote = try await metricRead { try await remoteRoutineDays(from: from, to: to) }
+        guard let userID else { return remote ?? [] }
+        var days = try await OfflineMetrics.shared.days(api: self, from: from, to: to, remote: remote)
+        guard let edits = await HomeActionsHandler.pending(for: userID) else { return days }
         for edit in edits {
             if let d = days.firstIndex(where: { $0.date == edit.date }),
                let i = days[d].items.firstIndex(where: { $0.id == edit.id }) {
@@ -543,45 +654,84 @@ struct APIClient: Sendable {
     ) async throws -> String {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw APIError.invalidRequest }
-        let result: RoutineIDEnvelope = try await sendJSON(
-            "routines", method: "POST",
-            body: RoutineDraft(title: title, date: date, recurrence: recurrence, weekdays: weekdays)
-        )
-        return result.id
+        let draft = RoutineDraft(title: title, date: date, recurrence: recurrence, weekdays: weekdays)
+        let change = MetricChange.create("offline-" + UUID().uuidString, draft)
+        guard case .create(let id, _) = try await OfflineMetrics.shared.submit(change, api: self)
+        else { throw APIError.invalidResponse }
+        return id
     }
 
     func setRoutineCompletion(id: String, date: String, completed: Bool, timeout: TimeInterval = 60) async throws {
-        let completion = RoutineCompletion(id: id, date: date, completed: completed)
-        _ = try await responseData(
-            "routines/completion", method: "PUT", contentType: "application/json",
-            body: JSONEncoder().encode(completion), timeout: timeout
-        )
+        _ = try await OfflineMetrics.shared.submit(.mark(id, date, completed), api: self, timeout: timeout)
     }
 
     func renameRoutine(id: String, title: String) async throws {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw APIError.invalidRequest }
-        _ = try await responseData(
-            "routines", method: "PATCH", contentType: "application/json",
-            body: JSONEncoder().encode(RoutineRename(id: id, title: title))
-        )
+        _ = try await OfflineMetrics.shared.submit(.rename(id, title), api: self)
     }
 
     func archiveRoutine(id: String, date: String) async throws {
-        _ = try await responseData("routines", method: "DELETE", query: [
-            .init(name: "id", value: id), .init(name: "date", value: date),
-        ])
+        _ = try await OfflineMetrics.shared.submit(.archive(id, date), api: self)
+    }
+
+    func sendMetric(_ change: MetricChange, timeout: TimeInterval) async throws -> MetricChange {
+        switch change {
+        case .weight(let item):
+            let result: WeightEnvelope = try await sendJSON(
+                "weights", method: item.time == nil ? "POST" : "PUT",
+                body: NewWeight(kg: item.kg, date: item.date, time: item.time)
+            )
+            guard result.weight.date == item.date, result.weight.time == item.time else { throw APIError.invalidResponse }
+            return .weight(result.weight)
+        case .removeWeight(let id):
+            try await delete("weights", id: id)
+        case .goals(let goals, let date):
+            let update = GoalUpdate(
+                cal: goals.cal, prot: goals.prot, fat: goals.fat, carb: goals.carb,
+                mode: goals.mode, timeZone: TimeZone.autoupdatingCurrent.identifier
+            )
+            let result: GoalsEnvelope = try await sendJSON("goals", method: "PUT", body: update)
+            guard result.goals.hasSameTargets(as: goals) else { throw APIError.goalsNotSaved }
+            return .goals(result.goals, date)
+        case .create(_, let draft):
+            let result: RoutineIDEnvelope = try await sendJSON("routines", method: "POST", body: draft)
+            return .create(result.id, draft)
+        case .mark(let id, let date, let completed):
+            let completion = RoutineCompletion(id: id, date: date, completed: completed)
+            _ = try await responseData(
+                "routines/completion", method: "PUT", contentType: "application/json",
+                body: JSONEncoder().encode(completion), timeout: timeout
+            )
+        case .rename(let id, let title):
+            _ = try await responseData(
+                "routines", method: "PATCH", contentType: "application/json",
+                body: JSONEncoder().encode(RoutineRename(id: id, title: title))
+            )
+        case .archive(let id, let date):
+            _ = try await responseData("routines", method: "DELETE", query: [
+                .init(name: "id", value: id), .init(name: "date", value: date),
+            ])
+        }
+        return change
     }
 
     func recipes() async throws -> [Recipe] {
-        let result: RecipesEnvelope = try await send("recipes")
-        return result.recipes
+        if replaying || userID == nil {
+            let result: RecipesEnvelope = try await send("recipes")
+            return result.recipes
+        }
+        let remote: RecipesEnvelope? = try await metricRead { try await send("recipes") }
+        return try await OfflineRecipes.shared.list(api: self, remote: remote?.recipes)
     }
 
     func createRecipe(_ draft: RecipeDraft) async throws -> Recipe {
         var normalized = draft
         normalized.name = ProductLimits.name(draft.name)
         guard normalized.name.count >= 2 else { throw APIError.invalidRequest }
+        if !replaying, userID != nil {
+            return try await OfflineRecipes.shared.create(normalized, api: self)
+        }
         let result: RecipeEnvelope = try await sendJSON("recipes", method: "POST", body: normalized)
         return result.recipe
     }
@@ -606,11 +756,16 @@ struct APIClient: Sendable {
             let transcript: String
             let partial: Bool
         }
-        return try await send(
-            "voice-meal", method: "POST", contentType: "application/json",
-            body: JSONEncoder().encode(Draft(transcript: transcript, partial: partial)),
-            timeout: partial ? 12 : 30
-        )
+        do {
+            return try await send(
+                "voice-meal", method: "POST", contentType: "application/json",
+                body: JSONEncoder().encode(Draft(transcript: transcript, partial: partial)),
+                timeout: partial ? 12 : 30
+            )
+        } catch {
+            guard managedConnection, !Task.isCancelled, ConnectionRegion.needsCheck(error) else { throw error }
+            return VoiceMeal.local(transcript)
+        }
     }
 
     func parseVoiceMeal(
@@ -667,6 +822,31 @@ struct APIClient: Sendable {
     }
 
     private func responseData(
+        _ path: String,
+        method: String,
+        query: [URLQueryItem] = [],
+        contentType: String? = nil,
+        body: Data? = nil,
+        timeout: TimeInterval = 60
+    ) async throws -> Data {
+        if managedConnection, !replaying, !path.hasPrefix("auth/"),
+           await ConnectionPresenter.shared.isOffline { throw APIError.noReadyRoute }
+        let data: Data
+        do {
+            data = try await transport(
+                path, method: method, query: query, contentType: contentType, body: body, timeout: timeout
+            )
+            if managedConnection { await ConnectionPresenter.shared.restored() }
+        } catch {
+            if managedConnection, !Task.isCancelled, ConnectionRegion.needsCheck(error) {
+                await ConnectionPresenter.shared.failed()
+            }
+            throw error
+        }
+        return data
+    }
+
+    private func transport(
         _ path: String,
         method: String,
         query: [URLQueryItem] = [],

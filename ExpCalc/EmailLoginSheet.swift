@@ -178,7 +178,7 @@ struct EmailLoginSheet: View {
                     retryAt = Date.now.addingTimeInterval(TimeInterval(limit.seconds))
                     failure = "Слишком много попыток. Попробуйте позже."
                 } else {
-                    failure = error.localizedDescription
+                    failure = ConnectionRegion.inlineMessage(for: error)
                 }
             }
         }

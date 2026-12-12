@@ -24,6 +24,10 @@ actor APIRoutes {
         URL(string: "https://api-kz-cf.expotion.tech")!,
         URL(string: "https://api-reserve.expotion.tech")!,
         URL(string: "https://api-reserve-cf.expotion.tech")!,
+        URL(string: "https://api-relay.expotion.tech")!,
+        URL(string: "https://api-relay-cf.expotion.tech")!,
+        URL(string: "https://api-zrh.expotion.tech")!,
+        URL(string: "https://api-zrh-cf.expotion.tech")!,
     ]
 
     static let production: APIRoutes = {
@@ -174,7 +178,7 @@ actor APIRoutes {
         notifyWaiters()
     }
 
-    private static func probeReadiness(_ origin: URL) async -> Bool {
+    static func probeReadiness(_ origin: URL) async -> Bool {
         let url = origin.appending(path: "_expotion/ready")
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
         request.httpShouldHandleCookies = false

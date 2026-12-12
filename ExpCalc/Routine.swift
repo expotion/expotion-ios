@@ -87,6 +87,10 @@ struct RoutineView<Header: View>: View {
             await load(window)
             await loadChartHistory()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .offlineSyncFinished)) { _ in
+            revision += 1
+            historyRetry += 1
+        }
         .task(id: historyRetry) { await loadChartHistory() }
         .task(id: RoutineRequest(window: window, revision: revision, active: scenePhase == .active)) {
             if scenePhase == .active { await load(window) }
@@ -331,7 +335,7 @@ struct RoutineView<Header: View>: View {
             historyEdits.removeAll()
             chartHistory = fetched
         } catch {
-            guard !Task.isCancelled, historyLoad == token else { return }
+            guard !Task.isCancelled, historyLoad == token, !ConnectionRegion.needsCheck(error) else { return }
             historyError = "Не удалось загрузить всю историю"
         }
     }
@@ -361,7 +365,7 @@ struct RoutineView<Header: View>: View {
             loadedWindow = request
         } catch {
             guard !Task.isCancelled, activeLoad == token, request == window else { return }
-            loadError = error.localizedDescription
+            loadError = ConnectionRegion.inlineMessage(for: error)
         }
     }
 
@@ -389,7 +393,7 @@ struct RoutineView<Header: View>: View {
                 if historyLoad != nil { historyEdits[date, default: [:]][item.id] = completed }
                 savedCompletion = true
             } catch {
-                mutationError = error.localizedDescription
+                mutationError = ConnectionRegion.inlineMessage(for: error)
             }
         }
     }
@@ -407,7 +411,7 @@ struct RoutineView<Header: View>: View {
                 onMutation()
             } catch {
                 working = false
-                mutationError = error.localizedDescription
+                mutationError = ConnectionRegion.inlineMessage(for: error)
             }
         }
     }
@@ -529,7 +533,7 @@ private struct RoutineEditor: View {
                 try await save(cleanTitle, recurrence, recurrence == .daily && weekdays.count < 7 ? weekdays.sorted() : nil)
                 dismiss()
             } catch {
-                issue = error.localizedDescription
+                issue = ConnectionRegion.inlineMessage(for: error)
             }
         }
     }

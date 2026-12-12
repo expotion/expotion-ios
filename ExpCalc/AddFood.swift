@@ -33,8 +33,7 @@ struct AddFoodView: View {
     @State private var catalog: [Product] = []
     @State private var catalogQuery: String?
     @State private var catalogRefreshing = false
-    @State private var searchError: String?
-    @State private var recentError: String?
+    @State private var history: [Product] = []
     @State private var recentLoading = true
     @State private var path: [FoodSelection]
     @State private var sheet: FoodSheet?
@@ -95,7 +94,11 @@ struct AddFoodView: View {
 
     private var results: [Product] {
         let recent = Self.uniqueProducts(in: recentEntries.filter { !deletionUndo.isHidden(.meal($0.id)) })
-        guard !term.isEmpty else { return recent }
+        guard !term.isEmpty else {
+            if recent.isEmpty { return history }
+            let ids = Set(recent.map(\.id))
+            return recent + history.filter { !ids.contains($0.id) }
+        }
         let matchingCatalog = catalogQuery == term ? catalog : []
         if BarcodeQuery.exactCode(term) != nil { return matchingCatalog }
         let catalogByID = Dictionary(matchingCatalog.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -125,7 +128,13 @@ struct AddFoodView: View {
                         if collecting { returnToSearch() } else { close() }
                     })
                 }
-                .task { await loadRecent() }
+                .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
+                    retry += 1
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .offlineSyncFinished)) { _ in
+                    retry += 1
+                }
+                .task(id: retry) { await loadRecent() }
                 .task(id: SearchRequest(query: term, retry: retry)) { await search(term) }
                 .onChange(of: term) { _, _ in
                     hasScrolledSearch = false
@@ -370,7 +379,8 @@ struct AddFoodView: View {
                 close()
             } catch {
                 if count != basket.items.count { onSaved() }
-                finishError = "Осталось сохранить: \(basket.items.count). \(error.localizedDescription)"
+                guard let message = ConnectionRegion.inlineMessage(for: error) else { return }
+                finishError = "Осталось сохранить: \(basket.items.count). \(message)"
             }
         }
     }
@@ -474,16 +484,9 @@ struct AddFoodView: View {
     private var searchContent: some View {
         let products = results
         return LazyVStack(alignment: .leading, spacing: ExpCalcStyle.productCardSpacing) {
-            if let searchError, !term.isEmpty, catalogQuery == term {
-                Text(searchError).foregroundStyle(.secondary)
-                Button("Повторить поиск") { retry += 1 }.buttonStyle(.glass).tint(.primary)
-            } else if let recentError, term.isEmpty {
-                Text(recentError).foregroundStyle(.secondary)
-            }
-
             if !products.isEmpty {
                 if term.isEmpty {
-                    Text("За последние 14 дней")
+                    Text("История продуктов")
                         .expFont(.caption, weight: .medium).foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                 }
@@ -493,8 +496,8 @@ struct AddFoodView: View {
             } else if (term.isEmpty && recentLoading) || (!term.isEmpty && (catalogRefreshing || catalogQuery != term)) {
                 ProgressView(term.isEmpty ? "Загружаем историю" : "Ищем продукты")
                     .frame(maxWidth: .infinity).padding(.vertical, 45)
-            } else if term.isEmpty ? recentError == nil : searchError == nil {
-                Text(term.isEmpty ? "За последние 14 дней продуктов нет" : "По запросу «\(term)» ничего нет")
+            } else {
+                Text(term.isEmpty ? "В истории пока нет продуктов" : "По запросу «\(term)» ничего нет")
                     .expFont(.subheadline).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).multilineTextAlignment(.center)
                     .padding(.vertical, 45)
@@ -546,21 +549,35 @@ struct AddFoodView: View {
     }
 
     private func loadRecent() async {
-        defer { recentLoading = false }
-        let today = Date.now
-        let todayKey = DiaryDay.key(today)
-        let from = Calendar.current.date(byAdding: .day, value: -13, to: today) ?? today
-        recentError = nil
-        let cached = await api.diary.recentEntries(from: DiaryDay.key(from), through: todayKey)
-        if !cached.isEmpty, !Task.isCancelled { recentEntries = cached }
+        defer { if !Task.isCancelled { recentLoading = false } }
+        let today = DiaryDay.key(.now)
+        let cache = LocalCatalog.shared
+        let saved = await cache.search("", api: api)
+        let pending = await OfflineStore.shared.products(api: api)
+        guard !Task.isCancelled else { return }
+        var seen = Set<String>()
+        history = (pending.reversed() + saved).filter { seen.insert($0.id).inserted }
+        if history.isEmpty {
+            let recent = await api.diary.recentEntries(from: "0001-01-01", through: today)
+            if !Task.isCancelled { recentEntries = recent }
+        }
+        let start = await cache.historyStart(api: api, through: today)
+        guard !Task.isCancelled, !(await OfflineStore.shared.isOffline(api: api)) else { return }
         do {
+            // The first successful range request seeds the full index. An inclusive
+            // cursor keeps same-day meals up to date without reloading years of data.
+            let rows = try await api.entries(from: start, to: today)
             try Task.checkCancellation()
-            let entries = try await api.entries(from: DiaryDay.key(from), to: todayKey)
-            try Task.checkCancellation()
-            recentEntries = entries
-        } catch where !Task.isCancelled {
-            recentError = "История недоступна. Можно искать по каталогу."
-        } catch {}
+            await cache.storeEntries(rows, api: api, syncedThrough: today)
+            let refreshed = await cache.search("", api: api)
+            let unsynced = await OfflineStore.shared.products(api: api)
+            guard !Task.isCancelled else { return }
+            seen.removeAll()
+            recentEntries = []
+            history = (unsynced.reversed() + refreshed).filter { seen.insert($0.id).inserted }
+        } catch {
+            // ConnectionPresenter owns network errors. Keep the existing index visible.
+        }
     }
 
     private static func uniqueProducts(in entries: [Entry]) -> [Product] {
@@ -572,15 +589,27 @@ struct AddFoodView: View {
 
     private func search(_ query: String) async {
         guard !Task.isCancelled, query == term else { return }
-        if catalogQuery == query, !catalogRefreshing, searchError == nil { return }
         let cache = ProductSearchCache.shared
-        catalog = cache.preview(query, userID: api.userID)
+        let owner = api.userID.map { "\(api.cacheEnvironment):\($0)" }
+        let preview = cache.preview(query, userID: owner)
+        catalog = preview
         catalogQuery = query
-        searchError = nil
         catalogRefreshing = !query.isEmpty
         guard !query.isEmpty else { return }
 
         let code = BarcodeQuery.exactCode(query)
+        let saved = await LocalCatalog.shared.search(query, api: api)
+        let pending = await OfflineStore.shared.products(api: api)
+        guard !Task.isCancelled, query == term else { return }
+        if let code {
+            catalog = pending.first { $0.barcode == code }.map { [$0] } ?? saved
+        } else {
+            catalog = mergeProductSearch(recent: pending + saved, catalog: preview, query: query)
+        }
+        defer {
+            if !Task.isCancelled, query == term { catalogRefreshing = false }
+        }
+        guard !(await OfflineStore.shared.isOffline(api: api)) else { return }
         do {
             try await Task.sleep(for: .milliseconds(220))
             let products: [Product]
@@ -590,14 +619,14 @@ struct AddFoodView: View {
                 products = try await api.searchProducts(query: query)
             }
             guard !Task.isCancelled, query == term else { return }
-            if code == nil { cache.store(products, query: query, userID: api.userID) }
-            catalog = products
-            catalogRefreshing = false
+            if code == nil {
+                cache.store(products, query: query, userID: owner)
+                catalog = mergeProductSearch(recent: pending, catalog: products + saved, query: query)
+            } else {
+                catalog = products
+            }
         } catch {
-            guard !Task.isCancelled, query == term else { return }
-            // Keep usable local matches visible when the refresh fails.
-            searchError = "Каталог недоступен."
-            catalogRefreshing = false
+            // A failed refresh never clears offline matches or presents a second error.
         }
     }
 
@@ -655,7 +684,7 @@ struct AddFoodView: View {
                     presentBarcodeEditor(barcode, label: label)
                 }
             } catch where !Task.isCancelled {
-                actionError = error.localizedDescription
+                actionError = ConnectionRegion.inlineMessage(for: error)
             } catch {}
         }
     }
@@ -1209,7 +1238,7 @@ private struct FoodAmountForm: View {
         Task {
             defer { saving = false }
             do { try await operation() }
-            catch { failure = error.localizedDescription }
+            catch { failure = ConnectionRegion.inlineMessage(for: error) }
         }
     }
 }
@@ -1462,7 +1491,7 @@ struct ProductEditorView: View {
                 }
                 .buttonStyle(.glass)
                 .tint(.primary)
-                .disabled(cleanName.count < 2 || saving || estimating)
+                .disabled(cleanName.count < 2 || saving || estimating || ConnectionPresenter.shared.isOffline)
 
                 if let estimateNote { Text(estimateNote).expFont(.footnote).foregroundStyle(.secondary) }
                 VStack(alignment: .leading, spacing: 9) {
@@ -1700,7 +1729,7 @@ struct ProductEditorView: View {
                 else { useBarcode(code); applyLabel(label) }
             } catch where !Task.isCancelled {
                 barcodeTask = nil
-                barcodeFailure = error.localizedDescription
+                barcodeFailure = ConnectionRegion.inlineMessage(for: error)
             } catch {}
         }
     }
@@ -1813,7 +1842,7 @@ struct ProductEditorView: View {
                 }
                 estimateNote = [confidence, result.notes ?? "Проверь значения перед сохранением."]
                     .joined(separator: ". ")
-            } catch { failure = error.localizedDescription }
+            } catch { failure = ConnectionRegion.inlineMessage(for: error) }
         }
     }
 
@@ -1826,7 +1855,7 @@ struct ProductEditorView: View {
             do {
                 let product = try await api.createProduct(draft)
                 onSaved(product)
-            } catch { failure = error.localizedDescription }
+            } catch { failure = ConnectionRegion.inlineMessage(for: error) }
         }
     }
 }
