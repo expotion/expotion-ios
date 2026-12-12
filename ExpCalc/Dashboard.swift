@@ -273,7 +273,6 @@ private struct WeightArchive: View {
     let delete: (Weight) -> Void
     let saved: (Weight) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var todayRequest = 0
     @State private var editor: Editor?
 
     private enum Editor: Identifiable {
@@ -290,10 +289,8 @@ private struct WeightArchive: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("История веса").expFont(.headline).accessibilityAddTraits(.isHeader)
+                Text("История веса").expFont(.title3, weight: .semibold).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Сегодня") { day = .now; todayRequest += 1 }
-                    .foregroundStyle(ExpCalcStyle.green)
                 ExpIconButton(title: "Закрыть историю веса", icon: "xmark") { dismiss() }
                     .accessibilityIdentifier("weight.archive.close")
             }
@@ -301,7 +298,7 @@ private struct WeightArchive: View {
             ScrollView {
                 VStack(spacing: 14) {
                     VStack(spacing: 4) {
-                        NativeWeightCalendar(day: $day, latest: groups.compactMapValues { $0.last?.kg }, todayRequest: todayRequest)
+                        NativeWeightCalendar(day: $day, latest: groups.compactMapValues { $0.last?.kg })
                         Text("Под датой — последний вес за день, кг").expFont(.footnote).foregroundStyle(.secondary)
                     }
                     .weightCard(padding: 12)
@@ -371,7 +368,6 @@ private struct WeightArchive: View {
 private struct NativeWeightCalendar: UIViewRepresentable {
     @Binding var day: Date
     let latest: [String: Double]
-    let todayRequest: Int
 
     private static var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -406,13 +402,12 @@ private struct NativeWeightCalendar: UIViewRepresentable {
     func updateUIView(_ view: UICalendarView, context: Context) {
         let old = context.coordinator.parent
         context.coordinator.parent = self
-        let jump = old.todayRequest != todayRequest
         let selection = view.selectionBehavior as? UICalendarSelectionSingleDate
         let currentDate = selection?.selectedDate.flatMap { Self.calendar.date(from: $0) }
-        if jump || currentDate.map({ !Self.calendar.isDate($0, inSameDayAs: day) }) != false {
-            let selected = Self.components(jump ? .now : min(day, .now))
-            view.setVisibleDateComponents(selected, animated: jump)
-            selection?.setSelected(selected, animated: jump)
+        if currentDate.map({ !Self.calendar.isDate($0, inSameDayAs: day) }) != false {
+            let selected = Self.components(min(day, .now))
+            view.setVisibleDateComponents(selected, animated: false)
+            selection?.setSelected(selected, animated: false)
         }
         if old.latest != latest {
             let changed = Set(old.latest.keys).union(latest.keys).filter { old.latest[$0] != latest[$0] }
