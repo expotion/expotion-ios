@@ -69,8 +69,10 @@ actor DiaryCache {
     func recordServings(_ product: Product, requested: [ProductServing]?) -> Product {
         guard !retired else { return product }
         restore()
-        if let requested, !requested.isEmpty, product.servings?.isEmpty != false {
-            localServings[product.id] = requested
+        if let requested {
+            let returned = product.servings ?? []
+            let missing = returned.isEmpty ? requested : requested.filter { $0.customName != nil && !returned.contains($0) }
+            localServings[product.id] = missing.isEmpty ? nil : missing
             try? saveServings()
         }
         return resolvedProduct(product)
@@ -85,13 +87,17 @@ actor DiaryCache {
 
     private func resolvedProduct(_ product: Product) -> Product {
         guard let fallback = localServings[product.id] else { return product }
-        if product.servings?.isEmpty == false {
-            localServings[product.id] = nil
-            try? saveServings()
-            return product
+        let returned = product.servings ?? []
+        let missing = returned.isEmpty ? fallback : fallback.filter { unit in
+            unit.customName != nil && !returned.contains { $0.key == unit.key }
         }
+        if missing != fallback {
+            localServings[product.id] = missing.isEmpty ? nil : missing
+            try? saveServings()
+        }
+        guard !missing.isEmpty else { return product }
         var result = product
-        result.servings = fallback
+        result.servings = returned + missing
         return result
     }
 

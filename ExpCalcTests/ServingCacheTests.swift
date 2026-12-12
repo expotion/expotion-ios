@@ -38,6 +38,18 @@ struct ServingCacheTests {
         #expect(await open().resolveServings([product]) == [product])
     }
 
+    @Test func namedServingSurvivesPresetOnlyServer() async {
+        let cache = DiaryCache(userID: nil, environment: "test")
+        let custom = ProductServing(key: "custom:Моя миска", quantity: 1, grams: 75)
+        var server = product
+        server.servings = units
+        let saved = await cache.recordServings(server, requested: units + [custom])
+        #expect(saved.servings == units + [custom])
+        #expect(await cache.resolveServings([server]) == [saved])
+        server.servings = units + [ProductServing(key: custom.key, quantity: 1, grams: 120)]
+        #expect(await cache.resolveServings([server]) == [server])
+    }
+
     @Test func acceptedServerUnitsTakePriority() async {
         let cache = DiaryCache(userID: nil, environment: "test")
         var saved = product

@@ -251,6 +251,58 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testCustomServing() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "NO"]
+        app.launch()
+        app.buttons["meal.add.breakfast"].tap()
+        let search = app.textFields["foodSearch"]
+        assertSearchAboveKeyboard(search, in: app)
+        search.typeText("grech")
+        app.buttons["food.result.buckwheat"].tap()
+        let amount = app.textFields["foodAmount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        amount.typeText("150")
+        let picker = app.segmentedControls["food.meal"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertEqual(picker.buttons.count, 4)
+        XCTAssertTrue(picker.buttons["Завтрак"].isSelected)
+        picker.buttons["Перекус"].tap()
+        XCTAssertTrue(picker.buttons["Перекус"].isSelected)
+        app.buttons["food.editCopy"].tap()
+        let name = app.textFields["newProduct.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Гречка")
+        XCTAssertFalse(app.textFields["newProduct.barcode"].exists)
+        let addUnit = app.buttons["newProduct.addServing"]
+        if !addUnit.isHittable { app.swipeUp() }
+        addUnit.tap()
+        app.buttons["Своё название порции"].firstMatch.tap()
+        let title = app.textFields["newProduct.servingName"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText("My Bowl")
+        let grams = app.textFields["newProduct.customWeight"]
+        grams.tap()
+        grams.typeText("75")
+        let save = app.buttons["saveNewProduct"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        let portion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "My Bowl", "75")).firstMatch
+        XCTAssertTrue(portion.waitForExistence(timeout: 6))
+        portion.tap()
+        XCTAssertEqual(app.textFields["foodAmount"].value as? String, "2")
+        XCTAssertTrue(picker.buttons["Перекус"].isSelected)
+        let add = app.buttons["saveFoodAmount"]
+        if !add.isHittable { app.swipeUp() }
+        add.tap()
+        let basket = app.buttons["food.basket"]
+        XCTAssertTrue(basket.waitForExistence(timeout: 5))
+        XCTAssertEqual(basket.value as? String, "1")
+    }
+
+    @MainActor
     func testCopyProductAndSelectSnack() {
         continueAfterFailure = false
         let app = XCUIApplication()

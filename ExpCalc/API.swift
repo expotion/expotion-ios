@@ -21,6 +21,12 @@ struct Product: Codable, Hashable, Identifiable, Sendable {
 }
 
 struct ProductServing: Codable, Hashable, Sendable {
+    static let customPrefix = "custom:"
+    var customName: String? {
+        guard key.hasPrefix(Self.customPrefix) else { return nil }
+        return String(key.dropFirst(Self.customPrefix.count))
+    }
+
     let key: String
     let quantity: Double
     let grams: Double
@@ -387,7 +393,16 @@ struct APIClient: Sendable {
             calories: draft.caloriesPer100g, protein: draft.proteinPer100g,
             fat: draft.fatPer100g, carbs: draft.carbsPer100g
         ) else { throw APIError.invalidProductNutrition }
-        let result: ProductEnvelope = try await sendJSON("products", method: "POST", body: normalized)
+        let result: ProductEnvelope
+        do {
+            result = try await sendJSON("products", method: "POST", body: normalized)
+        } catch APIError.failed(status: 400, message: "Проверьте типы, количество и вес порций")
+            where normalized.servings?.contains(where: { $0.customName != nil }) == true {
+            // Preset-only servers reject custom keys before writing. Keep those units on device.
+            var legacy = normalized
+            legacy.servings = normalized.servings?.filter { $0.customName == nil }
+            result = try await sendJSON("products", method: "POST", body: legacy)
+        }
         guard result.product.id != draft.copyOf else { throw APIError.invalidResponse }
         return await diary.recordServings(result.product, requested: normalized.servings)
     }

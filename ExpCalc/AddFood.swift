@@ -266,7 +266,7 @@ struct AddFoodView: View {
             onBack: onBack,
             onClose: onClose,
             draftGrams: $draftGrams, draftMeal: $draftMeal
-        ) { grams, meal in
+        ) { product, grams, meal in
             if collecting {
                 self.meal = meal
                 basket.add(product, grams: grams)
@@ -734,7 +734,6 @@ struct EditFoodEntryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var replacement: Product?
     @State private var choosingProduct = false
-    @State private var copySource: Product?
 
     private var product: Product { replacement ?? entry.product }
 
@@ -746,7 +745,7 @@ struct EditFoodEntryView: View {
                 buttonTitle: "Сохранить",
                 initialGrams: entry.grams,
                 initialMeal: entry.resolvedMeal ?? .breakfast,
-                editCopy: { copySource = $0 },
+                onCopy: { replacement = $0 },
                 diary: PortionDiary(api: api, day: entry.date, excludedEntryID: entry.id),
                 onBack: { choosingProduct = true },
                 onClose: { dismiss() },
@@ -757,19 +756,12 @@ struct EditFoodEntryView: View {
                     }
                     dismiss()
                 }
-            ) { grams, meal in
+            ) { product, grams, meal in
                 let productID = product.id == entry.product.id ? nil : product.id
                 _ = try await api.updateEntry(id: entry.id, grams: grams, productID: productID, mealType: meal)
                 onSaved()
                 dismiss()
             }
-        }
-        .sheet(item: $copySource) { source in
-            ProductEditorView(api: api, day: entry.date, copyFrom: source) { created in
-                replacement = created
-                copySource = nil
-            }
-            .presentationBackground(ExpCalcStyle.canvas)
         }
         .sheet(isPresented: $choosingProduct) {
             AddFoodView(api: api, day: entry.date, onProductSelected: { replacement = $0 }, onSaved: {})
@@ -818,7 +810,10 @@ struct MealPicker: View {
 
 private struct FoodAmountForm: View {
     @Environment(RecordDeletionUndo.self) private var deletionUndo
-    let product: Product
+    private let original: Product
+    @State private var copySource: Product?
+    @State private var edited: Product?
+    private var product: Product { edited ?? original }
     let title: String
     let buttonTitle: String
     let diary: PortionDiary
@@ -826,8 +821,8 @@ private struct FoodAmountForm: View {
     let backToDraft: Bool
     let onClose: () -> Void
     let onDelete: (() async throws -> Void)?
-    let onSubmit: (Double, MealType) async throws -> Void
-    let editCopy: ((Product) -> Void)?
+    let onSubmit: (Product, Double, MealType) async throws -> Void
+    let onCopy: ((Product) -> Void)?
     let initialMeal: MealType?
     @State private var chosenMeal: MealType?
     @Binding private var draftMeal: MealType?
@@ -850,7 +845,7 @@ private struct FoodAmountForm: View {
         buttonTitle: String,
         initialGrams: Double? = nil,
         initialMeal: MealType? = nil,
-        editCopy: ((Product) -> Void)? = nil,
+        onCopy: ((Product) -> Void)? = nil,
         diary: PortionDiary,
         onBack: (() -> Void)? = nil,
         backToDraft: Bool = false,
@@ -858,9 +853,9 @@ private struct FoodAmountForm: View {
         onDelete: (() async throws -> Void)? = nil,
         draftGrams: Binding<String?> = .constant(nil),
         draftMeal: Binding<MealType?> = .constant(nil),
-        onSubmit: @escaping (Double, MealType) async throws -> Void
+        onSubmit: @escaping (Product, Double, MealType) async throws -> Void
     ) {
-        self.product = product
+        self.original = product
         self.title = title
         self.buttonTitle = buttonTitle
         self.diary = diary
@@ -870,7 +865,7 @@ private struct FoodAmountForm: View {
         self.onDelete = onDelete
         self.onSubmit = onSubmit
         self.initialMeal = initialMeal ?? diary.api.selectedMeal
-        self.editCopy = editCopy
+        self.onCopy = onCopy
         _draftMeal = draftMeal
         _chosenMeal = State(initialValue: draftMeal.wrappedValue)
         _draftGrams = draftGrams
@@ -903,18 +898,16 @@ private struct FoodAmountForm: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .top, spacing: 8) {
                         FoodProductTitle(product: product)
-                        if let editCopy {
-                            Spacer(minLength: 0)
-                            ExpIconButton(title: "Редактировать копию продукта", icon: "pencil", size: ExpCalcStyle.dayControlSize) {
-                                amountFocused = false
-                                var source = product
-                                source.serving = defaultServing
-                                source.servings = servingOptions
-                                editCopy(source)
-                            }
-                            .accessibilityIdentifier("food.editCopy")
-                            .disabled(saving)
+                        Spacer(minLength: 0)
+                        ExpIconButton(title: "Редактировать копию продукта", icon: "pencil", size: ExpCalcStyle.dayControlSize) {
+                            amountFocused = false
+                            var source = product
+                            source.serving = defaultServing
+                            source.servings = servingOptions
+                            copySource = source
                         }
+                        .accessibilityIdentifier("food.editCopy")
+                        .disabled(saving)
                     }
                     FoodProductNutrients(product: product, serving: defaultServing)
                 }
@@ -991,6 +984,13 @@ private struct FoodAmountForm: View {
         .submitLabel(.return)
         .onSubmit(save)
         .interactiveDismissDisabled(saving)
+        .sheet(item: $copySource) { source in
+            ProductEditorView(api: diary.api, day: diary.day, copyFrom: source) { created in
+                if let onCopy { onCopy(created) } else { edited = created }
+                copySource = nil
+            }
+            .presentationBackground(ExpCalcStyle.canvas)
+        }
         .onChange(of: product.id) {
             if let actual = amount { grams = formatServingNumber(actual) }
             selectedServing = nil
@@ -1185,7 +1185,7 @@ private struct FoodAmountForm: View {
     private func save() {
         guard let amount else { return }
         let meal = chosenMeal ?? initialMeal ?? MealType.inferred(at: .now)
-        submit { try await onSubmit(amount, meal) }
+        submit { try await onSubmit(product, amount, meal) }
     }
 
     private func submit(_ operation: @escaping () async throws -> Void) {
@@ -1252,6 +1252,7 @@ struct ProductEditorView: View {
     @State private var barcode: String
     @State private var brand = ""
     @State private var servings: [ServingField] = []
+    @State private var editorScroll = ScrollPosition()
     @State private var nutrition: [NutritionInput: String] = [:]
     @State private var overlongNutritionFields: Set<NutritionInput> = []
     @State private var inferredField: NutritionInput?
@@ -1267,7 +1268,7 @@ struct ProductEditorView: View {
     @FocusState private var focusedField: EditorField?
 
     private enum EditorField: Hashable {
-        case name, brand, barcode, nutrition(NutritionInput), serving(String)
+        case name, brand, barcode, nutrition(NutritionInput), serving(String), servingName(String)
     }
 
     init(
@@ -1306,7 +1307,7 @@ struct ProductEditorView: View {
 
     private var draft: ProductDraft? {
         let units = servings.compactMap(\.value)
-        guard !cleanName.isEmpty, units.count == servings.count,
+        guard !cleanName.isEmpty, units.count == servings.count, !hasDuplicateUnit,
               let kcal = nutritionValue(.energy),
               let protein = nutritionValue(.protein),
               let fat = nutritionValue(.fat),
@@ -1468,6 +1469,15 @@ struct ProductEditorView: View {
             }
             .padding(18)
         }
+        .scrollPosition($editorScroll)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.visibleRect.height } action: { old, new in
+            if new < old, case .servingName = focusedField {
+                editorScroll.scrollTo(edge: .bottom)
+            }
+        }
+        .onChange(of: servings.count) { old, new in
+            if new > old { editorScroll.scrollTo(edge: .bottom) }
+        }
         .background(FoodSurface.canvas.ignoresSafeArea())
         .submitLabel(.return)
         .onSubmit(save)
@@ -1481,14 +1491,25 @@ struct ProductEditorView: View {
         ]
         let id: String
         var grams = ""
+        var customName: String? = nil
 
         var title: String {
+            if let customName { return nonemptyFoodText(customName) ?? "Название порции" }
             let name = ProductServing(key: id, quantity: 1, grams: 1).name
             return name.prefix(1).uppercased() + name.dropFirst()
         }
 
-        var value: ProductServing? {
+        var weight: Double? {
             guard grams.count <= 24, let mass = foodNumber(grams), mass > 0, mass <= 100_000 else { return nil }
+            return mass
+        }
+
+        var value: ProductServing? {
+            guard let mass = weight else { return nil }
+            if let customName {
+                guard let name = nonemptyFoodText(customName) else { return nil }
+                return ProductServing(key: ProductServing.customPrefix + name, quantity: 1, grams: mass)
+            }
             return ProductServing(key: id, quantity: 1, grams: mass)
         }
 
@@ -1496,12 +1517,19 @@ struct ProductEditorView: View {
             var fields: [ServingField] = []
             for serving in [product.serving].compactMap({ $0 }) + (product.servings ?? []) {
                 let key = ["each", "whole"].contains(serving.key) ? "piece" : serving.key
-                guard keys.contains(key), !fields.contains(where: { $0.id == key }),
+                guard keys.contains(key) || serving.customName != nil, !fields.contains(where: { $0.id == key }),
                       let mass = serving.gramsPerUnit else { continue }
-                fields.append(ServingField(id: key, grams: mass.formatted(.number.grouping(.never))))
+                fields.append(ServingField(id: key, grams: mass.formatted(.number.grouping(.never)), customName: serving.customName))
             }
             return fields
         }
+    }
+
+    private var hasDuplicateUnit: Bool {
+        let titles = servings.map { field in
+            field.customName.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? field.title
+        }.filter { !$0.isEmpty }.map { $0.lowercased() }
+        return Set(titles).count != titles.count
     }
 
     private var servingEditor: some View {
@@ -1514,12 +1542,21 @@ struct ProductEditorView: View {
             ForEach($servings) { $field in
                 let key = field.id
                 let title = field.title
+                if field.customName != nil {
+                    TextField("Название порции", text: Binding(
+                        get: { field.customName ?? "" },
+                        set: { field.customName = String($0.filter { !$0.isNewline && !$0.unicodeScalars.contains { $0.properties.generalCategory == .control } }.prefix(32)) }
+                    ))
+                    .focused($focusedField, equals: .servingName(key))
+                    .accessibilityIdentifier("newProduct.servingName")
+                    .expInputSurface()
+                }
                 HStack(spacing: 8) {
                     let layout = dynamicType.isAccessibilitySize
                         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                         : AnyLayout(HStackLayout(spacing: 8))
                     layout {
-                        Text(title).expFont(.subheadline)
+                        Text(field.customName == nil ? title : "Вес").expFont(.subheadline)
                         HStack(spacing: 6) {
                             TextField("Вес", text: $field.grams, prompt: Text("0"))
                                 .keyboardType(.decimalPad)
@@ -1527,14 +1564,14 @@ struct ProductEditorView: View {
                                 .multilineTextAlignment(.trailing)
                                 .focused($focusedField, equals: .serving(key))
                                 .accessibilityLabel("Вес в граммах · \(title)")
-                                .accessibilityIdentifier("newProduct.serving.\(key)")
+                                .accessibilityIdentifier(field.customName == nil ? "newProduct.serving.\(key)" : "newProduct.customWeight")
                             Text("г").foregroundStyle(.secondary)
                         }
                         .frame(minWidth: 84)
                     }
                     .expInputSurface()
                     Button(role: .destructive) {
-                        if focusedField == .serving(key) { focusedField = nil }
+                        if focusedField == .serving(key) || focusedField == .servingName(key) { focusedField = nil }
                         servings.removeAll { $0.id == key }
                     } label: {
                         Image(systemName: "minus.circle").font(.title3)
@@ -1544,13 +1581,22 @@ struct ProductEditorView: View {
                     .foregroundStyle(.red)
                     .accessibilityLabel("Удалить · \(title)")
                 }
-                if field.value == nil && !field.grams.isEmpty {
+                if field.weight == nil && !field.grams.isEmpty {
                     Text("Укажи вес больше 0 и до 100 000 г.")
                         .expFont(.footnote).foregroundStyle(.red)
                 }
             }
+            if hasDuplicateUnit {
+                Text("Такое название порции уже есть.").expFont(.footnote).foregroundStyle(.red)
+            }
             if servings.count < ServingField.keys.count {
                 Menu {
+                    Button("Своё название порции") {
+                        let key = UUID().uuidString
+                        servings.append(ServingField(id: key, customName: ""))
+                        focusedField = .servingName(key)
+                    }
+                    Divider()
                     ForEach(ServingField.keys, id: \.self) { key in
                         if !servings.contains(where: { $0.id == key }) {
                             let field = ServingField(id: key)
@@ -1561,11 +1607,12 @@ struct ProductEditorView: View {
                         }
                     }
                 } label: {
-                    Label("Добавить порцию", systemImage: "plus")
+                    Label("Создать порцию", systemImage: "plus")
                         .frame(maxWidth: .infinity, minHeight: 29)
                 }
                 .buttonStyle(.glass)
                 .tint(.primary)
+                .menuOrder(.fixed)
                 .accessibilityIdentifier("newProduct.addServing")
             }
         }
@@ -1621,7 +1668,7 @@ struct ProductEditorView: View {
             onBack: { existingProduct = nil },
             backToDraft: true,
             onClose: { existingProduct = nil }
-        ) { grams, meal in
+        ) { product, grams, meal in
             _ = try await api.forMeal(meal).addEntry(productID: product.id, grams: grams, date: day)
             existingProduct = nil
             onPortionSaved()
@@ -1875,7 +1922,7 @@ extension ProductServing {
     var name: String { names.0 }
 
     var unitLabel: String {
-        "\(name.capitalized) · \(formatServingNumber(gramsPerUnit ?? 0)) г"
+        "\(customName ?? name.capitalized) · \(formatServingNumber(gramsPerUnit ?? 0)) г"
     }
 
     var defaultLabel: String {
@@ -1893,7 +1940,8 @@ extension ProductServing {
     }
 
     private var names: (String, String, String) {
-        switch key {
+        if let customName { return (customName, customName, customName) }
+        return switch key {
         case "slice": ("кусочек", "кусочка", "кусочков")
         case "piece", "each", "whole": ("штука", "штуки", "штук")
         case "package": ("упаковка", "упаковки", "упаковок")
