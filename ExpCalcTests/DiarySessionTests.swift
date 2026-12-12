@@ -37,8 +37,17 @@ struct DiarySessionTests {
             let account = make()
             await account.start()
             #expect(account.account == session.account)
-            await account.logout()
+            let previous = try #require(account.current)
+            let transition = try #require(account.logout())
             #expect(account.account == nil)
+            #expect(account.current == nil)
+            #expect(account.loginEmail.isEmpty)
+            await transition.value
+            do {
+                _ = try await previous.currentUser()
+                Issue.record("Session was not revoked")
+            } catch APIError.failed(status: 401, message: _) {}
+            #expect(account.current != nil)
             #expect(account.userID != guest)
             #expect(defaults.string(forKey: "expcalc.userID") == nil)
             try await account.verify(email, "012345")

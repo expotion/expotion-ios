@@ -48,5 +48,16 @@ final class GuestLoginTests: XCTestCase {
         XCTAssertTrue(account.waitForExistence(timeout: 8))
         XCTAssertFalse(login.exists)
         XCTAssertFalse(code.exists)
+
+        account.tap()
+        let logout = app.buttons["account.logout"]
+        XCTAssertTrue(logout.waitForExistence(timeout: 5))
+        logout.tap()
+        XCTAssertTrue(logout.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(profile.waitForExistence(timeout: 5))
+        profile.tap()
+        XCTAssertTrue(login.waitForExistence(timeout: 5))
+        XCTAssertFalse(account.exists)
+        XCTAssertFalse(app.buttons["profile.logout"].exists)
     }
 }
