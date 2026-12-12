@@ -9,27 +9,45 @@ final class NutritionSurfaces {
     private(set) var error: String?
     private var retired = false
 
-    func refresh(api: APIClient, liveEnabled: Bool) async {
+    func refresh(api: APIClient, liveEnabled: Bool, isProMode: Bool) async {
         guard !retired else { return }
         let day = Calendar.current.startOfDay(for: .now)
         let key = DiaryDay.key(day)
         if !liveEnabled { await endActivities() }
-        do {
-            async let entries = api.entries(date: key)
-            async let goals = api.goals(date: key)
-            let snapshot = try await makeSnapshot(day: day, entries: entries, goals: goals.daily)
-            try Task.checkCancellation()
-            guard !retired, Calendar.current.isDateInToday(day) else { return }
-            if snapshot != NutritionSurfaceStore.load() {
-                NutritionSurfaceStore.save(snapshot)
-                WidgetCenter.shared.reloadAllTimelines()
+
+        async let nutrition = loadNutrition(api: api, day: day, date: key)
+        async let routines = loadRoutines(api: api, date: key)
+        let (latest, upcoming) = await (nutrition, routines)
+        guard !Task.isCancelled, !retired, Calendar.current.isDateInToday(day) else { return }
+
+        let stored = NutritionSurfaceStore.load()
+        let cached = stored.flatMap { Calendar.current.isDate($0.day, inSameDayAs: day) ? $0 : nil }
+        var snapshot = latest ?? cached ?? .empty(on: day)
+        snapshot.upcomingRoutines = upcoming ?? cached?.upcomingRoutines
+        snapshot.showsRoutineInActivity = isProMode
+        if snapshot != stored {
+            NutritionSurfaceStore.save(snapshot)
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        if liveEnabled {
+            if latest != nil || snapshot.calorieGoal > 0 {
+                await updateActivity(snapshot)
+            } else {
+                error = "Не удалось загрузить КБЖУ для эфира активности."
             }
-            if liveEnabled { await updateActivity(snapshot) }
-        } catch where !Task.isCancelled {
-            if liveEnabled {
-                self.error = "Не удалось загрузить КБЖУ для эфира активности."
-            }
-        } catch {}
+        }
+    }
+
+    private func loadNutrition(api: APIClient, day: Date, date: String) async -> NutritionSnapshot? {
+        async let entries = api.entries(date: date)
+        async let goals = api.goals(date: date)
+        return try? await makeSnapshot(day: day, entries: entries, goals: goals.daily)
+    }
+
+    private func loadRoutines(api: APIClient, date: String) async -> [String]? {
+        guard let days = try? await api.routineDays(from: date, to: date) else { return nil }
+        return days.first(where: { $0.date == date })?.items
+            .filter { !$0.completed }.prefix(4).map { String($0.title.prefix(120)) } ?? []
     }
 
     func resetActivityPreference() {

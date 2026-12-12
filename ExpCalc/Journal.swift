@@ -11,6 +11,8 @@ struct TrackerView: View {
     @AppStorage("expcalc.nutritionActivity.enabled") private var showsNutritionActivity = false
     @State private var nutritionSurfaces = NutritionSurfaces()
     @State private var nutritionDateRevision = 0
+    @State private var routineRevision = 0
+    @State private var routineShortcutID: UUID?
     @State private var signingOut = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(NutritionShortcutRouter.self) private var shortcuts
@@ -80,9 +82,9 @@ struct TrackerView: View {
         .task(id: "\(selectedDay):\(goalsRevision):\(scenePhase)") {
             if scenePhase == .active { await loadGoals() }
         }
-        .task(id: "\(revision):\(goalsRevision):\(nutritionDateRevision):\(scenePhase):\(showsNutritionActivity)") {
+        .task(id: "\(revision):\(goalsRevision):\(nutritionDateRevision):\(routineRevision):\(scenePhase):\(showsNutritionActivity):\(isProMode)") {
             if scenePhase == .active && !signingOut {
-                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity)
+                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity, isProMode: isProMode)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
@@ -148,14 +150,24 @@ struct TrackerView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { if !isProMode { addControl } }
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
+            if isProMode {
+                Tab(TrackerTab.routine.title, systemImage: TrackerTab.routine.icon, value: .routine) {
+                    RoutineView(api: api, onMutation: { routineRevision += 1 }) { tabControl }
+                        .id(routineShortcutID)
+                        .toolbar(tabBarVisibility, for: .tabBar)
+                }
+            }
             Tab(TrackerTab.profile.title, systemImage: TrackerTab.profile.icon, value: .profile) {
                 profileTab
                     .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
                     .toolbar(tabBarVisibility, for: .tabBar)
             }
         }
+        .onChange(of: isProMode) { _, enabled in
+            if !enabled && activeTab == .routine { activeTab = .diary }
+        }
         .overlay(alignment: .bottom) {
-            if isProMode && (activeTab != .profile || profilePath.isEmpty) {
+            if isProMode && activeTab != .routine && (activeTab != .profile || profilePath.isEmpty) {
                 TrackerComposer(select: selectAction) {
                     Button { isFoodSearchOpen = true } label: {
                         Text("Поиск продукта")
@@ -248,6 +260,14 @@ struct TrackerView: View {
         switch request.shortcut {
         case .diary:
             break
+        case .routine:
+            if isProMode {
+                routineShortcutID = request.id
+                activeTab = .routine
+            } else {
+                activeTab = .profile
+                profilePath = [.proSettings]
+            }
         case .meal, .barcode:
             shortcutSearchID = request.id
             opensScannerOnSearchEntry = request.shortcut == .barcode
@@ -268,8 +288,25 @@ struct TrackerView: View {
             profile
                 .navigationTitle("Профиль")
                 .toolbar(isProMode ? .hidden : .visible, for: .navigationBar)
-                .navigationDestination(for: ProfileRoute.self) { _ in
-                    ProfileAccountView(icon: Self.appIcon, email: email, onLogout: signOut)
+                .navigationDestination(for: ProfileRoute.self) { route in
+                    switch route {
+                    case .account:
+                        ProfileAccountView(icon: Self.appIcon, email: email, onLogout: signOut)
+                    case .proSettings:
+                        TrackerProSettings(isEnabled: $isProMode)
+                    case .activitySettings:
+                        TrackerActivitySettings(
+                            isEnabled: Binding(
+                                get: { showsNutritionActivity },
+                                set: { enabled in
+                                    nutritionSurfaces.resetActivityPreference()
+                                    showsNutritionActivity = enabled
+                                }
+                            ),
+                            isProMode: isProMode,
+                            error: nutritionSurfaces.error
+                        )
+                    }
                 }
         }
     }
@@ -305,25 +342,14 @@ struct TrackerView: View {
             }
 
             Section {
-                Toggle(isOn: $isProMode) {
+                NavigationLink(value: ProfileRoute.proSettings) {
                     ProfileSettingRow(title: "Pro-режим", icon: "slider.horizontal.3", color: .blue)
                 }
-                .tint(ExpCalcStyle.green)
-                .accessibilityIdentifier("tracker.proMode")
-                Toggle(isOn: Binding(
-                    get: { showsNutritionActivity },
-                    set: { enabled in
-                        nutritionSurfaces.resetActivityPreference()
-                        showsNutritionActivity = enabled
-                    }
-                )) {
+                .accessibilityIdentifier("profile.proSettings")
+                NavigationLink(value: ProfileRoute.activitySettings) {
                     ProfileSettingRow(title: "Эфир активности", icon: "waveform.path", color: ExpCalcStyle.green)
                 }
-                .tint(ExpCalcStyle.green)
-                .accessibilityIdentifier("profile.nutritionActivity")
-                if showsNutritionActivity, let warning = nutritionSurfaces.error {
-                    Text(warning).expFont(.footnote).foregroundStyle(.secondary)
-                }
+                .accessibilityIdentifier("profile.activitySettings")
                 Button { isGoalsEditorOpen = true } label: {
                     ProfileSettingRow(title: "Цели", icon: "target", color: ExpCalcStyle.green, showsChevron: true)
                 }
@@ -441,7 +467,7 @@ struct TrackerView: View {
 }
 
 private enum ProfileRoute: Hashable {
-    case account
+    case account, proSettings, activitySettings
 }
 
 private struct ProfileIdentityRow: View {
@@ -549,12 +575,13 @@ private struct ProfileSettingRow: View {
 }
 
 private enum TrackerTab: String, CaseIterable {
-    case diary, dashboard, profile
+    case diary, dashboard, routine, profile
 
     var title: String {
         switch self {
         case .diary: "Дневник"
         case .dashboard: "Дашборд"
+        case .routine: "Рутина"
         case .profile: "Профиль"
         }
     }
@@ -563,6 +590,7 @@ private enum TrackerTab: String, CaseIterable {
         switch self {
         case .diary: "book"
         case .dashboard: "chart.xyaxis.line"
+        case .routine: "checklist"
         case .profile: "person.crop.circle"
         }
     }
@@ -582,12 +610,7 @@ private enum TrackerSheet {
 
 private struct JournalView<Header: View>: View {
     @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.2)))
-    private var summaryDrag = SummaryDrag()
-    @State private var summaryWidth: CGFloat = 0
-    @State private var summaryHeight: CGFloat = 0
-    @State private var summarySlide: CGFloat?
+    @State private var mealRowFrames: [String: CGRect] = [:]
     @State private var summaryCache: [String: DaySummary] = [:]
     @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
     let api: APIClient
@@ -625,6 +648,8 @@ private struct JournalView<Header: View>: View {
         .contentMargins(.bottom, bottomInset, for: .scrollContent)
         .recordSwipeContainer()
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
+        .contentShape(Rectangle())
+        .simultaneousGesture(daySwipe)
         .task(id: "\(key):\(revision)") { await load() }
         .task(id: "\(key):\(revision):\(goalsRevision)") { await prefetchSummaries() }
         .onChange(of: loadedSummary, initial: true) { _, summary in
@@ -670,10 +695,7 @@ private struct JournalView<Header: View>: View {
             }
         }
 
-        summaryPager
-
-        WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen)
-            .id(key)
+        summaryContent
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -711,6 +733,9 @@ private struct JournalView<Header: View>: View {
                 }
             }
         }
+
+        WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen)
+            .id(key)
     }
     .frame(maxWidth: 680).padding(.horizontal, 16).padding(.bottom, 12)
     .frame(maxWidth: .infinity)
@@ -719,28 +744,6 @@ private struct JournalView<Header: View>: View {
     private var loadedSummary: DaySummary? {
         guard loadedDay == key, let goals else { return nil }
         return DaySummary(key: key, entries: entries, goals: goals)
-    }
-
-    private var summaryStride: CGFloat { summaryWidth + 12 }
-
-    private var summaryPager: some View {
-        summaryContent
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .top) {
-                if summaryWidth > 0, !reduceMotion {
-                    neighborCard(-1)
-                    neighborCard(1)
-                }
-            }
-            .offset(x: summarySlide ?? summaryDrag.offset)
-            .frame(maxWidth: .infinity)
-            .clipped()
-            .contentShape(Rectangle())
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                summaryWidth = size.width
-                if loadedSummary != nil || summaryCache[key] != nil { summaryHeight = size.height }
-            }
-            .simultaneousGesture(summaryGesture)
     }
 
     @ViewBuilder
@@ -766,20 +769,6 @@ private struct JournalView<Header: View>: View {
         }
     }
 
-    @ViewBuilder
-    private func neighborCard(_ amount: Int) -> some View {
-        if let date = adjacentDay(amount) {
-            Group {
-                if let snapshot = summaryCache[DiaryDay.key(date)] { summaryCard(snapshot) }
-                else { loadingSummary }
-            }
-            .frame(width: summaryWidth)
-            .offset(x: CGFloat(amount) * summaryStride)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-    }
-
     private func summaryCard(_ summary: DaySummary) -> some View {
         SummaryView(entries: summary.entries.filter { !deletionUndo.isHidden(.meal($0.id)) },
                     goals: summary.goals, editGoals: editGoals)
@@ -787,58 +776,26 @@ private struct JournalView<Header: View>: View {
 
     private var loadingSummary: some View {
         ProgressView()
-            .frame(maxWidth: .infinity, minHeight: max(0, summaryHeight - 2 * ExpCalcStyle.diaryCardContentInset))
+            .frame(maxWidth: .infinity)
             .expCard(padding: ExpCalcStyle.diaryCardContentInset)
     }
 
-    private var summaryGesture: some Gesture {
-        DragGesture(minimumDistance: 15)
-            .updating($summaryDrag) { value, state, _ in
-                guard summarySlide == nil else { return }
-                if state.axis == nil {
-                    state.axis = abs(value.translation.width) > abs(value.translation.height) * 1.2
-                        ? .horizontal : .vertical
-                }
-                if state.axis == .horizontal {
-                    let x = value.translation.width
-                    state.offset = reduceMotion ? 0 : gestureOffset(x)
-                }
-            }
+    private var daySwipe: some Gesture {
+        DragGesture(minimumDistance: 15, coordinateSpace: .global)
             .onEnded { value in
-                guard summarySlide == nil else { return }
                 let x = value.translation.width
-                guard summaryDrag.axis != .vertical, abs(x) > abs(value.translation.height) * 1.2 else { return }
-                let projected = value.predictedEndTranslation.width
-                let pastThreshold = abs(x) > 52 || (abs(x) > 24 && abs(projected) > 95 && x * projected > 0)
-                guard pastThreshold, x > 0 || !isToday else { return }
-                slideDay(x > 0 ? -1 : 1, startingOffset: x)
-            }
-    }
+                guard abs(x) > abs(value.translation.height) * 1.3 else { return }
+                let predicted = value.predictedEndTranslation.width
+                let passedThreshold = abs(x) >= 55 || (abs(x) >= 24 && abs(predicted) >= 100 && x * predicted > 0)
+                guard passedThreshold else { return }
 
-    private func gestureOffset(_ x: CGFloat) -> CGFloat {
-        if x < 0 && isToday { return max(-36, x * 0.15) }
-        return min(summaryStride, max(-summaryStride, x))
-    }
-
-    private func slideDay(_ amount: Int, startingOffset: CGFloat) {
-        guard let next = adjacentDay(amount) else { return }
-        guard !reduceMotion, summaryWidth > 0 else {
-            day = next
-            return
-        }
-        let startingDay = key
-        let edge = -CGFloat(amount) * summaryStride
-        summarySlide = gestureOffset(startingOffset)
-        withAnimation(.easeOut(duration: 0.2), completionCriteria: .removed) {
-            summarySlide = edge
-        } completion: {
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                if key == startingDay { day = next }
-                summarySlide = nil
+                // A short trailing swipe on a meal reveals its delete action.
+                if x < 0, let row = mealRowFrames.values.first(where: { $0.contains(value.startLocation) }),
+                   -x < row.width * 0.65 {
+                    return
+                }
+                move(x > 0 ? -1 : 1)
             }
-        }
     }
 
     private struct DaySummary: Equatable, Sendable {
@@ -868,11 +825,6 @@ private struct JournalView<Header: View>: View {
                 if let summary { summaryCache[summary.key] = summary }
             }
         }
-    }
-
-    private struct SummaryDrag {
-        var axis: Axis?
-        var offset: CGFloat = 0
     }
 
     private func entryCard(_ entry: Entry) -> some View {
@@ -913,6 +865,10 @@ private struct JournalView<Header: View>: View {
                 onMealDeleted()
             }
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            mealRowFrames[entry.id] = frame
+        }
+        .onDisappear { mealRowFrames[entry.id] = nil }
     }
 
     private func portion(_ field: KeyPath<Product, Double?>, _ entry: Entry, digits: Int = 1) -> String {
@@ -922,8 +878,10 @@ private struct JournalView<Header: View>: View {
     }
 
     private func move(_ amount: Int) {
-        guard summarySlide == nil, let next = adjacentDay(amount) else { return }
-        day = next
+        guard let next = adjacentDay(amount) else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { day = next }
     }
 
     private func adjacentDay(_ amount: Int) -> Date? {

@@ -12,15 +12,21 @@ struct NutritionSnapshot: Codable, Hashable, Sendable {
     let carbs: Double
     let carbGoal: Double
     var mode: NutritionGoalMode? = nil
+    var upcomingRoutines: [String]? = nil
+    var showsRoutineInActivity: Bool? = nil
 
     static let preview = Self(day: .now, calories: 1500, calorieGoal: 2000,
-                              protein: 100, proteinGoal: 150, fat: 48, fatGoal: 67, carbs: 165, carbGoal: 250)
-    static var empty: Self {
-        Self(day: .now, calories: 0, calorieGoal: 0, protein: 0, proteinGoal: 0,
+                              protein: 100, proteinGoal: 150, fat: 48, fatGoal: 67, carbs: 165, carbGoal: 250,
+                              upcomingRoutines: ["Тренировка", "Читать 30 минут", "Подвести итоги дня"])
+    static var empty: Self { empty(on: .now) }
+
+    static func empty(on day: Date) -> Self {
+        Self(day: day, calories: 0, calorieGoal: 0, protein: 0, proteinGoal: 0,
              fat: 0, fatGoal: 0, carbs: 0, carbGoal: 0)
     }
 
     var goalMode: NutritionGoalMode { mode ?? .maintain }
+    var routineTitles: [String]? { showsRoutineInActivity == true ? upcomingRoutines ?? [] : nil }
     var calorieProgress: NutritionProgress { NutritionProgress(value: calories, goal: calorieGoal, mode: goalMode) }
 }
 
@@ -69,7 +75,7 @@ enum NutritionSurfaceStore {
 }
 
 enum NutritionShortcut: String {
-    case meal, barcode, diary
+    case meal, barcode, diary, routine
 
     var url: URL { URL(string: "expotion-dev://\(rawValue)")! }
 
