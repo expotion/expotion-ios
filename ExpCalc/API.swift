@@ -36,7 +36,7 @@ struct Entry: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let grams: Double
     let date: String
-    let product: Product
+    var product: Product
     var mealType: MealType? = nil
     var createdAt: String? = nil
 }
@@ -76,6 +76,8 @@ struct ProductDraft: Codable, Sendable {
     var proteinPer100g: Double
     var fatPer100g: Double
     var carbsPer100g: Double
+    var servings: [ProductServing]? = nil
+    var copyOf: String? = nil
 }
 
 enum ProductLimits {
@@ -179,11 +181,13 @@ func mergeProductSearch(recent: [Product], catalog: [Product], query: String) ->
     return (matches + catalog).filter { product in
         let barcode = product.barcode?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let nutrients = [product.caloriesPer100g, product.proteinPer100g, product.fatPer100g, product.carbsPer100g]
-        let signature = [normalizedProductSearch(product.name), normalizedProductSearch(product.brand ?? "")]
+        var signature = [normalizedProductSearch(product.name), normalizedProductSearch(product.brand ?? "")]
             + nutrients.map { amount in
                 guard let amount, amount.isFinite else { return "unknown" }
                 return String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), amount)
             }
+        let units = (product.servings ?? []) + [product.serving].compactMap { $0 }
+        signature += Set(units.map { "\($0.key):\($0.quantity):\($0.grams)" }).sorted()
         guard !seenIDs.contains(product.id),
               barcode.isEmpty || !seenBarcodes.contains(barcode),
               !seenSignatures.contains(signature) else { return false }
@@ -233,7 +237,7 @@ struct APIClient: Sendable {
     private let session: URLSession
     let diary: DiaryCache
     private let routes: APIRoutes?
-    private var selectedMeal: MealType?
+    private(set) var selectedMeal: MealType?
 
     func forMeal(_ meal: MealType) -> APIClient {
         var client = self
@@ -309,18 +313,18 @@ struct APIClient: Sendable {
         return await diary.record(result.entry)
     }
 
-    func updateEntry(id: String, grams: Double, productID: String? = nil) async throws -> Entry {
+    func updateEntry(id: String, grams: Double, productID: String? = nil, mealType: MealType? = nil) async throws -> Entry {
         guard grams.isFinite, grams > 0, productID?.hasPrefix("catalog:") != true else {
             throw APIError.invalidRequest
         }
         let result: EntryEnvelope = try await sendJSON(
-            "entries", method: "PATCH", body: EntryEdit(id: id, grams: grams, productId: productID)
+            "entries", method: "PATCH", body: EntryEdit(id: id, grams: grams, productId: productID, mealType: mealType)
         )
         guard result.entry.id == id,
               productID == nil || result.entry.product.id == productID else {
             throw APIError.invalidResponse
         }
-        return await diary.record(result.entry)
+        return await diary.record(result.entry, assigned: mealType)
     }
 
     func deleteEntry(id: String, date: String) async throws {
@@ -332,11 +336,19 @@ struct APIClient: Sendable {
         let result: ProductsEnvelope = try await send("products", query: [
             .init(name: "search", value: query), .init(name: "limit", value: String(limit)),
         ])
-        return result.products
+        return await diary.resolveServings(result.products)
     }
 
     func createProduct(_ draft: ProductDraft) async throws -> Product {
         var normalized = draft
+        if draft.copyOf != nil { normalized.barcode = nil }
+        if let options = draft.servings {
+            guard options.count <= 15, Set(options.map(\.key)).count == options.count,
+                  options.allSatisfy({ option in
+                      guard let ratio = option.gramsPerUnit else { return false }
+                      return !option.key.isEmpty && option.quantity <= 100_000 && option.grams <= 100_000 && ratio <= 100_000
+                  }) else { throw APIError.invalidRequest }
+        }
         normalized.name = ProductLimits.name(draft.name)
         normalized.brand = ProductLimits.brand(draft.brand)
         guard !normalized.name.isEmpty else { throw APIError.invalidRequest }
@@ -345,7 +357,8 @@ struct APIClient: Sendable {
             fat: draft.fatPer100g, carbs: draft.carbsPer100g
         ) else { throw APIError.invalidProductNutrition }
         let result: ProductEnvelope = try await sendJSON("products", method: "POST", body: normalized)
-        return result.product
+        guard result.product.id != draft.copyOf else { throw APIError.invalidResponse }
+        return await diary.recordServings(result.product, requested: normalized.servings)
     }
 
     func resolveBarcode(_ barcode: String) async throws -> Product? {
@@ -353,7 +366,7 @@ struct APIClient: Sendable {
             let result: ProductEnvelope = try await sendJSON(
                 "products/barcode", method: "POST", body: ["barcode": barcode]
             )
-            return result.product
+            return await diary.resolveServings([result.product]).first
         } catch APIError.failed(status: 404, message: _) {
             return nil
         }
@@ -599,7 +612,7 @@ struct APIClient: Sendable {
 }
 
 private struct NewEntry: Encodable { let productId: String; let grams: Double; let date: String; let mealType: MealType }
-private struct EntryEdit: Encodable { let id: String; let grams: Double; let productId: String? }
+private struct EntryEdit: Encodable { let id: String; let grams: Double; let productId: String?; let mealType: MealType? }
 private struct NewWeight: Encodable { let kg: Double; let date: String }
 private struct ErrorEnvelope: Decodable { let error: String }
 private struct SuccessEnvelope: Decodable { let success: Bool }

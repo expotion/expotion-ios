@@ -649,10 +649,12 @@ private struct JournalView<Header: View>: View {
                 Text(isToday ? "Сегодня" : day.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "ru_RU"))))
                     .expFont(.caption, weight: .semibold).foregroundStyle(.secondary)
                     .accessibilityIdentifier("diary.day")
-                Text(day, format: .dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU")))
-                    .expFont(.headline)
-                    .minimumScaleFactor(textSize.isAccessibilitySize ? 1 : 0.65)
-                    .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                ViewThatFits(in: .horizontal) {
+                    Text(day, format: .dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU")))
+                        .fixedSize(horizontal: true, vertical: false)
+                    Text(day, format: .dateTime.day().month(.abbreviated).locale(Locale(identifier: "ru_RU")))
+                }
+                .expFont(.title3, weight: .semibold)
             }
             if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
             HStack(spacing: 6) {
@@ -889,6 +891,8 @@ private struct JournalView<Header: View>: View {
                         }
                         if !rows.isEmpty {
                             Text(mealSummary(rows)).expFont(.caption).foregroundStyle(.secondary)
+                        } else if loadedDay == key {
+                            Text("Нет записей").expFont(.caption).foregroundStyle(.secondary)
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
