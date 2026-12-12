@@ -178,7 +178,7 @@ actor APIRoutes {
         notifyWaiters()
     }
 
-    private static func probeReadiness(_ origin: URL) async -> Bool {
+    static func probeReadiness(_ origin: URL) async -> Bool {
         let url = origin.appending(path: "_expotion/ready")
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
         request.httpShouldHandleCookies = false

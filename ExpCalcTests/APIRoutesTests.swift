@@ -180,3 +180,23 @@ private final class RouteURLProtocol: URLProtocol, @unchecked Sendable {
 
     override func stopLoading() {}
 }
+
+@Suite struct ConnectionRegionTests {
+    @Test func visibleRoutes() {
+        let regions = ConnectionRegion.allCases
+        #expect(regions.map(\.title) == ["Россия", "Амстердам", "Казахстан", "Цюрих"])
+        for region in regions {
+            let prefix = "https://api-\(region.rawValue)"
+            #expect(region.origins.map(\.absoluteString) == [
+                "\(prefix).expotion.tech", "\(prefix)-cf.expotion.tech"
+            ])
+        }
+    }
+
+    @Test func connectionErrorsOnly() {
+        #expect(ConnectionRegion.needsCheck(APIError.noReadyRoute))
+        #expect(ConnectionRegion.needsCheck(URLError(.notConnectedToInternet)))
+        #expect(!ConnectionRegion.needsCheck(URLError(.cancelled)))
+        #expect(!ConnectionRegion.needsCheck(CancellationError()))
+    }
+}

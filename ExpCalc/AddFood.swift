@@ -46,6 +46,8 @@ struct AddFoodView: View {
     @State private var resolving = false
     @State private var actionError: String?
     @State private var retry = 0
+    @State private var connectionIssue = false
+    @State private var retryAfterDismiss = false
     @State private var basket = MealBasket()
     @State private var meal: MealType
     @State private var quickID: String?
@@ -124,6 +126,17 @@ struct AddFoodView: View {
                     }, onClose: {
                         if collecting { returnToSearch() } else { close() }
                     })
+                }
+                .sheet(isPresented: $connectionIssue, onDismiss: {
+                    if retryAfterDismiss {
+                        retryAfterDismiss = false
+                        retry += 1
+                    }
+                }) {
+                    ConnectionSheet {
+                        retryAfterDismiss = true
+                        connectionIssue = false
+                    }
                 }
                 .task { await loadRecent() }
                 .task(id: SearchRequest(query: term, retry: retry)) { await search(term) }
@@ -575,6 +588,7 @@ struct AddFoodView: View {
         if catalogQuery == query, !catalogRefreshing, searchError == nil { return }
         let cache = ProductSearchCache.shared
         catalog = cache.preview(query, userID: api.userID)
+        let retrying = searchError != nil && query == catalogQuery
         catalogQuery = query
         searchError = nil
         catalogRefreshing = !query.isEmpty
@@ -582,6 +596,9 @@ struct AddFoodView: View {
 
         let code = BarcodeQuery.exactCode(query)
         do {
+            if retrying, APIClient.usesProductionRoutes {
+                await APIRoutes.production.networkChanged()
+            }
             try await Task.sleep(for: .milliseconds(220))
             let products: [Product]
             if let code {
@@ -594,6 +611,13 @@ struct AddFoodView: View {
             catalog = products
             catalogRefreshing = false
         } catch {
+            guard !Task.isCancelled, query == term else { return }
+            if APIClient.usesProductionRoutes, ConnectionRegion.needsCheck(error),
+               (try? await APIRoutes.production.origin()) == nil,
+               !Task.isCancelled, query == term, path.isEmpty, sheet == nil, !showsCamera {
+                searching = false
+                connectionIssue = true
+            }
             guard !Task.isCancelled, query == term else { return }
             // Keep usable local matches visible when the refresh fails.
             searchError = "Каталог недоступен."
