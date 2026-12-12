@@ -918,14 +918,14 @@ private struct JournalView<Header: View>: View {
                     VStack(alignment: .leading, spacing: 5) {
                         let brand = Text(ProductLimits.brand(entry.product.brand).map { " · \($0)" } ?? "")
                             .fontWeight(.regular).foregroundStyle(.secondary)
-                        Text("\(ProductLimits.name(entry.product.name))\(brand)").expFont(.headline)
+                        Text("\(ProductLimits.name(entry.product.name))\(brand)").expFont(.subheadline, weight: .regular)
                         Text("\(diaryNumber(entry.grams, digits: 0...3)) г  ·  Б \(portion(\.proteinPer100g, entry))  Ж \(portion(\.fatPer100g, entry))  У \(portion(\.carbsPer100g, entry))")
                             .expFont(.caption).foregroundStyle(.secondary)
                     }
                     if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
                     calorieLayout {
                         Text(portion(\.caloriesPer100g, entry, digits: 0))
-                            .expFont(.title3, weight: .semibold)
+                            .expFont(.subheadline, weight: .medium)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                         Text("ккал").expFont(.caption2).foregroundStyle(.secondary)
