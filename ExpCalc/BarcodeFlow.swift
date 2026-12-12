@@ -29,7 +29,11 @@ struct BarcodeLoadingIndicator: View {
 }
 
 struct BarcodeCameraOverlay: View {
-    let onCode: (String) -> Void
+    let onCode: (String, LabelNutrition) -> Void
+    let onNutrition: (LabelNutrition) -> Void
+    let onName: ((String) -> Void)?
+    var ignoredCode: String? = nil
+    @State private var scan = PackageScan()
     let onBack: () -> Void
     let onManual: () -> Void
     var resolving = false
@@ -47,8 +51,30 @@ struct BarcodeCameraOverlay: View {
                     .onTapGesture(perform: onBack)
                     .accessibilityHidden(true)
                     .transition(.opacity)
-                BarcodeCaptureView(onCode: onCode, onBack: onBack, onManual: onManual, resolving: resolving)
+                BarcodeCaptureView(
+                    onCode: { onCode($0, scan.nutrition) }, onBack: onBack, onManual: onManual,
+                    resolving: resolving, onLines: { lines in
+                        guard !resolving else { return }
+                        scan.receive(lines)
+                    }, ignoredCode: ignoredCode
+                )
                     .frame(width: width, height: height)
+                    .overlay(alignment: .bottom) {
+                        if !resolving, scan.nutrition.hasValues || (onName != nil && !scan.names.isEmpty) {
+                            PackageReadout(scan: scan, apply: onNutrition, selectName: onName)
+                                .padding(.horizontal, 12)
+                                .padding(.bottom, height > 270 ? 68 : 8)
+                        }
+                    }
+                    #if DEBUG && targetEnvironment(simulator)
+                    .onAppear {
+                        if ProcessInfo.processInfo.arguments.contains("-labelFixture") {
+                            let lines = ["На 100 г", "Калорийность 245 ккал", "Белки 10 г", "Жиры 5 г", "Углеводы 40 г"]
+                            scan.receive(lines)
+                            scan.receive(lines)
+                        }
+                    }
+                    #endif
                     .clipShape(.rect(cornerRadius: 28))
                     .shadow(color: .black.opacity(0.24), radius: 22, y: 7)
                     .padding(.bottom, 8)

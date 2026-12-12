@@ -109,6 +109,39 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testUnifiedCamera() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "NO", "-labelFixture"]
+        app.launch()
+        app.buttons["meal.add.breakfast"].tap()
+        let search = app.textFields["foodSearch"]
+        assertSearchAboveKeyboard(search, in: app)
+        let camera = app.buttons["food.mode.camera"]
+        let position = camera.frame
+        search.typeText("grech")
+        let row = app.buttons["food.result.buckwheat"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.swipeUp()
+        XCTAssertEqual(camera.frame, position)
+        let apply = app.buttons["camera.applyNutrition"]
+        camera.tap()
+        XCTAssertTrue(apply.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["barcode.camera.manual"].exists)
+        let back = app.buttons["barcode.camera.back"]
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5))
+        app.buttons["food.mode.barcode"].tap()
+        XCTAssertTrue(apply.waitForExistence(timeout: 6))
+        apply.tap()
+        XCTAssertTrue(app.textFields["newProduct.name"].waitForExistence(timeout: 6))
+        XCTAssertEqual(app.textFields["Калории"].value as? String, "245")
+        XCTAssertEqual(app.textFields["Белки, г"].value as? String, "10")
+        XCTAssertEqual(app.textFields["Жиры, г"].value as? String, "5")
+        XCTAssertEqual(app.textFields["Углеводы, г"].value as? String, "40")
+    }
+
+    @MainActor
     func testOpenBarcodeFromProMenu() {
         let app = XCUIApplication()
         app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
@@ -178,6 +211,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertEqual(name.value as? String, "Draft barcode")
 
         scan.tap()
+        XCTAssertTrue(app.buttons["barcode.camera.manual"].waitForExistence(timeout: 5))
         app.buttons["barcode.camera.manual"].tap()
         let manual = app.textFields["barcode-input"]
         assertSearchAboveKeyboard(manual, in: app)
@@ -193,6 +227,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertEqual(brand.value as? String, "Draft brand")
 
         scan.tap()
+        XCTAssertTrue(app.buttons["barcode.camera.manual"].waitForExistence(timeout: 5))
         app.buttons["barcode.camera.manual"].tap()
         assertSearchAboveKeyboard(manual, in: app)
         manual.typeText("00009999")

@@ -47,7 +47,6 @@ struct AddFoodView: View {
     @State private var basket = MealBasket()
     @State private var meal: MealType
     @State private var quickID: String?
-    @State private var takingPhoto = false
     @State private var finishError: String?
     private var collecting: Bool { trackerSearch?.collectsMeal == true }
     @State private var draftGrams: String?
@@ -138,10 +137,10 @@ struct AddFoodView: View {
                     set: { if !$0 { sheet = nil } }
                 ), onDismiss: applySheetResult) {
                     switch sheet {
-                    case let .editor(name, barcode):
+                    case let .editor(name, barcode, label):
                         if onProductSelected != nil || collecting {
                             ProductEditorView(
-                                api: api, day: day, name: name, barcode: barcode,
+                                api: api, day: day, name: name, barcode: barcode, label: label,
                                 onExistingSelected: { product in
                                     pendingProduct = product
                                     sheet = nil
@@ -151,7 +150,7 @@ struct AddFoodView: View {
                                 sheet = nil
                             }
                         } else {
-                            ProductCreationSheet(api: api, day: day, name: name, barcode: barcode, onPortionSaved: {
+                            ProductCreationSheet(api: api, day: day, name: name, barcode: barcode, label: label, onPortionSaved: {
                                 onSaved()
                                 close()
                             }) { product in
@@ -183,12 +182,6 @@ struct AddFoodView: View {
                     }
                 }
         }
-        .fullScreenCover(isPresented: $takingPhoto) {
-            MealCamera { text in
-                query = text
-                takingPhoto = false
-            }
-        }
         .disabled(basket.saving)
         .alert("Не удалось сохранить приём", isPresented: Binding(
             get: { finishError != nil }, set: { if !$0 { finishError = nil } }
@@ -205,7 +198,7 @@ struct AddFoodView: View {
                         scansOnEntry = false
                         choose(product)
                     },
-                    onMissing: presentBarcodeEditor,
+                    onMissing: { presentBarcodeEditor($0) },
                     onScan: reopenCamera
                 )
                 .background(ExpCalcStyle.canvas.ignoresSafeArea())
@@ -214,7 +207,14 @@ struct AddFoodView: View {
         .overlay {
             if showsCamera {
                 BarcodeCameraOverlay(
-                    onCode: { resolve($0, fromCamera: true) },
+                    onCode: { resolve($0, fromCamera: true, label: $1) },
+                    onNutrition: { presentBarcodeEditor(BarcodeQuery.exactCode(term) ?? "", label: $0) },
+                    onName: { name in
+                        scansOnEntry = false
+                        showsCamera = false
+                        query = name
+                        searching = true
+                    },
                     onBack: dismissScanner,
                     onManual: {
                         cancelBarcodeLookup()
@@ -280,30 +280,30 @@ struct AddFoodView: View {
     }
 
     private var searchPage: some View {
-        resultsList
-            .scrollBounceBehavior(.always)
-            .contentMargins(.bottom, ExpCalcStyle.composerScrollInset, for: .scrollContent)
-            .safeAreaInset(edge: .top, spacing: 8) {
-                if collecting {
-                    MealSearchHeader(count: basket.items.count, meal: $meal, saving: basket.saving, review: {
+        VStack(spacing: 8) {
+            if collecting {
+                MealSearchHeader(count: basket.items.count, meal: $meal, saving: basket.saving, review: {
+                    searching = false
+                    quickID = nil
+                    sheet = .basket
+                }, finish: finishMeal, perform: perform)
+            } else {
+                FoodPageHeader(title: hasScrolledSearch ? nil : "Поиск продуктов") {
+                    FoodIconButton(title: "Новый продукт", icon: "plus") {
                         searching = false
-                        quickID = nil
-                        sheet = .basket
-                    }, finish: finishMeal, perform: perform)
-                } else {
-                    FoodPageHeader(title: hasScrolledSearch ? nil : "Поиск продуктов") {
-                        FoodIconButton(title: "Новый продукт", icon: "plus") {
-                            searching = false
-                            let code = BarcodeQuery.exactCode(term)
-                            sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
-                        }
-                        .accessibilityIdentifier("food.newProduct")
-                        .disabled(resolving)
-                        FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
-                            .accessibilityIdentifier("food.close")
+                        let code = BarcodeQuery.exactCode(term)
+                        sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
                     }
+                    .accessibilityIdentifier("food.newProduct")
+                    .disabled(resolving)
+                    FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
+                        .accessibilityIdentifier("food.close")
                 }
             }
+            resultsList
+                .scrollBounceBehavior(.always)
+                .contentMargins(.bottom, ExpCalcStyle.composerScrollInset, for: .scrollContent)
+        }
             .overlay(alignment: .bottom) {
                 TrackerComposer(
                     identifierPrefix: "food",
@@ -329,8 +329,7 @@ struct AddFoodView: View {
         searching = action == .search
         switch action {
         case .search: break
-        case .camera: takingPhoto = true
-        case .barcode: openScanner()
+        case .camera, .barcode: openScanner()
         case .voice: sheet = .voice(recordImmediately: false)
         case .product:
             let code = BarcodeQuery.exactCode(term)
@@ -439,12 +438,12 @@ struct AddFoodView: View {
         else { showsCamera = false }
     }
 
-    private func presentBarcodeEditor(_ barcode: String) {
+    private func presentBarcodeEditor(_ barcode: String, label: LabelNutrition = LabelNutrition()) {
         showsCamera = false
         showsManualBarcode = false
         scansOnEntry = false
         searching = false
-        sheet = .editor(name: BarcodeQuery.exactCode(term) == nil ? term : "", barcode: barcode)
+        sheet = .editor(name: BarcodeQuery.exactCode(term) == nil ? term : "", barcode: barcode, label: label)
     }
 
     private func close() {
@@ -618,7 +617,7 @@ struct AddFoodView: View {
         withTransaction(transaction, update)
     }
 
-    private func resolve(_ barcode: String, fromCamera: Bool = false) {
+    private func resolve(_ barcode: String, fromCamera: Bool = false, label: LabelNutrition = LabelNutrition()) {
         guard !resolving else { return }
         resolving = true
         lookupTask = Task {
@@ -638,7 +637,7 @@ struct AddFoodView: View {
                     }
                     select(product)
                 } else {
-                    presentBarcodeEditor(barcode)
+                    presentBarcodeEditor(barcode, label: label)
                 }
             } catch where !Task.isCancelled {
                 actionError = error.localizedDescription
@@ -711,7 +710,7 @@ private struct SearchRequest: Hashable {
 
 private enum FoodSheet: Equatable {
     case basket, voice(recordImmediately: Bool), recipe, weight
-    case editor(name: String, barcode: String)
+    case editor(name: String, barcode: String, label: LabelNutrition = LabelNutrition())
 }
 
 private struct FoodSelection: Hashable {
@@ -1222,6 +1221,7 @@ struct ProductCreationSheet<Portion: View>: View {
     let day: String
     var name = ""
     var barcode = ""
+    var label = LabelNutrition()
     var onPortionSaved: () -> Void = {}
     @ViewBuilder var portion: (Product) -> Portion
 
@@ -1231,7 +1231,7 @@ struct ProductCreationSheet<Portion: View>: View {
         if let product {
             portion(product)
         } else {
-            ProductEditorView(api: api, day: day, name: name, barcode: barcode, onPortionSaved: onPortionSaved) {
+            ProductEditorView(api: api, day: day, name: name, barcode: barcode, label: label, onPortionSaved: onPortionSaved) {
                 product = $0
             }
         }
@@ -1263,6 +1263,7 @@ struct ProductEditorView: View {
     @State private var showsBarcodeCamera = false
     @State private var showsBarcodeLookup = false
     @State private var existingProduct: Product?
+    @State private var checkedCode: String?
     @State private var barcodeTask: Task<Void, Never>?
     @State private var barcodeFailure: String?
     @FocusState private var focusedField: EditorField?
@@ -1277,6 +1278,7 @@ struct ProductEditorView: View {
         copyFrom: Product? = nil,
         name: String = "",
         barcode: String = "",
+        label: LabelNutrition = LabelNutrition(),
         onPortionSaved: @escaping () -> Void = {},
         onExistingSelected: ((Product) -> Void)? = nil,
         onSaved: @escaping (Product) -> Void
@@ -1289,6 +1291,11 @@ struct ProductEditorView: View {
         copyOf = copyFrom?.id
         _name = State(initialValue: ProductLimits.name(copyFrom?.name ?? name))
         _barcode = State(initialValue: copyFrom == nil ? barcode : "")
+        _checkedCode = State(initialValue: BarcodeQuery.exactCode(barcode))
+        if label.hasValues {
+            _nutrition = State(initialValue: Self.readValues(label))
+            _estimateNote = State(initialValue: "Считано с упаковки. Проверь значения перед сохранением.")
+        }
         if let source = copyFrom {
             _brand = State(initialValue: ProductLimits.brand(source.brand) ?? "")
             var values: [NutritionInput: String] = [:]
@@ -1347,6 +1354,18 @@ struct ProductEditorView: View {
                 if showsBarcodeCamera {
                     BarcodeCameraOverlay(
                         onCode: checkBarcode,
+                        onNutrition: { label in
+                            closeBarcodeCamera()
+                            showsBarcodeLookup = false
+                            applyLabel(label)
+                        },
+                        onName: cleanName.isEmpty || cleanBrand == nil ? { text in
+                            closeBarcodeCamera()
+                            showsBarcodeLookup = false
+                            if cleanName.isEmpty { name = ProductLimits.name(text) }
+                            else if cleanBrand == nil { brand = ProductLimits.brand(text) ?? "" }
+                        } : nil,
+                        ignoredCode: checkedCode == barcode ? checkedCode : nil,
                         onBack: closeBarcodeCamera,
                         onManual: { closeBarcodeCamera(); showsBarcodeLookup = true },
                         resolving: barcodeTask != nil
@@ -1414,7 +1433,7 @@ struct ProductEditorView: View {
                             .padding(.vertical, -7)
                             .padding(.trailing, -10)
                             .disabled(saving || estimating)
-                            .accessibilityLabel("Сканировать штрихкод")
+                            .accessibilityLabel("Сканировать штрихкод или упаковку")
                             .accessibilityIdentifier("newProduct.scanBarcode")
                         }
                     }
@@ -1630,7 +1649,25 @@ struct ProductEditorView: View {
         showsBarcodeCamera = false
     }
 
-    private func checkBarcode(_ code: String) {
+    private static func readValues(_ label: LabelNutrition) -> [NutritionInput: String] {
+        let fields: [NutritionInput: Double?] = [
+            .energy: label.calories, .protein: label.protein, .fat: label.fat, .carbs: label.carbs
+        ]
+        return fields.compactMapValues { $0?.formatted(.number.grouping(.never)) }
+    }
+
+    private func applyLabel(_ label: LabelNutrition) {
+        guard label.hasValues else { return }
+        let values = Self.readValues(label)
+        for (key, value) in values where nutrition[key, default: ""].isEmpty || inferredField == key {
+            nutrition[key] = value
+            overlongNutritionFields.remove(key)
+            if inferredField == key { inferredField = nil }
+        }
+        estimateNote = "Считано с упаковки. Проверь значения перед сохранением."
+    }
+
+    private func checkBarcode(_ code: String, label: LabelNutrition) {
         guard showsBarcodeCamera, barcodeTask == nil else { return }
         barcodeTask = Task {
             do {
@@ -1638,7 +1675,7 @@ struct ProductEditorView: View {
                 try Task.checkCancellation()
                 barcodeTask = nil
                 if let match { showExistingProduct(match) }
-                else { useBarcode(code) }
+                else { useBarcode(code); applyLabel(label) }
             } catch where !Task.isCancelled {
                 barcodeTask = nil
                 barcodeFailure = error.localizedDescription
@@ -1647,6 +1684,7 @@ struct ProductEditorView: View {
     }
 
     private func useBarcode(_ code: String) {
+        checkedCode = code
         barcode = code
         closeBarcodeCamera()
         showsBarcodeLookup = false
