@@ -20,6 +20,8 @@ actor APIRoutes {
     static let productionOrigins = [
         URL(string: "https://api-primary.expotion.tech")!,
         URL(string: "https://api-primary-cf.expotion.tech")!,
+        URL(string: "https://api-kz.expotion.tech")!,
+        URL(string: "https://api-kz-cf.expotion.tech")!,
         URL(string: "https://api-reserve.expotion.tech")!,
         URL(string: "https://api-reserve-cf.expotion.tech")!,
     ]
