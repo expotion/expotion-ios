@@ -5,6 +5,11 @@ struct VoiceMealEditorView: View {
     let api: APIClient
     let day: String
     let onSaved: () -> Void
+    var onCollect: (([(Product, Double)]) -> Void)? = nil
+
+    @State private var typedText = ""
+    @State private var parsing = false
+    @State private var usingVoice = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -52,13 +57,16 @@ struct VoiceMealEditorView: View {
     var body: some View {
         Group {
             if reviewing {
-                MealPopup(title: "Голосовая запись", subtitle: "Проверь и сохрани", close: {
+                MealPopup(title: onCollect == nil ? "Голосовая запись" : "Голос / Текст",
+                          subtitle: onCollect == nil ? "Проверь и сохрани" : "Проверь продукты и порции", close: {
                     if !saving { close() }
                 }) {
                     review
                         .submitLabel(.return)
                         .onSubmit { Task { await save() } }
                 }
+            } else if onCollect != nil && !usingVoice {
+                input
             } else {
                 VStack(spacing: 10) {
                     HStack {
@@ -77,10 +85,10 @@ struct VoiceMealEditorView: View {
         }
         .presentationDetents([Self.recordingDetent, .large], selection: $detent)
         .task(id: typeSize) {
-            if reviewing || typeSize.isAccessibilitySize { detent = .large }
+            if reviewing || onCollect != nil || typeSize.isAccessibilitySize { detent = .large }
         }
         .onChange(of: reviewing) { _, reviewing in
-            detent = reviewing || typeSize.isAccessibilitySize ? .large : Self.recordingDetent
+            detent = reviewing || onCollect != nil || typeSize.isAccessibilitySize ? .large : Self.recordingDetent
         }
         .sheet(item: $selecting) { selection in
             MealProductPicker(api: api, initialQuery: selection.query, initialProducts: selection.candidates) { product in
@@ -93,6 +101,58 @@ struct VoiceMealEditorView: View {
         .interactiveDismissDisabled(saving || rows.contains { $0.saved })
     }
 
+    private var input: some View {
+        MealPopup(title: "Голос / Текст", subtitle: "Расскажи или напиши, что съел", close: close) {
+            VStack(spacing: 14) {
+                ExpPrimaryButton(title: "Записать голосом", icon: "mic.fill") {
+                    transcript = ""
+                    error = nil
+                    usingVoice = true
+                }
+                TextField("Например, рис 150 г и два яйца", text: $typedText, axis: .vertical)
+                    .lineLimit(3...7)
+                    .expInputSurface()
+                    .accessibilityLabel("Описание приёма пищи")
+                if let error {
+                    Text(error).expFont(.footnote).foregroundStyle(.red)
+                }
+                Button {
+                    parsing = true
+                } label: {
+                    Text(parsing ? "Разбираю…" : "Разобрать текст")
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                }
+                .buttonStyle(.glass)
+                .tint(.primary)
+                .disabled(typedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .disabled(parsing)
+        }
+        .task(id: parsing) {
+            if parsing { await parseText() }
+        }
+    }
+
+    private func parseText() async {
+        defer { parsing = false }
+        error = nil
+        let text = typedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let response = try await api.parseMealText(text)
+            try Task.checkCancellation()
+            guard !response.items.isEmpty else { throw MealEntryError.emptyRecording }
+            transcript = text
+            rows = response.items.map {
+                VoiceRow(name: $0.name,
+                         grams: $0.grams?.formatted(.number.grouping(.never).precision(.fractionLength(0...2))) ?? "",
+                         cookingMethod: $0.cookingMethod)
+            }
+            reviewing = true
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+
     private var review: some View {
         VStack(alignment: .leading, spacing: 14) {
             if !transcript.isEmpty {
@@ -100,8 +160,10 @@ struct VoiceMealEditorView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .mealCard()
             }
-            MealPicker(selection: $chosenMeal, initial: api.selectedMeal)
-                .disabled(saving || rows.contains(where: { $0.saved }))
+            if onCollect == nil {
+                MealPicker(selection: $chosenMeal, initial: api.selectedMeal)
+                    .disabled(saving || rows.contains(where: { $0.saved }))
+            }
             ForEach($rows) { $row in
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
@@ -190,9 +252,10 @@ struct VoiceMealEditorView: View {
             rows = []
             transcript = ""
             error = nil
+            usingVoice = false
             reviewing = false
         } label: {
-            Text("Записать ещё раз").frame(maxWidth: .infinity, minHeight: 34)
+            Text(onCollect == nil ? "Записать ещё раз" : "Ввести заново").frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.glass)
         .tint(.primary)
@@ -200,7 +263,7 @@ struct VoiceMealEditorView: View {
         Button {
             Task { await save() }
         } label: {
-            Text(saving ? "Сохраняю…" : "Сохранить")
+            Text(saving ? "Сохраняю…" : (onCollect == nil ? "Сохранить" : "Добавить в список"))
                 .fontWeight(.semibold)
                 .frame(maxWidth: .infinity, minHeight: 34)
         }
@@ -255,6 +318,7 @@ struct VoiceMealEditorView: View {
         defer { saving = false }
         let meal = chosenMeal ?? api.selectedMeal ?? MealType.inferred(at: .now)
         chosenMeal = meal
+        var collected: [(Product, Double)] = []
         for row in pendingRows {
             guard let index = rows.firstIndex(where: { $0.id == row.id }), let weight = row.weight else { continue }
             rows[index].error = nil
@@ -271,11 +335,23 @@ struct VoiceMealEditorView: View {
                     ))
                 }
                 rows[index].product = product
+                if onCollect != nil {
+                    collected.append((product, weight))
+                    continue
+                }
                 _ = try await api.forMeal(meal).addEntry(productID: product.id, grams: weight, date: day)
                 rows[index].saved = true
             } catch {
                 rows[index].error = error.localizedDescription
             }
+        }
+        if let onCollect {
+            if collected.count == rows.count && !collected.isEmpty {
+                onCollect(collected)
+            } else {
+                error = "Проверь продукты с ошибками и повтори."
+            }
+            return
         }
         if pendingRows.isEmpty {
             close()

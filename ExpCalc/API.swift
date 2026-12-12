@@ -443,6 +443,27 @@ struct APIClient: Sendable {
         return result
     }
 
+    struct TypedMeal: Decodable, Sendable {
+        struct Item: Decodable, Sendable {
+            let name: String
+            let grams: Double?
+            let cookingMethod: String?
+        }
+        let items: [Item]
+    }
+
+    func parseMealText(_ text: String) async throws -> TypedMeal {
+        struct Draft: Encodable {
+            let transcript: String
+            let partial: Bool
+        }
+        return try await send(
+            "voice-meal", method: "POST", contentType: "application/json",
+            body: JSONEncoder().encode(Draft(transcript: text, partial: false)),
+            timeout: 30
+        )
+    }
+
     func parseVoiceMeal(
         audio: Data, filename: String = "meal.m4a", mimeType: String = "audio/mp4"
     ) async throws -> VoiceMeal {
