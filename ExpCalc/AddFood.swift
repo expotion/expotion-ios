@@ -1037,14 +1037,14 @@ private struct FoodAmountForm: View {
             Button {
                 applyServing(nil)
             } label: {
-                if selectedServing == nil { Label("Граммы", systemImage: "checkmark") }
+                if selectedServing == nil { Label("Граммы", fixedSymbol: "checkmark", size: 12) }
                 else { Text("Граммы") }
             }
             ForEach(servingOptions, id: \.self) { serving in
                 Button {
                     applyServing(serving)
                 } label: {
-                    if selectedServing == serving { Label(serving.unitLabel, systemImage: "checkmark") }
+                    if selectedServing == serving { Label(serving.unitLabel, fixedSymbol: "checkmark", size: 12) }
                     else { Text(serving.unitLabel) }
                 }
             }
@@ -1052,8 +1052,7 @@ private struct FoodAmountForm: View {
             HStack(spacing: 4) {
                 Text(selectedServing?.name ?? "г")
                     .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption2.weight(.semibold))
+                ExpSymbol("chevron.up.chevron.down", size: 11, weight: .semibold)
             }
             .expFont(.subheadline, weight: .medium)
             .foregroundStyle(.primary)
@@ -1433,8 +1432,7 @@ struct ProductEditorView: View {
                                 .focused($focusedField, equals: .barcode)
                                 .accessibilityIdentifier("newProduct.barcode")
                             Button(action: openBarcodeCamera) {
-                                Image(systemName: "barcode.viewfinder")
-                                    .font(.title3)
+                                ExpSymbol("barcode.viewfinder", size: 20)
                                     .frame(width: 44, height: 44)
                                     .contentShape(Rectangle())
                             }
@@ -1453,7 +1451,7 @@ struct ProductEditorView: View {
                 } label: {
                     Group {
                         if estimating { ProgressView("AI считает КБЖУ…") }
-                        else { Label("Заполнить через AI", systemImage: "sparkles") }
+                        else { Label("Заполнить через AI", fixedSymbol: "sparkles") }
                     }
                     .frame(maxWidth: .infinity, minHeight: 29)
                 }
@@ -1603,7 +1601,7 @@ struct ProductEditorView: View {
                         if focusedField == .serving(key) || focusedField == .servingName(key) { focusedField = nil }
                         servings.removeAll { $0.id == key }
                     } label: {
-                        Image(systemName: "minus.circle").font(.title3)
+                        ExpSymbol("minus.circle", size: 20)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -1636,7 +1634,7 @@ struct ProductEditorView: View {
                         }
                     }
                 } label: {
-                    Label("Создать порцию", systemImage: "plus")
+                    Label("Создать порцию", fixedSymbol: "plus")
                         .frame(maxWidth: .infinity, minHeight: 29)
                 }
                 .buttonStyle(.glass)

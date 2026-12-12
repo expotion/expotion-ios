@@ -80,7 +80,7 @@ struct QuickPortion: View {
                 Text(selected?.unitLabel ?? "г")
                     .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                     .minimumScaleFactor(0.85)
-                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                ExpSymbol("chevron.up.chevron.down", size: 11, weight: .semibold)
             }
             .expFont(.subheadline, weight: .medium)
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)

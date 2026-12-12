@@ -82,7 +82,7 @@ struct WaterTracker: View {
                             Label {
                                 Text("\(entry.milliliters.formatted()) мл")
                             } icon: {
-                                Image(systemName: "drop")
+                                ExpSymbol("drop")
                                     .foregroundStyle(.blue)
                                     .accessibilityHidden(true)
                             }
@@ -118,8 +118,7 @@ struct WaterTracker: View {
                     Button("Цель по воде", systemImage: "target") { editor = .goal }
                     Button("Другой объём", systemImage: "drop") { editor = .entry }
                 } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.body.weight(.semibold))
+                    ExpSymbol("slider.horizontal.3", weight: .semibold)
                         .foregroundStyle(.secondary)
                         .frame(width: 44, height: 44)
                         .glassEffect(.regular.interactive(), in: .circle)
@@ -252,13 +251,12 @@ struct WaterTracker: View {
 
         return VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Label(title, systemImage: "drop.fill")
+                Label(title, fixedSymbol: "drop.fill", size: 16)
                     .expFont(.subheadline, weight: .semibold)
                     .foregroundStyle(.blue)
                 if showsChevron {
                     Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .expFont(.footnote, weight: .semibold)
+                    ExpSymbol("chevron.right", size: 15, weight: .semibold)
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }

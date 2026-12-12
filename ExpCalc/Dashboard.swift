@@ -96,8 +96,11 @@ struct DashboardView<Header: View>: View {
             if !loaded {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 180)
             } else if sorted.isEmpty {
-                ContentUnavailableView("Пока нет данных", systemImage: "scalemass",
-                                       description: Text("Добавь первую запись, чтобы построить график."))
+                ContentUnavailableView {
+                    Label("Пока нет данных", fixedSymbol: "scalemass", size: 48)
+                } description: {
+                    Text("Добавь первую запись, чтобы построить график.")
+                }
             } else {
                 if let average = snapshot.average {
                     chartSummary(average: average, period: snapshot.period)
@@ -470,11 +473,11 @@ struct WeightEditorView: View {
                             showsCalendar = true
                         } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: "calendar").foregroundStyle(ExpCalcStyle.green)
+                                ExpSymbol("calendar").foregroundStyle(ExpCalcStyle.green)
                                 Text(date.formatted(.dateTime.day().month(.wide).year().locale(weightLocale)))
                                     .foregroundStyle(.primary)
                                 Spacer()
-                                Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                                ExpSymbol("chevron.down", size: 12, weight: .semibold)
                                     .foregroundStyle(.secondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -648,8 +651,7 @@ struct GoalsEditorView: View {
                     Text("Режим").expFont(.body, weight: .medium)
                     Spacer(minLength: 8)
                     Text(modeTitle(mode)).expFont(.body)
-                    Image(systemName: showsModeOptions ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
+                    ExpSymbol(showsModeOptions ? "chevron.up" : "chevron.down", size: 12, weight: .semibold)
                 }
                 .expInputSurface()
                 .contentShape(Rectangle())
@@ -694,7 +696,7 @@ struct GoalsEditorView: View {
             showsModeOptions = false
         } label: {
             HStack {
-                Image(systemName: "checkmark")
+                ExpSymbol("checkmark")
                     .opacity(mode == option ? 1 : 0)
                     .frame(width: 20)
                     .accessibilityHidden(true)
