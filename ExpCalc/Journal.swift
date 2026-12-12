@@ -638,6 +638,8 @@ private struct JournalView<Header: View>: View {
     @State private var changing: Set<String> = []
     @State private var mealError: String?
     @State private var mealRowFrames: [String: CGRect] = [:]
+    @State private var showGuestTip = false
+    private let guestTip = GuestDiaryTip()
     @State private var summaryCache: [String: DaySummary] = [:]
     @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
     let api: APIClient
@@ -682,6 +684,12 @@ private struct JournalView<Header: View>: View {
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .contentShape(Rectangle())
         .simultaneousGesture(daySwipe)
+        .task(id: onLogin != nil) {
+            guard onLogin != nil else { return }
+            for await show in guestTip.shouldDisplayUpdates {
+                showGuestTip = show
+            }
+        }
         .task(id: "\(key):\(revision):\(scenePhase)") {
             if scenePhase == .active { await load() }
         }
@@ -744,14 +752,13 @@ private struct JournalView<Header: View>: View {
 
         summaryContent
 
-        if let onLogin {
-            TipView(GuestDiaryTip())
-                .tipViewStyle(GuestDiaryTipStyle {
-                    Task {
-                        await deletionUndo.finishBeforeLogin()
-                        onLogin()
-                    }
-                })
+        if let onLogin, showGuestTip {
+            GuestDiaryPrompt(tip: guestTip) {
+                Task {
+                    await deletionUndo.finishBeforeLogin()
+                    onLogin()
+                }
+            }
         }
 
         VStack(alignment: .leading, spacing: 12) {
@@ -1185,22 +1192,23 @@ private struct GuestDiaryTip: Tip {
     var image: Image? { Image(systemName: "icloud") }
 }
 
-private struct GuestDiaryTipStyle: TipViewStyle {
+private struct GuestDiaryPrompt: View {
+    let tip: GuestDiaryTip
     let login: () -> Void
 
-    func makeBody(configuration: Configuration) -> some View {
+    var body: some View {
         ZStack(alignment: .topTrailing) {
             Button(action: login) {
                 HStack(alignment: .top, spacing: 12) {
-                    configuration.image
+                    tip.image
                         .font(.system(size: 28))
                         .foregroundStyle(ExpCalcStyle.green)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        configuration.title
+                        tip.title
                             .font(.headline)
                             .padding(.trailing, 28)
-                        configuration.message
+                        tip.message
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -1213,7 +1221,7 @@ private struct GuestDiaryTipStyle: TipViewStyle {
             }
             .accessibilityIdentifier("diary.guestLogin")
             Button {
-                configuration.tip.invalidate(reason: .tipClosed)
+                tip.invalidate(reason: .tipClosed)
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 13, weight: .bold))
