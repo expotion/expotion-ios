@@ -10,10 +10,31 @@ struct DiarySessionTests {
         defer {
             if let key = defaults.string(forKey: "expcalc.installation") {
                 try? SessionVault(service: "expcalc.session." + key).clear()
+                try? SessionVault(service: "expcalc.login." + key).clear()
             }
             defaults.removePersistentDomain(forName: suite)
         }
         try await test({ DiarySession(api: SimulatorFixtures.api, defaults: defaults, production: false) }, defaults)
+    }
+
+    @Test func codeChallengeRestoresOriginalDeadlines() async throws {
+        try await isolated { make, _ in
+            let first = make()
+            await first.start()
+            let email = "restore@example.invalid"
+            _ = try await first.request(email)
+            let pending = try #require(first.pendingLogin)
+            #expect(pending.email == email)
+            #expect(pending.expiresAt.timeIntervalSince(pending.resendAt) == 540)
+            let second = make()
+            await second.start()
+            #expect(second.pendingLogin == pending)
+            try await second.verify(email, "012345")
+            let third = make()
+            await third.start()
+            #expect(third.pendingLogin == nil)
+            #expect(third.account?.email == email)
+        }
     }
 
     @Test func guestRestartAndRepeatLogin() async throws {
