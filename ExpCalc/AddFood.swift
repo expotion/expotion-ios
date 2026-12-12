@@ -166,8 +166,8 @@ struct AddFoodView: View {
                             pendingProduct = product
                             sheet = nil
                         }
-                    case .voice:
-                        VoiceMealEditorView(api: api, day: day, onSaved: {}, onCollect: { items in
+                    case let .voice(recordImmediately):
+                        VoiceMealEditorView(api: api, day: day, onSaved: {}, recordImmediately: recordImmediately, onCollect: { items in
                             for (product, grams) in items { basket.add(product, grams: grams) }
                             sheet = nil
                             returnToSearch()
@@ -308,7 +308,7 @@ struct AddFoodView: View {
                 TrackerComposer(
                     identifierPrefix: "food",
                     fadesAtKeyboard: searching,
-                    showsQuickActions: trackerSearch != nil && !collecting,
+                    showsQuickActions: trackerSearch != nil,
                     select: selectSearchAction
                 ) {
                     searchField.padding(.vertical, 8)
@@ -331,7 +331,7 @@ struct AddFoodView: View {
         case .search: break
         case .camera: takingPhoto = true
         case .barcode: openScanner()
-        case .voice: sheet = .voice
+        case .voice: sheet = .voice(recordImmediately: false)
         case .product:
             let code = BarcodeQuery.exactCode(term)
             sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
@@ -371,7 +371,18 @@ struct AddFoodView: View {
     }
 
     private func selectSearchAction(_ action: TrackerQuickAction) {
-        if case .barcode = action {
+        if collecting {
+            switch action {
+            case .voice:
+                quickID = nil
+                searching = false
+                sheet = .voice(recordImmediately: true)
+            case .barcode: perform(.barcode)
+            case .weight: perform(.weight)
+            case .recipe: perform(.recipe)
+            case .product: perform(.product)
+            }
+        } else if case .barcode = action {
             openScanner()
         } else {
             searching = false
@@ -497,7 +508,7 @@ struct AddFoodView: View {
                         quickID = quickID == product.id ? nil : product.id
                     } label: {
                         Image(systemName: quickID == product.id ? "minus.circle" : "plus.circle")
-                            .font(.title2)
+                            .font(.system(size: 32, weight: .light))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -699,7 +710,7 @@ private struct SearchRequest: Hashable {
 }
 
 private enum FoodSheet: Equatable {
-    case basket, voice, recipe, weight
+    case basket, voice(recordImmediately: Bool), recipe, weight
     case editor(name: String, barcode: String)
 }
 

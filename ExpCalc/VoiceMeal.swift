@@ -4,6 +4,7 @@ struct VoiceMealEditorView: View {
     let api: APIClient
     let day: String
     let onSaved: () -> Void
+    var recordImmediately = false
     var onCollect: (([(Product, Double)]) -> Void)? = nil
 
     @State private var typedText = ""
@@ -81,7 +82,7 @@ struct VoiceMealEditorView: View {
                         .submitLabel(.return)
                         .onSubmit { Task { await save() } }
                 }
-            } else if onCollect != nil && !usingVoice {
+            } else if onCollect != nil && !recordImmediately && !usingVoice {
                 input
             } else {
                 VStack(spacing: 10) {
