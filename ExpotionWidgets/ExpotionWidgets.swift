@@ -39,7 +39,11 @@ private struct NutritionTimeline: TimelineProvider {
 
     private func entry(at time: Date) -> NutritionEntry {
         let cached = NutritionSurfaceStore.load()
-        if let cached, Calendar.current.isDate(cached.day, inSameDayAs: time) {
+        if var cached, Calendar.current.isDate(cached.day, inSameDayAs: time) {
+            if let home = HomeData.load(), home.expert, Calendar.current.isDate(home.day, inSameDayAs: time),
+               let inbox = RoutineInbox.shared {
+                cached.upcomingRoutines = inbox.overlay(home).tasks.lazy.filter { !$0.completed }.prefix(4).map(\.title)
+            }
             return NutritionEntry(date: time, nutrition: cached)
         }
         return NutritionEntry(date: time, nutrition: .empty(on: time))

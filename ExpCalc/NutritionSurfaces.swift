@@ -96,6 +96,7 @@ final class NutritionSurfaces {
         resetActivityPreference()
         NutritionSurfaceStore.save(nil)
         HomeData.save(nil)
+        RoutineInbox.shared?.clear()
         WidgetCenter.shared.reloadAllTimelines()
         await endActivities()
     }

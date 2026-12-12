@@ -1,4 +1,6 @@
+import notify
 import ActivityKit
+import BackgroundTasks
 import Foundation
 import WidgetKit
 import UIKit
@@ -35,14 +37,19 @@ enum HomeActionsHandler {
     private static var workers: [UUID: Task<Void, Never>] = [:]
     private static var surfaceUpdate: Task<Void, Never>?
 
-    static func toggleTask(day: Date, session: String, id: String) throws {
-        guard let (userID, initial) = context(day: day, session: session),
-              initial.expert, UserDefaults.standard.bool(forKey: "expcalc.proMode"),
-              initial.day == Calendar.current.startOfDay(for: day) else { throw CancellationError() }
-        var home = initial
-        let token = try home.toggleRoutine(id)
-        publish(home)
-        start(token, userID: userID, session: home.sessionID)
+    private static var notificationToken: Int32 = 0
+
+    static func registerRoutineSync() {
+        notify_register_dispatch(RoutineInbox.identifier, &notificationToken, .main) { _ in
+            Task { @MainActor in await flushMarks(userID: activeUser) }
+        }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: RoutineInbox.identifier, using: .main) { task in
+            let worker = Task { @MainActor in
+                await flushMarks(userID: activeUser)
+                task.setTaskCompleted(success: !Task.isCancelled && HomeData.load()?.pendingMarks == nil)
+            }
+            task.expirationHandler = { worker.cancel() }
+        }
     }
 
     private static func start(_ token: UUID, userID: String, session: UUID) {
@@ -65,8 +72,11 @@ enum HomeActionsHandler {
                         id: mark.id, date: mark.date, completed: mark.desired, timeout: 7
                     )
                     confirmed = mark.desired
+                } catch APIError.failed(let status, _) where (400..<500).contains(status) && status != 408 && status != 429 {
+                    // A permanent rejection rolls back only this version.
                 } catch {
-                    if Task.isCancelled { return }
+                    RoutineInbox.schedule()
+                    return
                 }
                 guard var current = HomeData.load(), current.sessionID == session,
                       var edits = current.pendingMarks,
@@ -92,8 +102,14 @@ enum HomeActionsHandler {
         }
     }
 
+    static func pending(for userID: String) -> [PendingMark]? {
+        userID == activeUser ? HomeData.load()?.pendingMarks : nil
+    }
+
     static func flushMarks(userID: String?) async {
-        guard let userID, userID == activeUser, let home = HomeData.load(), let marks = home.pendingMarks else { return }
+        guard let userID, !userID.isEmpty, userID == activeUser else { return }
+        try? RoutineInbox.shared?.drain(save: publish)
+        guard let home = HomeData.load(), let marks = home.pendingMarks else { return }
         for mark in marks { start(mark.token, userID: userID, session: home.sessionID) }
         for mark in marks { await workers[mark.token]?.value }
     }

@@ -25,36 +25,3 @@ struct HomeDrinkIntent: AppIntent {
         return .result()
     }
 }
-
-// This action updates the Live Activity as well. Run in the app process,
-// which owns the signed-in account on both iOS 26 and 27.
-struct HomeTaskIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Изменить отметку рутины"
-    static var isDiscoverable: Bool { false }
-
-    @Parameter(title: "День") var day: Date
-    @Parameter(title: "Сеанс") var session: String
-    @Parameter(title: "Задача") var taskID: String
-
-    init() {}
-
-    init(day: Date, id: String, sessionID: UUID) {
-        self.day = day
-        session = sessionID.uuidString
-        taskID = id
-    }
-
-    func perform() async throws -> some IntentResult {
-        #if EXPOTION_WIDGET
-        // Never acknowledge a write in a process without account access.
-        try Self.rejectExtensionExecution()
-        #else
-        try await HomeActionsHandler.toggleTask(day: day, session: session, id: taskID)
-        #endif
-        return .result()
-    }
-
-    #if EXPOTION_WIDGET
-    private static func rejectExtensionExecution() throws { throw CancellationError() }
-    #endif
-}

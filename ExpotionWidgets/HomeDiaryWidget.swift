@@ -1,3 +1,4 @@
+import notify
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -54,6 +55,32 @@ struct DiaryConfiguration: WidgetConfigurationIntent {
 
     @Parameter(title: "При открытии", default: .automatic) var start: HomePage
     @Parameter(title: "Нижний блок", default: .automatic) var bottom: HomeFooter
+}
+
+// Keep this intent in the extension target, just like the page selector.
+struct HomeTaskIntent: AppIntent {
+    static let title: LocalizedStringResource = "Изменить отметку рутины"
+    static var isDiscoverable: Bool { false }
+
+    @Parameter(title: "День") var day: Date
+    @Parameter(title: "Сеанс") var session: String
+    @Parameter(title: "Задача") var taskID: String
+
+    init() {}
+    init(day: Date, id: String, sessionID: UUID) {
+        self.day = day
+        session = sessionID.uuidString
+        taskID = id
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard let inbox = RoutineInbox.shared else { throw CancellationError() }
+        try inbox.toggle(day: day, session: session, id: taskID)
+        notify_post(RoutineInbox.identifier)
+        RoutineInbox.schedule()
+        WidgetCenter.shared.reloadTimelines(ofKind: "expotion.lock.routine")
+        return .result()
+    }
 }
 
 struct ChooseHomePage: AppIntent {
@@ -174,7 +201,8 @@ extension HomeEntry {
     static func make(_ date: Date, config: DiaryConfiguration, family: WidgetFamily, tall: Bool, preview: Bool) -> Self {
         let cached = preview ? nil : NutritionSurfaceStore.load()
         let current = cached.flatMap { Calendar.current.isDate($0.day, inSameDayAs: date) ? $0 : nil }
-        let data = preview ? HomeData.preview : HomeData.load()?.rolled(to: date) ?? .empty(on: date)
+        var data = preview ? HomeData.preview : HomeData.load()?.rolled(to: date) ?? .empty(on: date)
+        if !preview, data.expert, let inbox = RoutineInbox.shared { data = inbox.overlay(data) }
         return HomeEntry(date: date, data: data, nutrition: preview ? .preview : current ?? .empty(on: date),
                          tall: tall, config: config, family: family, preview: preview)
     }

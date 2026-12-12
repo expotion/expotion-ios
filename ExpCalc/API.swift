@@ -470,7 +470,15 @@ struct APIClient: Sendable {
         let result: RoutineDaysEnvelope = try await send("routines", query: [
             .init(name: "from", value: from), .init(name: "to", value: to),
         ])
-        return result.days
+        guard let userID, let edits = await HomeActionsHandler.pending(for: userID) else { return result.days }
+        var days = result.days
+        for edit in edits {
+            if let d = days.firstIndex(where: { $0.date == edit.date }),
+               let i = days[d].items.firstIndex(where: { $0.id == edit.id }) {
+                days[d].items[i].completed = edit.desired
+            }
+        }
+        return days
     }
 
     func createRoutine(

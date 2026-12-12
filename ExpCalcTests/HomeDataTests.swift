@@ -78,23 +78,54 @@ struct HomeDataTests {
         #expect(home.weightSeries(.sixMonths).count == 6)
     }
 
-    @Test func routineTapsCoalesceAndSurviveRestart() throws {
+    @Test func routineInboxCoalescesTapsAndPreservesInFlightWorker() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let inbox = RoutineInbox(directory: dir)
         var home = HomeData.preview
-        let token = try home.toggleRoutine("workout")
+        let session = home.sessionID.uuidString
+        func tap(_ id: String) throws {
+            try inbox.toggle(day: home.day, session: session, id: id, load: { home })
+        }
+        try tap("workout")
+        #expect(RoutineInbox(directory: dir).overlay(home).tasks[1].completed)
+        try tap("workout")
+        #expect(!inbox.overlay(home).tasks[1].completed)
+        try tap("workout")
+        try inbox.drain(load: { home }) { home = $0 }
+        let token = try #require(home.pendingMarks?.first?.token)
         #expect(home.tasks[1].completed)
-        #expect(home.pendingMarks?.first?.desired == true)
-        home = try JSONDecoder().decode(HomeData.self, from: JSONEncoder().encode(home))
-        let second = try home.toggleRoutine("workout")
-        #expect(second == token)
-        #expect(!home.tasks[1].completed)
-        #expect(home.pendingMarks?.count == 1)
-        #expect(home.pendingMarks?.first?.confirmed == false)
+        try tap("workout")
+        try tap("walk")
+        try inbox.drain(load: { home }) { home = $0 }
+        #expect(home.pendingMarks?.first?.token == token)
         #expect(home.pendingMarks?.first?.desired == false)
-        let other = try home.toggleRoutine("walk")
-        #expect(other != token)
+        #expect(home.pendingMarks?.count == 2)
+        #expect(home.tasks.allSatisfy { !$0.completed })
+        try inbox.drain(load: { home }) { _ in Issue.record("duplicate drain") }
+        try tap("walk")
         let next = home.rolled(to: try #require(Calendar.current.date(byAdding: .day, value: 1, to: home.day)))
-        #expect(next.tasks.isEmpty)
+        #expect(inbox.overlay(next).tasks.isEmpty)
         #expect(next.pendingMarks == home.pendingMarks)
+    }
+
+    @Test func routineInboxRejectsStaleSessionAndDay() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let inbox = RoutineInbox(directory: dir)
+        let home = HomeData.preview
+        try inbox.toggle(day: home.day, session: home.sessionID.uuidString, id: "walk", load: { home })
+        let other = HomeData.preview
+        #expect(inbox.overlay(other) == other)
+        try inbox.drain(load: { other }) { _ in Issue.record("cross-account write") }
+        #expect(throws: CancellationError.self) {
+            try inbox.toggle(day: home.day, session: home.sessionID.uuidString, id: "walk", load: { other })
+        }
+        #expect(throws: CancellationError.self) {
+            try inbox.toggle(day: .distantPast, session: home.sessionID.uuidString, id: "walk", load: { home })
+        }
     }
 
     @Test func waterIsLocalToAccountAndDay() throws {
