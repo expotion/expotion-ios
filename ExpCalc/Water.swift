@@ -16,6 +16,8 @@ struct WaterEntry: Codable, Identifiable {
 struct WaterTracker: View {
     let day: Date
     private let entriesKey: String
+    private let onMutation: () -> Void
+    private let onDismiss: () -> Void
     @AppStorage private var storedEntries: Data
     @AppStorage private var goal: Int
     @Binding private var showWater: Bool
@@ -24,8 +26,10 @@ struct WaterTracker: View {
     @Environment(RecordDeletionUndo.self) private var undo
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(day: Date, userID: String?, showWater: Binding<Bool>) {
+    init(day: Date, userID: String?, showWater: Binding<Bool>, onMutation: @escaping () -> Void, onDismiss: @escaping () -> Void) {
         self.day = day
+        self.onMutation = onMutation
+        self.onDismiss = onDismiss
         _showWater = showWater
         let account = userID ?? "local"
         let key = "expcalc.water.\(account)"
@@ -44,7 +48,7 @@ struct WaterTracker: View {
 
     var body: some View {
         waterCard(title: "Вода", openDetails: { showWater = true }) { diaryEditor = .entry }
-        .sheet(isPresented: $showWater) {
+        .sheet(isPresented: $showWater, onDismiss: onDismiss) {
             detail
                 .presentationBackground(ExpCalcStyle.canvas)
                 .presentationDragIndicator(.hidden)
@@ -180,6 +184,7 @@ struct WaterTracker: View {
         WaterInput(mode: mode, goal: goal) { milliliters, time in
             if mode == .goal {
                 goal = milliliters
+                onMutation()
                 return true
             }
             return addEntry(milliliters: milliliters, at: time)
@@ -197,6 +202,7 @@ struct WaterTracker: View {
             let entries = try JSONDecoder().decode([WaterEntry].self, from: data)
             let updated = try JSONEncoder().encode(entries.filter { $0.id != id })
             storage.set(updated, forKey: key)
+            onMutation()
         }
     }
 
@@ -214,6 +220,7 @@ struct WaterTracker: View {
     private func saveEntries(_ updated: [WaterEntry]) -> Bool {
         guard let data = try? JSONEncoder().encode(updated) else { return false }
         storedEntries = data
+        onMutation()
         return true
     }
 

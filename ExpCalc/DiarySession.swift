@@ -14,7 +14,26 @@ final class DiarySession {
     private let prefix: String
     private let vault: SessionVault
     private let api: APIClient
-    private var state = State()
+    private var tracker: APIClient?
+    private var state = State() {
+        didSet {
+            guard oldValue.auth?.sessionToken != state.auth?.sessionToken else { return }
+            revision = UUID()
+            tracker = state.auth.map { auth in
+                api.authenticated(auth) { [weak self] in await self?.expired(auth) }
+            }
+        }
+    }
+
+    // Widget writes run in the app process, including after a cold launch.
+    static func storedAuth(defaults: UserDefaults = .standard, production: Bool = APIClient.usesProductionRoutes) -> AuthSession? {
+        let prefix = production ? "expcalc.production" : "expcalc"
+        guard let installation = defaults.string(forKey: prefix + ".installation"),
+              let data = try? SessionVault(service: prefix + ".session." + installation).load(),
+              let saved = try? JSONDecoder().decode(State.self, from: data),
+              saved.waterSource == nil else { return nil }
+        return saved.auth
+    }
     private var loading = false
     private(set) var revision = UUID()
     private(set) var recovery = false
@@ -24,8 +43,7 @@ final class DiarySession {
     var account: User? { state.guestToken == nil ? state.auth?.user : nil }
     var userID: String? { recovery || failure != nil ? nil : state.auth?.user.id }
     var current: APIClient? {
-        guard userID != nil, let auth = state.auth else { return nil }
-        return api.authenticated(auth) { [weak self] in await self?.expired(auth) }
+        userID == nil ? nil : tracker
     }
 
     init(api: APIClient = APIClient(), defaults: UserDefaults = .standard,
@@ -42,7 +60,6 @@ final class DiarySession {
 
     private func persist(_ next: State) throws {
         try vault.save(JSONEncoder().encode(next))
-        if next.auth?.sessionToken != state.auth?.sessionToken { revision = UUID() }
         state = next
     }
 
@@ -126,6 +143,12 @@ final class DiarySession {
     func verify(_ email: String, _ code: String) async throws {
         let before = state
         if before.guestToken != nil {
+            if let id = before.auth?.user.id, !recovery, defaults === UserDefaults.standard {
+                await HomeActionsHandler.flushMarks(userID: id)
+                if HomeData.load()?.pendingMarks?.isEmpty == false {
+                    throw APIError.failed(status: 503, message: "Не удалось сохранить отметки рутины. Повторите вход.")
+                }
+            }
             // Recover from a lost response with the same guest and a fresh code.
             var pending = before
             pending.verifyingEmail = before.verifyingEmail ?? email
@@ -162,8 +185,14 @@ final class DiarySession {
     private func finishTransfer() throws {
         guard let user = state.auth?.user else { throw APIError.invalidResponse }
         if let source = state.waterSource {
+            try DiaryCache.mergeGuest(guestID: source, userID: user.id, environment: api.cacheEnvironment)
             try GuestWater.merge(guestID: source, userID: user.id, defaults: defaults)
             try persist(State(auth: state.auth))
+        }
+        if defaults === UserDefaults.standard && defaults.string(forKey: prefix + ".userID") != user.id {
+            ProductSearchCache.shared.clear()
+            NutritionSurfaces().signOut()
+            defaults.set(false, forKey: "expcalc.nutritionActivity.enabled")
         }
         defaults.set(user.email, forKey: prefix + ".email")
         defaults.set(user.id, forKey: prefix + ".userID")

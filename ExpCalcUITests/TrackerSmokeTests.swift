@@ -318,7 +318,8 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertLessThan(meal.frame.midY, water.frame.midY)
         if !meal.isHittable { app.swipeUp() }
         XCTAssertFalse(next.isEnabled)
-        meal.swipeLeft()
+        meal.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: meal.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.5)))
         XCTAssertTrue(app.buttons["Удалить"].waitForExistence(timeout: 5))
     }
 
@@ -458,7 +459,6 @@ final class TrackerSmokeTests: XCTestCase {
         let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
         XCTAssertTrue(meal.waitForExistence(timeout: 8))
         let breakfast = app.buttons["meal.breakfast"]
-        if !meal.isHittable { app.swipeUp() }
         breakfast.tap()
         XCTAssertFalse(meal.exists)
         breakfast.tap()
@@ -811,9 +811,13 @@ final class TrackerSmokeTests: XCTestCase {
 
         app.buttons["tracker.voice"].tap()
         XCTAssertTrue(app.staticTexts["Запись голосом"].waitForExistence(timeout: 8))
-        let startRecording = app.buttons["Начать запись"]
-        XCTAssertTrue(startRecording.isHittable)
-        XCTAssertGreaterThan(startRecording.frame.midY, app.frame.height * 0.75)
+        // Voice recording starts automatically when microphone permission is available.
+        let recordingControl = app.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Начать запись", "Остановить запись"]
+        )).firstMatch
+        XCTAssertTrue(recordingControl.waitForExistence(timeout: 5))
+        XCTAssertTrue(recordingControl.isHittable)
+        XCTAssertGreaterThan(recordingControl.frame.midY, app.frame.height * 0.75)
         let voiceScreenshot = XCTAttachment(screenshot: app.screenshot())
         voiceScreenshot.name = "Панель голосовой записи"
         voiceScreenshot.lifetime = .keepAlways

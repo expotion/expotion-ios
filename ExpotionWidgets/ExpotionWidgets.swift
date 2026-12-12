@@ -5,6 +5,9 @@ import WidgetKit
 @main
 struct ExpotionWidgets: WidgetBundle {
     var body: some Widget {
+        HomeCaloriesWidget()
+        HomeWeightWidget()
+        HomeDiaryWidget()
         NutritionSummaryWidget()
         AddMealWidget()
         CalorieRingWidget()
@@ -36,7 +39,11 @@ private struct NutritionTimeline: TimelineProvider {
 
     private func entry(at time: Date) -> NutritionEntry {
         let cached = NutritionSurfaceStore.load()
-        if let cached, Calendar.current.isDate(cached.day, inSameDayAs: time) {
+        if var cached, Calendar.current.isDate(cached.day, inSameDayAs: time) {
+            if let home = HomeData.load(), home.expert, Calendar.current.isDate(home.day, inSameDayAs: time),
+               let inbox = RoutineInbox.shared {
+                cached.upcomingRoutines = inbox.overlay(home).tasks.lazy.filter { !$0.completed }.prefix(4).map(\.title)
+            }
             return NutritionEntry(date: time, nutrition: cached)
         }
         return NutritionEntry(date: time, nutrition: .empty(on: time))
@@ -266,11 +273,13 @@ private struct RoutineGoalList: View {
     }
 }
 
-private struct CalorieRing: View {
+struct CalorieRing: View {
     let nutrition: NutritionSnapshot
     let compact: Bool
 
-    private var strokeWidth: CGFloat { compact ? 3 : 5 }
+    var lineWidth: CGFloat? = nil
+    static let homeStrokeRatio: CGFloat = 0.09
+    private var strokeWidth: CGFloat { lineWidth ?? (compact ? 3 : 5) }
 
     var body: some View {
         let progress = nutrition.calorieProgress
@@ -301,7 +310,7 @@ private struct CalorieRing: View {
     }
 }
 
-private struct MacroBar: View {
+struct MacroBar: View {
     let label: String
     let name: String
     let value: Double

@@ -279,6 +279,7 @@ struct APIClient: Sendable {
     private let baseURL: URL
     private let session: URLSession
     let diary: DiaryCache
+    let cacheEnvironment: String
     private let routes: APIRoutes?
     private(set) var selectedMeal: MealType?
 
@@ -299,13 +300,14 @@ struct APIClient: Sendable {
     ) {
         self.baseURL = baseURL ?? Self.development
         self.userID = userID
-        diary = DiaryCache(userID: userID, environment: baseURL?.absoluteString ?? (Self.usesProductionRoutes ? "production" : "development"))
+        cacheEnvironment = baseURL?.absoluteString ?? (Self.usesProductionRoutes ? "production" : "development")
+        diary = DiaryCache(userID: userID, environment: cacheEnvironment)
         self.session = session
         self.routes = routes ?? (baseURL == nil && Self.usesProductionRoutes ? .production : nil)
     }
 
     func authenticated(_ auth: AuthSession, expired: (@Sendable () async -> Void)? = nil) -> APIClient {
-        var client = APIClient(baseURL: baseURL, userID: auth.user.id, session: session, routes: routes)
+        var client = APIClient(baseURL: cacheEnvironment == baseURL.absoluteString ? baseURL : nil, userID: auth.user.id, session: session, routes: routes)
         client.bearer = auth.sessionToken
         client.expired = expired
         return client
@@ -521,10 +523,19 @@ struct APIClient: Sendable {
     }
 
     func routineDays(from: String, to: String) async throws -> [RoutineDay] {
+        await HomeActionsHandler.flushMarks(userID: userID)
         let result: RoutineDaysEnvelope = try await send("routines", query: [
             .init(name: "from", value: from), .init(name: "to", value: to),
         ])
-        return result.days
+        guard let userID, let edits = await HomeActionsHandler.pending(for: userID) else { return result.days }
+        var days = result.days
+        for edit in edits {
+            if let d = days.firstIndex(where: { $0.date == edit.date }),
+               let i = days[d].items.firstIndex(where: { $0.id == edit.id }) {
+                days[d].items[i].completed = edit.desired
+            }
+        }
+        return days
     }
 
     func createRoutine(
@@ -539,11 +550,11 @@ struct APIClient: Sendable {
         return result.id
     }
 
-    func setRoutineCompletion(id: String, date: String, completed: Bool) async throws {
+    func setRoutineCompletion(id: String, date: String, completed: Bool, timeout: TimeInterval = 60) async throws {
         let completion = RoutineCompletion(id: id, date: date, completed: completed)
         _ = try await responseData(
             "routines/completion", method: "PUT", contentType: "application/json",
-            body: JSONEncoder().encode(completion)
+            body: JSONEncoder().encode(completion), timeout: timeout
         )
     }
 
@@ -586,27 +597,6 @@ struct APIClient: Sendable {
             fat: result.fatPer100g, carbs: result.carbsPer100g
         ) else { throw APIError.invalidProductNutrition }
         return result
-    }
-
-    struct TypedMeal: Decodable, Sendable {
-        struct Item: Decodable, Sendable {
-            let name: String
-            let grams: Double?
-            let cookingMethod: String?
-        }
-        let items: [Item]
-    }
-
-    func parseMealText(_ text: String) async throws -> TypedMeal {
-        struct Draft: Encodable {
-            let transcript: String
-            let partial: Bool
-        }
-        return try await send(
-            "voice-meal", method: "POST", contentType: "application/json",
-            body: JSONEncoder().encode(Draft(transcript: text, partial: false)),
-            timeout: 30
-        )
     }
 
     func parseVoiceMeal(transcript: String, partial: Bool) async throws -> VoiceMeal {
@@ -806,11 +796,11 @@ struct APIClient: Sendable {
     }
 }
 
+private struct RoutineDaysEnvelope: Decodable { let days: [RoutineDay] }
+private struct RoutineIDEnvelope: Decodable { let id: String }
 private struct NewEntry: Encodable { let productId: String; let grams: Double; let date: String; let mealType: MealType }
 private struct EntryEdit: Encodable { let id: String; let grams: Double; let productId: String?; let mealType: MealType? }
 private struct NewWeight: Encodable { let kg: Double; let date: String; let time: String? }
-private struct RoutineDaysEnvelope: Decodable { let days: [RoutineDay] }
-private struct RoutineIDEnvelope: Decodable { let id: String }
 struct EmailRateLimit: Error { let seconds: Int }
 private struct ErrorEnvelope: Decodable { let error: String; let retryAfter: Int? }
 private struct SuccessEnvelope: Decodable { let success: Bool }

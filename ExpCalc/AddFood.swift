@@ -7,6 +7,7 @@ struct TrackerSearchContext {
     let collectsMeal: Bool
     let select: (TrackerQuickAction) -> Void
     let close: () -> Void
+    var opensMenu = false
 }
 
 struct FoodDiarySnapshot {
@@ -313,6 +314,7 @@ struct AddFoodView: View {
                     identifierPrefix: "food",
                     fadesAtKeyboard: searching,
                     showsQuickActions: trackerSearch != nil,
+                    opensMenuOnEntry: trackerSearch?.opensMenu == true,
                     select: selectSearchAction
                 ) {
                     searchField.padding(.vertical, 8)

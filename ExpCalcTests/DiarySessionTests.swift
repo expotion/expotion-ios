@@ -22,6 +22,8 @@ struct DiarySessionTests {
             await first.start()
             let guest = try #require(first.userID)
             #expect(first.account == nil)
+            #expect(DiarySession.storedAuth(defaults: defaults, production: false)?.user.id == guest)
+            #expect(first.current?.diary === first.current?.diary)
             let session = make()
             await session.start()
             #expect(session.userID == guest)
@@ -41,6 +43,7 @@ struct DiarySessionTests {
             let transition = try #require(account.logout())
             #expect(account.account == nil)
             #expect(account.current == nil)
+            #expect(DiarySession.storedAuth(defaults: defaults, production: false) == nil)
             #expect(account.loginEmail.isEmpty)
             await transition.value
             do {
