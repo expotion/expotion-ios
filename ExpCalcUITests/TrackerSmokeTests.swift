@@ -315,6 +315,36 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testRemoveFocusedServing() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+        app.buttons["tracker.menu"].tap()
+        app.buttons["Создать продукт"].tap()
+        let add = app.buttons["newProduct.addServing"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        let title = app.textFields["newProduct.servingName"]
+        for editWeight in [false, true] {
+            if !add.isHittable { app.swipeUp() }
+            add.tap()
+            app.buttons["Своё название порции"].firstMatch.tap()
+            XCTAssertTrue(title.waitForExistence(timeout: 5))
+            title.tap()
+            if editWeight {
+                title.typeText("Cup")
+                let grams = app.textFields["newProduct.customWeight"]
+                grams.tap()
+                grams.typeText("75")
+            }
+            app.buttons[editWeight ? "Удалить · Cup" : "Удалить · Название порции"].tap()
+            XCTAssertTrue(title.waitForNonExistence(timeout: 4))
+            XCTAssertTrue(add.exists)
+            XCTAssertEqual(app.state, .runningForeground)
+        }
+    }
+
+    @MainActor
     func testCustomServing() {
         continueAfterFailure = false
         let app = XCUIApplication()
