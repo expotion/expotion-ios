@@ -79,7 +79,7 @@ struct PackageReadout: View {
                             value("Ж", values.fat)
                             value("У", values.carbs)
                         }
-                        Label("Заполнить на 100 г", systemImage: "checkmark")
+                        Label("Заполнить на 100 г", fixedSymbol: "checkmark", size: 12)
                             .font(.caption.weight(.medium))
                     }
                     .padding(.horizontal, 14)
@@ -93,7 +93,7 @@ struct PackageReadout: View {
                         Button(name) { selectName(name) }
                     }
                 } label: {
-                    Label(first, systemImage: "text.viewfinder")
+                    Label(first, fixedSymbol: "text.viewfinder")
                         .lineLimit(1)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)

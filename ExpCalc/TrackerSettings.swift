@@ -138,8 +138,7 @@ private struct SettingsDetail: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .font(.body.weight(.medium))
+            ExpSymbol(icon, weight: .medium)
                 .frame(width: 26, alignment: .center)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)

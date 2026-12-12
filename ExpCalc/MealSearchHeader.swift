@@ -64,7 +64,7 @@ struct MealSearchHeader: View {
                 } label: {
                     HStack(spacing: 6) {
                         Text(meal.title).expFont(.title3, weight: .semibold)
-                        Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                        ExpSymbol("chevron.down", size: 12, weight: .semibold)
                     }
                     .frame(minHeight: 44)
                 }
@@ -86,8 +86,7 @@ struct MealSearchHeader: View {
                         ForEach(MealSearchAction.allCases, id: \.self) { action in
                             Button { perform(action) } label: {
                                 VStack(spacing: 6) {
-                                    Image(systemName: action.symbol)
-                                        .font(.title3.weight(.medium))
+                                    ExpSymbol(action.symbol, size: 20, weight: .medium)
                                         .frame(width: 52, height: 44)
                                         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
                                     Text(action.title).expFont(.caption, weight: .medium)

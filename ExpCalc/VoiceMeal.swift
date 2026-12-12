@@ -304,16 +304,18 @@ struct VoiceMealEditorView: View {
                         HStack {
                             Text(row.product?.name ?? "Выбрать из каталога")
                             Spacer()
-                            Image(systemName: "chevron.down").font(.caption)
+                            ExpSymbol("chevron.down", size: 12)
                         }
                         .expFont(.subheadline)
                         .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
                     if row.product != nil && !row.saved {
-                        Button("Создать продукт с ИИ", systemImage: "sparkles") {
+                        Button {
                             row.useEstimate = true
                             row.product = nil
+                        } label: {
+                            Label("Создать продукт с ИИ", fixedSymbol: "sparkles", size: 14)
                         }
                         .expFont(.caption)
                     }
@@ -323,9 +325,9 @@ struct VoiceMealEditorView: View {
                             .foregroundStyle(.secondary)
                     }
                     if row.saved {
-                        Label("Сохранено", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Label("Сохранено", fixedSymbol: "checkmark.circle.fill").foregroundStyle(.green)
                     } else if let message = row.error {
-                        Label(message, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                        Label(message, fixedSymbol: "exclamationmark.circle").foregroundStyle(.red)
                     }
                 }
                 .mealCard()
@@ -338,14 +340,16 @@ struct VoiceMealEditorView: View {
                 }
             }
             if let error {
-                Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                Label(error, fixedSymbol: "exclamationmark.circle").foregroundStyle(.red)
             }
             if rows.isEmpty {
                 Text("Все строки удалены.").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
             }
-            Button("Добавить продукт", systemImage: "plus") {
+            Button {
                 rows.append(VoiceRow(name: "", grams: "", cookingMethod: nil))
+            } label: {
+                Label("Добавить продукт", fixedSymbol: "plus")
             }
             .buttonStyle(.glass)
             .tint(.primary)

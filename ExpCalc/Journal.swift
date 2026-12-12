@@ -533,8 +533,7 @@ private struct ProfileSettingRow: View {
                 .foregroundStyle(.primary)
             Spacer(minLength: 8)
             if showsChevron {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
+                ExpSymbol("chevron.right", size: 13, weight: .semibold)
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
@@ -664,9 +663,9 @@ private struct JournalView<Header: View>: View {
             }
             if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
             HStack(spacing: 6) {
-                ExpIconButton(title: "Предыдущий день", icon: "chevron.left", size: dateControlHeight) { move(-1) }
+                ExpIconButton(title: "Предыдущий день", icon: "chevron.left", size: ExpCalcStyle.dayControlSize) { move(-1) }
                 Button { showCalendar = true } label: {
-                    Label(isToday ? "Сегодня" : "Дата", systemImage: "calendar")
+                    Label(isToday ? "Сегодня" : "Дата", fixedSymbol: "calendar", size: 14)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 10)
                         .frame(minHeight: dateControlHeight)
@@ -676,7 +675,7 @@ private struct JournalView<Header: View>: View {
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .capsule)
                 .accessibilityIdentifier("diary.calendar")
-                ExpIconButton(title: "Следующий день", icon: "chevron.right", size: dateControlHeight) { move(1) }
+                ExpIconButton(title: "Следующий день", icon: "chevron.right", size: ExpCalcStyle.dayControlSize) { move(1) }
                     .disabled(isToday).opacity(isToday ? 0.45 : 1)
             }
         }
@@ -816,8 +815,7 @@ private struct JournalView<Header: View>: View {
                         HStack(spacing: 6) {
                             Text(meal.title).expFont(.headline)
                             if !rows.isEmpty {
-                                Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                ExpSymbol(expanded ? "chevron.down" : "chevron.right", size: 12, weight: .semibold).foregroundStyle(.secondary)
                             }
                         }
                         if !rows.isEmpty {
@@ -1028,7 +1026,7 @@ private struct SummaryView: View {
     private func calorieTotal(_ calories: Double) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Button(action: editGoals) {
-                Label("Цель: \(format(goals.cal, 0)) ккал", systemImage: "pencil")
+                Label("Цель: \(format(goals.cal, 0)) ккал", fixedSymbol: "pencil", size: 14)
                     .expFont(.caption, weight: .medium)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.75)

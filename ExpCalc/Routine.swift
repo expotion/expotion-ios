@@ -233,8 +233,7 @@ struct RoutineView<Header: View>: View {
                     Button { toggle(item) } label: {
                         HStack(spacing: 12) {
                             let isChecked = checked(item, on: selectedKey)
-                            Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
-                                .font(.title3.weight(.medium))
+                            ExpSymbol(isChecked ? "checkmark.circle.fill" : "circle", size: 20, weight: .medium)
                                 .foregroundStyle(isChecked ? ExpCalcStyle.green : Color.secondary)
                                 .accessibilityHidden(true)
                             Text(item.title)

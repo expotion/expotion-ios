@@ -85,8 +85,7 @@ private struct RecordSwipeDelete: ViewModifier {
             .background(alignment: .trailing) {
                 if reveal > 0 {
                     Button(role: .destructive, action: remove) {
-                        Image(systemName: "trash.fill")
-                            .font(.body.weight(.semibold))
+                        ExpSymbol("trash.fill", weight: .semibold)
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }

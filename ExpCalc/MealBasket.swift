@@ -86,7 +86,9 @@ struct MealBasketView: View {
             .padding(.top, 20)
 
             if basket.items.isEmpty {
-                ContentUnavailableView("Выбери продукты в поиске", systemImage: "magnifyingglass")
+                ContentUnavailableView {
+                    Label("Выбери продукты в поиске", fixedSymbol: "magnifyingglass", size: 48)
+                }
             } else {
                 ScrollView {
                     VStack(spacing: ExpCalcStyle.productCardSpacing) {
@@ -166,7 +168,7 @@ struct MealBasketView: View {
                         .background(ExpCalcStyle.canvas, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
 
                         Button(role: .destructive, action: remove) {
-                            Image(systemName: "trash")
+                            ExpSymbol("trash")
                                 .foregroundStyle(.red)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())

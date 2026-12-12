@@ -38,7 +38,7 @@ struct BarcodeCaptureView: View {
                     .accessibilityIdentifier("barcode.camera.back")
                 Spacer(minLength: 0)
                 Button(action: onManual) {
-                    Label("Ручной ввод", systemImage: "pencil")
+                    Label("Ручной ввод", fixedSymbol: "pencil", size: 16)
                         .expFont(.subheadline, weight: .semibold)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -102,7 +102,7 @@ struct BarcodeCaptureView: View {
     @ViewBuilder private var cameraMessage: some View {
         if let cameraProblem {
             VStack(spacing: 10) {
-                Label(cameraProblem, systemImage: "camera")
+                Label(cameraProblem, fixedSymbol: "camera")
                     .multilineTextAlignment(.center)
                 if needsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
                     Button("Открыть настройки") { openURL(url) }
@@ -118,9 +118,11 @@ struct BarcodeCaptureView: View {
         } else if resolving {
             BarcodeLoadingIndicator()
         } else if scannedCode != nil {
-            Button("Сканировать ещё раз", systemImage: "barcode.viewfinder") {
+            Button {
                 scannedCode = nil
                 camera.worker?.resetCodeDelivery()
+            } label: {
+                Label("Сканировать ещё раз", fixedSymbol: "barcode.viewfinder")
             }
             .buttonStyle(.glass)
             .accessibilityIdentifier("barcode.camera.retry")
@@ -136,7 +138,7 @@ struct BarcodeCaptureView: View {
                     camera.worker?.zoom(to: level)
                 } label: {
                     if abs(level - camera.status.zoom) < 0.06 {
-                        Label(zoomLabel(level), systemImage: "checkmark")
+                        Label(zoomLabel(level), fixedSymbol: "checkmark", size: 12)
                     } else {
                         Text(zoomLabel(level))
                     }

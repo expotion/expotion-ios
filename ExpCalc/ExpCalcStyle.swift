@@ -38,6 +38,30 @@ struct DiaryCalendarSheet: View {
     }
 }
 
+/// Symbol sizes are in points. Dynamic Type still applies to the adjacent text.
+struct ExpSymbol: View {
+    let name: String
+    let size: CGFloat
+    let weight: Font.Weight
+
+    init(_ name: String, size: CGFloat = 17, weight: Font.Weight = .regular) {
+        self.name = name
+        self.size = size
+        self.weight = weight
+    }
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.system(size: size, weight: weight))
+    }
+}
+
+extension Label where Title == Text, Icon == ExpSymbol {
+    init(_ title: String, fixedSymbol: String, size: CGFloat = 17) {
+        self.init { Text(title) } icon: { ExpSymbol(fixedSymbol, size: size) }
+    }
+}
+
 struct ExpIconButton: View {
     let title: String
     let icon: String
@@ -48,8 +72,7 @@ struct ExpIconButton: View {
 
     var body: some View {
         Button(role: role, action: action) {
-            Image(systemName: icon)
-                .font(.body.weight(.semibold))
+            ExpSymbol(icon, weight: .semibold)
                 .foregroundStyle(color)
                 .frame(width: size, height: size)
                 .contentShape(Circle())
@@ -72,8 +95,7 @@ struct ExpPrimaryButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if let icon {
-                    Image(systemName: icon)
-                        .font(iconOnly ? .title2.weight(.semibold) : .body.weight(.semibold))
+                    ExpSymbol(icon, size: iconOnly ? 22 : 17, weight: .semibold)
                 }
                 if !iconOnly {
                     Text(title).expFont(.headline, weight: .semibold)
