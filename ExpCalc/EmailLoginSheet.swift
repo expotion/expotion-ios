@@ -248,12 +248,18 @@ struct EmailLoginSheet: View {
 
     // Only inspect a new numeric clipboard item while waiting for this challenge.
     private func checkCopiedCode() {
-        let board = UIPasteboard.general
         guard let previous = pasteboardVersion, let expiry = expiresAt, expiry > .now,
-              operation == nil, code.isEmpty, board.changeCount != previous else { return }
-        let version = board.changeCount
-        pasteboardVersion = version
+              operation == nil, code.isEmpty else { return }
         Task { @MainActor in
+            // UIKit refreshes changeCount during foreground activation. Let it
+            // settle before selecting the item to detect and requesting access.
+            try? await Task.sleep(for: .milliseconds(350))
+            guard UIApplication.shared.applicationState == .active, expiresAt == expiry,
+                  pasteboardVersion == previous, code.isEmpty, operation == nil else { return }
+            let board = UIPasteboard.general
+            let version = board.changeCount
+            guard version != previous else { return }
+            pasteboardVersion = version
             // UIKit calls back on its own pasteboard queue. Only a Bool crosses
             // that boundary. Read the clipboard and update the form on MainActor.
             let numeric: Bool = await withCheckedContinuation { continuation in
@@ -261,10 +267,7 @@ struct EmailLoginSheet: View {
                     continuation.resume(returning: (try? result.get().isEmpty) == false)
                 }
             }
-            // Let the foreground transition finish before iOS presents the paste prompt.
-            guard numeric else { return }
-            try? await Task.sleep(for: .milliseconds(350))
-            guard board.changeCount == version, pasteboardVersion == version,
+            guard numeric, board.changeCount == version, pasteboardVersion == version,
                   UIApplication.shared.applicationState == .active, expiresAt == expiry,
                   expiry > .now, code.isEmpty, operation == nil else { return }
             guard let text = board.string else {
