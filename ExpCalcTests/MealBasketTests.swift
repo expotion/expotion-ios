@@ -19,6 +19,24 @@ struct MealBasketTests {
         #expect(basket.items.map(\.grams) == [100])
     }
 
+    @Test func caloriesFollowAllEditedPortionsAndNeverReportPartialTotals() throws {
+        let basket = MealBasket()
+        basket.add(rice, grams: 50)
+        basket.add(rice, grams: 100)
+        #expect(basket.calorieTotal == "195")
+        let first = try #require(basket.items.first)
+        var edited = rice
+        edited.caloriesPer100g = 120
+        basket.replaceProduct(edited)
+        #expect(basket.calorieTotal == "180")
+        basket.update(first.id, grams: 150)
+        #expect(basket.calorieTotal == "300")
+        basket.remove(first.id)
+        #expect(basket.calorieTotal == "120")
+        basket.add(Product(id: "missing", name: "Каша"), grams: 100)
+        #expect(basket.calorieTotal == "—")
+    }
+
     @Test func retrySkipsConfirmedPortions() async throws {
         let basket = MealBasket()
         for grams in [10.0, 20, 30] { basket.add(rice, grams: grams) }

@@ -38,7 +38,10 @@ struct MealProductPicker: View {
                     ForEach(model.visibleResults) { product in
                         Button { Task { await select(product) } } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(ProductLimits.name(product.name)).foregroundStyle(.primary)
+                                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                    if product.isMine == true { MyProductMark() }
+                                    Text(ProductLimits.name(product.name)).foregroundStyle(.primary)
+                                }
                                 if let brand = ProductLimits.brand(product.brand) {
                                     Text(brand).expFont(.caption).foregroundStyle(.secondary)
                                 }

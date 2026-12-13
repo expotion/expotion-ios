@@ -48,6 +48,48 @@ struct FoodSearchModelTests {
         #expect(model.results { _ in false } == [milk])
     }
 
+    @Test func onlyMineSearchIsIndependentOfPublicCacheAndHistory() async {
+        let own = Product(id: "mine", name: "Хлеб", isMine: true)
+        let dish = Product(id: "dish", name: "Хлеб", isMine: true, recipeId: "recipe")
+        let archived = Product(id: "snapshot", name: "Хлеб", externalSource: "recipe-snapshot", isMine: true)
+        let source = Catalog(saved: [bread, archived], remote: [bread, own, dish, archived])
+        await model.loadRecent(from: History(entries: [entry(bread), entry(archived)]))
+        #expect(model.results { _ in false } == [bread])
+        model.onlyMine = true
+        await model.search("", in: source)
+        #expect(model.results { _ in false } == [own, dish])
+        model.query = "Хлеб"
+        #expect(model.results { _ in false }.isEmpty)
+        await model.search(model.term, in: source)
+        #expect(model.results { _ in false } == [own, dish])
+        #expect(await source.ownRequests == ["", "Хлеб"])
+        #expect(await source.requests.isEmpty)
+        model.onlyMine = false
+        #expect(model.results { _ in false } == [bread])
+    }
+
+    @Test func pendingDishesRemainVisibleWhenOwnedSearchFails() async {
+        let pending = Product(id: "offline-recipe:1", name: "Каша", isMine: true)
+        let source = Catalog(saved: [bread], pending: [pending, milk])
+        model.onlyMine = true
+        model.query = "каша"
+        await model.search(model.term, in: source)
+        #expect(model.results { _ in false } == [pending])
+        #expect(!model.isLoading)
+    }
+
+    @Test func editedRecipeUpdatesHistoryAndResults() async {
+        let model = FoodSearchModel(entries: [entry(bread)], cache: ProductSearchCache(), debounce: .zero)
+        var edited = bread
+        edited.caloriesPer100g = 225
+        model.query = "Хлеб"
+        await model.search(model.term, in: Catalog(remote: [bread]))
+        model.replaceProduct(edited)
+        #expect(model.results { _ in false } == [edited])
+        model.query = ""
+        #expect(model.results { _ in false } == [edited])
+    }
+
     @Test func scannerKeepsEntryContextAcrossManualInputUntilDismissal() {
         let scanner = FoodSearchScanner(opensScanner: true)
         #expect(scanner.showsEntryCamera)
@@ -81,6 +123,7 @@ struct FoodSearchModelTests {
         private let remote: [Product]?
         private let offline: Bool
         private(set) var requests: [String] = []
+        private(set) var ownRequests: [String] = []
 
         init(saved: [Product] = [], pending: [Product] = [], remote: [Product]? = nil, offline: Bool = false) {
             local = FoodSearchSnapshot(saved: saved, pending: pending)
@@ -90,6 +133,12 @@ struct FoodSearchModelTests {
 
         func isOffline() async -> Bool { offline }
         func snapshot(for query: String) async -> FoodSearchSnapshot { local }
+        func fetchMine(_ query: String) async throws -> [Product] {
+            ownRequests.append(query)
+            guard let remote else { throw URLError(.timedOut) }
+            return remote
+        }
+
         func fetch(_ query: String) async throws -> [Product] {
             requests.append(query)
             guard let remote else { throw URLError(.timedOut) }

@@ -56,7 +56,7 @@ actor OfflineStore {
         let p = Product(id: "offline:" + UUID().uuidString, name: draft.name, brand: draft.brand,
                         barcode: draft.barcode, caloriesPer100g: draft.caloriesPer100g,
                         proteinPer100g: draft.proteinPer100g, fatPer100g: draft.fatPer100g,
-                        carbsPer100g: draft.carbsPer100g, servings: draft.servings)
+                        carbsPer100g: draft.carbsPer100g, servings: draft.servings, isMine: true)
         var q = try read(api)
         q.creations.append(.init(product: p, draft: draft))
         try save(q, api)

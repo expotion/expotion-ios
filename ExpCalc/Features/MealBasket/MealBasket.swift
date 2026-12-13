@@ -6,7 +6,7 @@ import SwiftUI
 final class MealBasket {
     struct Item: Identifiable {
         let id = UUID()
-        let product: Product
+        var product: Product
         var grams: Double
 
         var calories: Double? {
@@ -16,6 +16,19 @@ final class MealBasket {
 
     private(set) var items: [Item] = []
     private(set) var saving = false
+
+    var calorieTotal: String {
+        let calories = items.compactMap(\.calories)
+        guard calories.count == items.count else { return "—" }
+        return diaryNumber(calories.reduce(0, +), digits: 0...0)
+    }
+
+    func replaceProduct(_ product: Product) {
+        guard !saving else { return }
+        for index in items.indices where items[index].product.id == product.id {
+            items[index].product = product
+        }
+    }
 
     func add(_ product: Product, grams: Double) {
         guard !saving, grams.isFinite, grams > 0 else { return }
@@ -63,9 +76,7 @@ struct MealBasketView: View {
 
     private var summary: String {
         guard !basket.items.isEmpty else { return "Нет продуктов" }
-        let calories = basket.items.compactMap(\.calories)
-        guard calories.count == basket.items.count, invalid.isEmpty else { return "— ккал" }
-        return "\(diaryNumber(calories.reduce(0, +), digits: 0...0)) ккал"
+        return invalid.isEmpty ? "\(basket.calorieTotal) ккал" : "— ккал"
     }
 
     var body: some View {

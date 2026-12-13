@@ -133,7 +133,8 @@ actor LocalCatalog {
             update(entry.product)
             changed = true
         }
-        if let syncedThrough, index.syncedThrough != syncedThrough {
+        if let syncedThrough, index.syncedThrough != syncedThrough || index.includesOwnership != true {
+            index.includesOwnership = true
             index.syncedThrough = syncedThrough
             changed = true
         }
@@ -144,7 +145,7 @@ actor LocalCatalog {
     }
 
     func historyStart(api: any StorageIdentity, through day: String) -> String {
-        guard load(api), let start = index.syncedThrough else { return CatalogCachePolicy.beginningOfHistory }
+        guard load(api), index.includesOwnership == true, let start = index.syncedThrough else { return CatalogCachePolicy.beginningOfHistory }
         return min(start, day)
     }
 
@@ -181,6 +182,16 @@ actor LocalCatalog {
             if fallback == nil { fallback = product }
         }
         return fallback
+    }
+
+    func mine(_ query: String, api: any StorageIdentity) -> [Product] {
+        guard load(api) else { return [] }
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        return ordered.compactMap { id in
+            guard let product = index.products[id], product.isMine == true else { return nil }
+            let text = [product.name, product.brand, product.barcode].compactMap { $0 }.joined(separator: " ").lowercased()
+            return words.allSatisfy { text.contains($0) } ? product : nil
+        }
     }
 
     func search(_ query: String, api: any StorageIdentity) -> [Product] {

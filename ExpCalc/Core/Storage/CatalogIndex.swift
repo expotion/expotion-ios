@@ -11,6 +11,7 @@ struct CatalogIndex: Codable {
     var lastUsed: [String: String] = [:]
     var viewed: [String] = []
     var syncedThrough: String?
+    var includesOwnership: Bool?
 
     var orderedIDs: [String] {
         lastUsed.sorted { a, b in

@@ -28,11 +28,28 @@ enum FoodSurface {
 
 struct FoodPageHeader<Actions: View>: View {
     let title: String?
+    var dish = false
+    var editDish: (() -> Void)? = nil
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
         HStack(alignment: .top) {
-            if let title {
+            if dish {
+                HStack(spacing: 6) {
+                    ExpSymbol(MealSearchAction.recipe.symbol, size: 15, weight: .medium)
+                    Text("Блюдо")
+                        .expFont(.title2, weight: .semibold)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .accessibilityAddTraits(.isHeader)
+                    if let editDish {
+                        Button(action: editDish) { MyDishSticker().frame(minWidth: 75, minHeight: 44, alignment: .leading).contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Редактировать моё блюдо")
+                            .accessibilityIdentifier("recipe.mine")
+                    }
+                }
+                .frame(minHeight: ExpCalcStyle.searchControlSize)
+            } else if let title {
                 Text(title)
                     .expFont(.title2, weight: .semibold)
                     .frame(minHeight: ExpCalcStyle.searchControlSize)

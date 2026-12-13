@@ -4,6 +4,11 @@ import SwiftUI
 struct FoodAmountForm: View {
     @Environment(RecordDeletionUndo.self) private var deletionUndo
     private let original: Product
+    @State private var recipe: Recipe?
+    @State private var editingRecipe: Recipe?
+    @State private var ingredient: Recipe.Ingredient?
+    @State private var recipeFailure: String?
+    @State private var retry = 0
     @State private var copySource: Product?
     @State private var edited: Product?
     private var product: Product { edited ?? original }
@@ -16,6 +21,7 @@ struct FoodAmountForm: View {
     let onDelete: (() async throws -> Void)?
     let onSubmit: (Product, Double, MealType) async throws -> Void
     let onCopy: ((Product) -> Void)?
+    let showsMealPicker: Bool
     let initialMeal: MealType?
     @State private var chosenMeal: MealType?
     @Binding private var draftMeal: MealType?
@@ -35,6 +41,7 @@ struct FoodAmountForm: View {
         buttonTitle: String,
         initialGrams: Double? = nil,
         initialMeal: MealType? = nil,
+        showsMealPicker: Bool = true,
         onCopy: ((Product) -> Void)? = nil,
         diary: PortionDiary,
         onBack: (() -> Void)? = nil,
@@ -55,6 +62,7 @@ struct FoodAmountForm: View {
         self.onDelete = onDelete
         self.onSubmit = onSubmit
         self.initialMeal = initialMeal
+        self.showsMealPicker = showsMealPicker
         self.onCopy = onCopy
         _draftMeal = draftMeal
         _chosenMeal = State(initialValue: draftMeal.wrappedValue)
@@ -69,22 +77,51 @@ struct FoodAmountForm: View {
     private var defaultServing: ProductServing? { product.defaultServing ?? selection.detailedServing }
     private var servingOptions: [ProductServing] { selection.options(for: product) }
 
-    var body: some View {
+    private var isDish: Bool {
+        product.recipeId != nil || product.id.hasPrefix("offline-recipe:") ||
+            (product.recipeId == nil && product.isMine == nil && product.brand == "Домашнее блюдо")
+    }
+
+    private func editRecipe() {
+        guard !saving, let recipe, recipe.product.isMine == true else { return }
+        amountFocused = false
+        editingRecipe = recipe
+    }
+
+    @ViewBuilder private var composition: some View {
+        if let recipe {
+            RecipeContents(recipe: recipe, open: { line in
+                amountFocused = false
+                ingredient = line
+            }, edit: editRecipe)
+            .disabled(saving)
+        } else if let recipeFailure {
+            Button { retry += 1 } label: {
+                Label(recipeFailure, fixedSymbol: "arrow.clockwise")
+            }
+        } else {
+            ProgressView("Загружаем состав…")
+        }
+    }
+
+    private var contents: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .top, spacing: 8) {
                         FoodProductTitle(product: product)
                         Spacer(minLength: 0)
-                        ExpIconButton(title: "Редактировать копию продукта", icon: "pencil", size: ExpCalcStyle.dayControlSize) {
-                            amountFocused = false
-                            var source = product
-                            source.serving = defaultServing
-                            source.servings = servingOptions
-                            copySource = source
+                        if !isDish {
+                            ExpIconButton(title: "Редактировать копию продукта", icon: "pencil", size: ExpCalcStyle.dayControlSize) {
+                                amountFocused = false
+                                var source = product
+                                source.serving = defaultServing
+                                source.servings = servingOptions
+                                copySource = source
+                            }
+                            .accessibilityIdentifier("food.editCopy")
+                            .disabled(saving)
                         }
-                        .accessibilityIdentifier("food.editCopy")
-                        .disabled(saving)
                     }
                     FoodProductNutrients(product: product, serving: defaultServing)
                 }
@@ -92,8 +129,10 @@ struct FoodAmountForm: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
 
-                MealPicker(selection: $chosenMeal, initial: initialMeal)
-                    .disabled(saving)
+                if showsMealPicker {
+                    MealPicker(selection: $chosenMeal, initial: initialMeal)
+                        .disabled(saving)
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(onDelete == nil ? "Граммовка" : "Граммы")
@@ -131,6 +170,7 @@ struct FoodAmountForm: View {
                         amount: amount
                     )
                 }
+                if isDish { composition }
                 if let onDelete {
                     Button(role: .destructive) { confirmingDelete = true } label: {
                         Text("Удалить").frame(maxWidth: .infinity, minHeight: 36)
@@ -145,8 +185,11 @@ struct FoodAmountForm: View {
             }
             .padding(18)
         }
-        .safeAreaInset(edge: .top, spacing: 8) {
-            FoodPageHeader(title: title) {
+    }
+
+    private var page: some View {
+        VStack(spacing: 8) {
+            FoodPageHeader(title: title, dish: isDish, editDish: recipe?.product.isMine == true ? { editRecipe() } : nil) {
                 if let onBack {
                     FoodIconButton(title: backToDraft ? "Назад" : "Заменить", icon: backToDraft ? "chevron.left" : "arrow.left.arrow.right") {
                         draftMeal = chosenMeal
@@ -161,6 +204,7 @@ struct FoodAmountForm: View {
                     .accessibilityIdentifier("food.close")
                     .disabled(saving)
             }
+            contents
         }
         .background(FoodSurface.canvas.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
@@ -169,6 +213,47 @@ struct FoodAmountForm: View {
         .submitLabel(.return)
         .onSubmit(save)
         .interactiveDismissDisabled(saving)
+    }
+
+    private var recipePage: some View {
+        page
+        .sheet(item: $editingRecipe) { current in
+            RecipeEditorView(api: diary.api, day: diary.day, recipe: current) { updated in
+                edited = updated.product
+                recipe = updated
+                editingRecipe = nil
+                NotificationCenter.default.post(name: .recipeUpdated, object: updated.product)
+            }
+        }
+        .sheet(item: $ingredient) { line in
+            FoodAmountForm(product: line.product, title: "Продукт", buttonTitle: "Добавить",
+                           initialGrams: line.grams, initialMeal: chosenMeal ?? initialMeal,
+                           diary: diary, onClose: { ingredient = nil }) { item, grams, meal in
+                if onDelete == nil {
+                    try await onSubmit(item, grams, meal)
+                } else {
+                    try await diary.add(item, grams: grams, meal: meal)
+                }
+                ingredient = nil
+            }
+        }
+        .task(id: product.id + ":" + String(retry)) {
+            recipe = nil
+            recipeFailure = nil
+            guard isDish else { return }
+            do {
+                let detail = try await diary.api.recipeRepository.detail(for: product)
+                guard !Task.isCancelled else { return }
+                recipe = detail
+                edited = detail.product
+            } catch {
+                if !Task.isCancelled { recipeFailure = "Повторить загрузку состава" }
+            }
+        }
+    }
+
+    var body: some View {
+        recipePage
         .sheet(item: $copySource) { source in
             ProductEditorView(api: diary.api, day: diary.day, copyFrom: source) { created in
                 if let onCopy { onCopy(created) } else { edited = created }

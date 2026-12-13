@@ -5,6 +5,7 @@ struct TrackerComposer<Field: View>: View {
     var identifierPrefix = "tracker"
     var fadesAtKeyboard = false
     var showsQuickActions = true
+    var createProduct: (() -> Void)? = nil
     var opensMenuOnEntry = false
     let select: (TrackerQuickAction) -> Void
     @ViewBuilder let field: () -> Field
@@ -56,7 +57,13 @@ struct TrackerComposer<Field: View>: View {
                 .frame(minHeight: controlSize)
                 .glassEffect(.regular.interactive(), in: .capsule)
 
-                if showsQuickActions {
+                if let createProduct {
+                    Button(action: createProduct) { icon("plus") }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .accessibilityLabel("Создать продукт")
+                        .accessibilityIdentifier("\(identifierPrefix).plus")
+                } else if showsQuickActions {
                     Button { select(.voice) } label: { icon("mic") }
                         .buttonStyle(.plain)
                         .glassEffect(.regular.interactive(), in: .circle)

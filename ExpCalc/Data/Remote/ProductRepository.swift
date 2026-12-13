@@ -6,6 +6,18 @@ struct ProductRepository: Sendable {
     private static let maximumServingOptions = 15
     private static let maximumServingAmount: Double = 100_000
 
+    func myProducts(query: String) async throws -> [Product] {
+        let result: ProductsEnvelope? = try await context.metricRead {
+            try await context.http.send("products", query: [
+                .init(name: "mine", value: "1"), .init(name: "q", value: query)
+            ])
+        }
+        guard let result else { return await LocalCatalog.shared.mine(query, api: context) }
+        let products = await context.diary.resolveServings(result.products.filter { $0.isMine == true })
+        await LocalCatalog.shared.store(products, api: context)
+        return products
+    }
+
     func searchProducts(query: String, limit: Int = ProductRepository.pageSize) async throws -> [Product] {
         return try await context.localFallback {
             let result: ProductsEnvelope = try await context.http.send("products", query: [

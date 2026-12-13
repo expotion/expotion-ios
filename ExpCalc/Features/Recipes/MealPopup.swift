@@ -5,6 +5,7 @@ struct MealPopup<Content: View>: View {
     let title: String
     let subtitle: String
     let close: () -> Void
+    var closeID: String? = nil
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -16,7 +17,12 @@ struct MealPopup<Content: View>: View {
                     Text(subtitle).expFont(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                ExpIconButton(title: "Закрыть", icon: "xmark", size: 44, action: close)
+                let closeButton = ExpIconButton(title: "Закрыть", icon: "xmark", size: 44, action: close)
+                if let closeID {
+                    closeButton.accessibilityIdentifier(closeID)
+                } else {
+                    closeButton
+                }
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 17)
