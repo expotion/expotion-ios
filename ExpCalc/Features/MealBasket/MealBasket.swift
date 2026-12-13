@@ -6,8 +6,9 @@ import SwiftUI
 final class MealBasket {
     struct Item: Identifiable {
         let id = UUID()
-        let product: Product
+        var product: Product
         var grams: Double
+        let sampleID: UUID?
 
         var calories: Double? {
             product.diaryNutrient(\.caloriesPer100g, grams: grams)
@@ -17,9 +18,24 @@ final class MealBasket {
     private(set) var items: [Item] = []
     private(set) var saving = false
 
-    func add(_ product: Product, grams: Double) {
+    var calorieTotal: String {
+        let calories = items.compactMap(\.calories)
+        guard calories.count == items.count else { return "—" }
+        return diaryNumber(calories.reduce(0, +), digits: 0...0)
+    }
+
+    func replaceProduct(_ product: Product) {
+        guard !saving else { return }
+        for index in items.indices where items[index].product.id == product.id {
+            items[index].product = product
+        }
+    }
+
+    private var savedEntries: [UUID: [String]] = [:]
+
+    func add(_ product: Product, grams: Double, sampleID: UUID? = nil) {
         guard !saving, grams.isFinite, grams > 0 else { return }
-        items.append(Item(product: product, grams: grams))
+        items.append(Item(product: product, grams: grams, sampleID: sampleID))
     }
 
     func update(_ id: UUID, grams: Double) {
@@ -34,22 +50,28 @@ final class MealBasket {
     }
 
     func save(api: APIClient, day: String, meal: MealType) async throws {
-        try await save { item in
+        try await saveEntries { item in
             let product = try await materializeMealProduct(item.product, api: api)
-            _ = try await api.diaryRepository.addEntry(productID: product.id, grams: item.grams, date: day, meal: meal)
+            return try await api.diaryRepository.addEntry(productID: product.id, grams: item.grams, date: day, meal: meal, voiceSampleID: item.sampleID).id
+        } confirm: { sampleID, entryIDs in
+            await api.voiceRemote.confirm(sampleID: sampleID, entryIDs: entryIDs)
         }
     }
 
     // Only confirmed rows leave the draft. A retry starts at the first unconfirmed row.
-    func save(using write: (Item) async throws -> Void) async throws {
+    func saveEntries(using write: (Item) async throws -> String,
+                     confirm: (UUID, [String]) async -> Void) async throws {
         guard !saving else { throw APIError.invalidRequest }
         saving = true
         defer { saving = false }
         while let item = items.first {
             try Task.checkCancellation()
-            try await write(item)
+            let entryID = try await write(item)
+            if let id = item.sampleID { savedEntries[id, default: []].append(entryID) }
             items.removeFirst()
         }
+        for (id, entries) in savedEntries { await confirm(id, entries) }
+        savedEntries.removeAll()
     }
 }
 
@@ -63,9 +85,7 @@ struct MealBasketView: View {
 
     private var summary: String {
         guard !basket.items.isEmpty else { return "Нет продуктов" }
-        let calories = basket.items.compactMap(\.calories)
-        guard calories.count == basket.items.count, invalid.isEmpty else { return "— ккал" }
-        return "\(diaryNumber(calories.reduce(0, +), digits: 0...0)) ккал"
+        return invalid.isEmpty ? "\(basket.calorieTotal) ккал" : "— ккал"
     }
 
     var body: some View {

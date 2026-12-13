@@ -67,7 +67,7 @@ struct DiarySummaryView: View {
                 track: .primary.opacity(0.08),
                 baseStyle: ExpCalcStyle.greenGradient
             )
-            Text(progress.ratio, format: .percent.precision(.fractionLength(0)))
+            Text(diaryPercent(progress.ratio))
                 .expFont(.headline).monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
@@ -77,7 +77,7 @@ struct DiarySummaryView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Дневная цель по калориям")
         .accessibilityIdentifier("diary.calorieRing")
-        .accessibilityValue(progress.ratio.formatted(.percent.precision(.fractionLength(0))))
+        .accessibilityValue(diaryPercent(progress.ratio))
     }
 
     @ViewBuilder private var macros: some View {

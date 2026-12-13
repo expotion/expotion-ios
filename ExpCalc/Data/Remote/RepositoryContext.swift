@@ -1,5 +1,9 @@
 import Foundation
 
+extension Notification.Name {
+    static let foodProductUpdated = Notification.Name("Expotion.foodProductUpdated")
+}
+
 /// One diary cache per identity. Replay bypasses local fallbacks but shares the same cache.
 struct RepositoryContext: Sendable {
     let session: HTTPSession
@@ -20,6 +24,15 @@ struct RepositoryContext: Sendable {
             connection: connection,
             replaying: replaying
         )
+    }
+
+    func applyProductEdit(_ product: Product) async {
+        await diary.replaceProduct(product)
+        await OfflineStore.shared.refreshQueuedProduct(product, api: self)
+        await LocalCatalog.shared.replace(id: product.id, with: product, api: self)
+        await MainActor.run {
+            NotificationCenter.default.post(name: .foodProductUpdated, object: diary, userInfo: ["product": product])
+        }
     }
 
     func localFallback<T>(_ remote: () async throws -> T, local: () async throws -> T) async throws -> T {

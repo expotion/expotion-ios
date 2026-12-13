@@ -5,7 +5,9 @@ enum SimulatorFixtures {
     static let api: APIClient = {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FixtureProtocol.self]
-        let userID = ProcessInfo.processInfo.arguments.contains("-slowDiaryFixture") ? UUID().uuidString : "simulator"
+        let isolated = ProcessInfo.processInfo.arguments.contains("-slowDiaryFixture")
+            || ProcessInfo.processInfo.arguments.contains("-recipeOwnershipFixture")
+        let userID = isolated ? UUID().uuidString : "simulator"
         return APIClient(baseURL: URL(string: "https://fixture.invalid")!, userID: userID, session: URLSession(configuration: config))
     }()
 }
@@ -41,9 +43,29 @@ private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
 
 private final class FixtureStore: @unchecked Sendable {
     private var entriesOutageUntil: Date?
-    private var guestFailures = ProcessInfo.processInfo.arguments.contains("-recoverGuestFixture") ? 4 : 0
+    private var guestOutageUntil: Date?
     private let lock = NSLock()
     private let product = Product(id: "buckwheat", name: "Гречка", caloriesPer100g: 110, proteinPer100g: 4, fatPer100g: 1, carbsPer100g: 21)
+    private let ownershipFixture = ProcessInfo.processInfo.arguments.contains("-recipeOwnershipFixture")
+    private var changedRecipe: Recipe?
+    private var recipes: [Recipe] {
+        var milk = Product(id: "milk", name: "Молоко 2,5%", caloriesPer100g: 52,
+                           proteinPer100g: 3, fatPer100g: 2.5, carbsPer100g: 4.7)
+        milk.isMine = true
+        return [true, false].map { mine in
+            if mine, let changedRecipe { return changedRecipe }
+            let id = mine ? "mine" : "shared"
+            var dish = Product(id: id, name: mine ? "Гречка с молоком" : "Молочная каша",
+                               caloriesPer100g: 81, proteinPer100g: 3.5, fatPer100g: 1.75, carbsPer100g: 12.85)
+            dish.brand = mine ? nil : "Milk"
+            dish.isMine = mine
+            dish.recipeId = "recipe-" + id
+            return Recipe(id: "recipe-" + id, name: dish.name, finishedWeight: 300, product: dish,
+                          ingredients: [.init(id: "first", product: product, grams: 150),
+                                        .init(id: "second", product: milk, grams: 150)])
+        }
+    }
+
     private let catalog = Product(
         id: "buckwheat-dry", name: "Гречка сухая", caloriesPer100g: 343,
         serving: ProductServing(key: "portion", quantity: 1, grams: 80)
@@ -151,9 +173,11 @@ private final class FixtureStore: @unchecked Sendable {
                 guard let token = body["guestToken"], token.count == 64,
                       token.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else { return (400, Data()) }
                 if url.path.hasSuffix("/guest") {
-                    if guestFailures > 0 {
-                        guestFailures -= 1
-                        return (503, Data())
+                    if ProcessInfo.processInfo.arguments.contains("-recoverGuestFixture") {
+                        let brief = ProcessInfo.processInfo.arguments.contains("-briefOutage")
+                        let end = guestOutageUntil ?? Date.now.addingTimeInterval(brief ? 0.2 : 15)
+                        guestOutageUntil = end
+                        if Date.now < end { return (503, Data()) }
                     }
                     guard linkedGuests[token] == nil else { return (409, Data()) }
                     return try issue(User(id: "guest-" + String(token.prefix(12)), email: "private@example.invalid"))
@@ -218,6 +242,51 @@ private final class FixtureStore: @unchecked Sendable {
                 )
                 products[created.id] = created
                 return (201, try encoder.encode(["product": created]))
+            case ("PATCH", "/api/products") where ownershipFixture:
+                struct Edit: Decodable { let id: String }
+                let data = requestBytes(request)
+                let edit = try JSONDecoder().decode(Edit.self, from: data)
+                let draft = try JSONDecoder().decode(ProductDraft.self, from: data)
+                guard edit.id == "milk" else { return (403, Data()) }
+                let result = Product(id: edit.id, name: draft.name, brand: draft.brand, barcode: draft.barcode,
+                                     caloriesPer100g: draft.caloriesPer100g, proteinPer100g: draft.proteinPer100g,
+                                     fatPer100g: draft.fatPer100g, carbsPer100g: draft.carbsPer100g,
+                                     servings: draft.servings, isMine: true)
+                products[result.id] = result
+                return (200, try encoder.encode(["product": result]))
+            case ("GET", "/api/products") where ownershipFixture:
+                let params = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let mine = params.contains { $0.name == "mine" && $0.value == "1" }
+                let query = params.first { $0.name == (mine ? "q" : "search") }?.value ?? ""
+                let dishes = recipes
+                let options = dishes.map(\.product) + [product, products["milk"] ?? dishes[0].ingredients[1].product]
+                let results = options.filter {
+                    let text = "\($0.name) \($0.brand ?? "")"
+                    return (!mine || $0.isMine == true) && (query.isEmpty || text.localizedCaseInsensitiveContains(query))
+                }
+                return (200, try encoder.encode(["products": results]))
+            case ("PATCH", "/api/recipes") where ownershipFixture:
+                struct Edit: Decodable { let id: String; let name: String; let finishedWeight: Double }
+                let edit = try JSONDecoder().decode(Edit.self, from: requestBytes(request))
+                guard let current = recipes.first(where: { $0.id == edit.id && $0.product.isMine == true }) else {
+                    return (403, Data())
+                }
+                var dish = current.product
+                dish.name = edit.name
+                let result = Recipe(id: current.id, name: edit.name, finishedWeight: edit.finishedWeight,
+                                    product: dish, ingredients: current.ingredients)
+                changedRecipe = result
+                return (200, try encoder.encode(["recipe": result]))
+            case ("GET", "/api/recipes") where ownershipFixture:
+                let params = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                guard let id = params?.first(where: { $0.name == "productId" })?.value else {
+                    return (200, try encoder.encode(["recipes": recipes.filter { $0.product.isMine == true }]))
+                }
+                struct Detail: Encodable { let recipe: Recipe?; let isMine: Bool }
+                let dish = recipes.first { $0.product.id == id }
+                return (200, try encoder.encode(Detail(recipe: dish, isMine: dish?.product.isMine == true)))
+            case ("POST", "/api/voice-meal") where ProcessInfo.processInfo.arguments.contains("-voiceReviewFixture"):
+                return (200, Data(#"{"transcript":"гречка и чебупели","items":[{"name":"Гречка","grams":150},{"name":"Чебупели","grams":40}]}"#.utf8))
             case ("GET", "/api/products"):
                 return (200, try encoder.encode(["products": [product, catalog]]))
             case ("POST", "/api/products/barcode"):

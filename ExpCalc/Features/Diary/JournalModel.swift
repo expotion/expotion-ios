@@ -41,6 +41,17 @@ struct DiaryDaySummary: Equatable, Sendable {
     let key: String
     let entries: [Entry]
     let goals: Goals
+
+    func crossedCalorieThreshold(from previous: Self) -> Bool {
+        guard key == previous.key, goals.cal == previous.goals.cal,
+              goals.cal.isFinite, goals.cal > 0 else { return false }
+        let threshold = goals.cal * 322 / 100
+        return previous.calories < threshold && calories >= threshold
+    }
+
+    private var calories: Double {
+        entries.reduce(0) { $0 + ($1.product.diaryNutrient(\.caloriesPer100g, grams: $1.grams) ?? 0) }
+    }
 }
 
 enum DiaryDatePolicy {

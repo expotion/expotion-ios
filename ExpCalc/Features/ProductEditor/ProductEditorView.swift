@@ -50,6 +50,7 @@ struct ProductEditorView: View {
         api: APIClient,
         day: String,
         copyFrom: Product? = nil,
+        editing: Product? = nil,
         name: String = "",
         barcode: String = "",
         label: LabelNutrition = LabelNutrition(),
@@ -62,8 +63,9 @@ struct ProductEditorView: View {
         self.onPortionSaved = onPortionSaved
         self.onExistingSelected = onExistingSelected
         self.onSaved = onSaved
-        _checkedCode = State(initialValue: BarcodeQuery.exactCode(barcode))
-        let form = ProductEditorForm(copyFrom: copyFrom, name: name, barcode: barcode, label: label)
+        let form = editing.map { ProductEditorForm(editing: $0) }
+            ?? ProductEditorForm(copyFrom: copyFrom, name: name, barcode: barcode, label: label)
+        _checkedCode = State(initialValue: BarcodeQuery.exactCode(form.barcode))
         let products = api.productRepository
         _model = State(initialValue: ProductEditorModel(
             form: form, writer: products, estimator: products, resolver: products
@@ -127,12 +129,23 @@ struct ProductEditorView: View {
             }
     }
 
+    private var title: String {
+        if model.form.editingID != nil { return "Редактировать продукт" }
+        return model.form.copyOf == nil ? "Новый продукт" : "Копия продукта"
+    }
+
+    private var saveTitle: String {
+        if model.saving { return "Сохраняем…" }
+        if model.form.editingID != nil { return "Сохранить изменения" }
+        return model.form.copyOf == nil ? "Создать продукт" : "Создать копию"
+    }
+
     private var editor: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(model.form.copyOf == nil ? "Новый продукт" : "Копия продукта").expFont(.title2, weight: .semibold).accessibilityAddTraits(.isHeader)
+                        Text(title).expFont(.title2, weight: .semibold).accessibilityAddTraits(.isHeader)
                         Text("Калорийность и БЖУ на 100 грамм").expFont(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
@@ -224,7 +237,7 @@ struct ProductEditorView: View {
                 ServingEditor(form: $model.form, focusedField: $focusedField)
                     .disabled(model.saving)
                 if let failure = model.failure { Text(failure).expFont(.footnote).foregroundStyle(.red) }
-                ExpPrimaryButton(title: model.saving ? "Сохраняем…" : (model.form.copyOf == nil ? "Создать продукт" : "Создать копию"), action: save)
+                ExpPrimaryButton(title: saveTitle, action: save)
                 .disabled(model.form.draft == nil || model.saving || model.estimating)
                 .accessibilityIdentifier("saveNewProduct")
             }
@@ -282,6 +295,15 @@ struct ProductEditorView: View {
     private func showExistingProduct(_ product: Product) {
         closeBarcodeCamera()
         showsBarcodeLookup = false
+        if let id = model.form.editingID {
+            if product.id == id, let code = product.barcode {
+                checkedCode = code
+                model.form.barcode = code
+            } else {
+                barcodeFailure = "Этот штрихкод уже используется другим продуктом."
+            }
+            return
+        }
         if let onExistingSelected { onExistingSelected(product) }
         else { existingProduct = product }
     }

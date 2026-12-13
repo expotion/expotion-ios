@@ -55,6 +55,53 @@ struct ProductEditorTests {
         #expect(form.draft?.servings == [])
     }
 
+    @MainActor
+    @Test func editingPreservesIdentityBarcodeAndUpdatesCustomServings() async throws {
+        let unit = ProductServing(key: "custom:Плитка", quantity: 1, grams: 80)
+        let product = Product(
+            id: "own", name: "Шоколад", brand: "Какао", barcode: "12345678",
+            caloriesPer100g: 525, proteinPer100g: 7, fatPer100g: 30, carbsPer100g: 50,
+            serving: unit, servings: [unit], isMine: true
+        )
+        let service = ProductEditorFixture()
+        let editor = ProductEditorModel(form: ProductEditorForm(editing: product),
+                                       writer: service, estimator: service, resolver: service)
+        let initial = try #require(editor.form.draft)
+        #expect(initial.copyOf == nil)
+        #expect(initial.brand == product.brand)
+        #expect(initial.barcode == product.barcode)
+        #expect(initial.servings == [unit])
+        editor.form.name = "Тёмный шоколад"
+        editor.form.barcode = "87654321"
+        editor.form.updateNutrition(.energy, text: "515,5")
+        editor.form.updateServingName(id: unit.key, text: "Долька")
+        editor.form.servings[0].grams = "12,5"
+        let saved = await editor.save()
+        #expect(saved?.id == product.id)
+        #expect(saved?.name == "Тёмный шоколад")
+        #expect(saved?.barcode == "87654321")
+        #expect(saved?.caloriesPer100g == 515.5)
+        #expect(saved?.servings == [ProductServing(key: "custom:Долька", quantity: 1, grams: 12.5)])
+        #expect(product.servings == [unit])
+    }
+
+    @Test func deletingLastServingSendsAnExplicitEmptyList() throws {
+        let product = Product(
+            id: "own", name: "Хлеб", brand: "Пекарня", barcode: "12345678",
+            caloriesPer100g: 100, proteinPer100g: 10, fatPer100g: 4, carbsPer100g: 6,
+            servings: [ProductServing(key: "slice", quantity: 1, grams: 20)], isMine: true
+        )
+        var form = ProductEditorForm(editing: product)
+        form.brand = ""
+        form.barcode = ""
+        form.servings.removeAll()
+        let draft = try #require(form.draft)
+        #expect(draft.servings == [])
+        #expect(draft.brand == nil)
+        #expect(draft.barcode == nil)
+        #expect(draft.copyOf == nil)
+    }
+
     @Test func switchingUnitsPreservesMass() {
         var selection = PortionSelection(grams: "90")
         let piece = ProductServing(key: "piece", quantity: 2, grams: 120)
@@ -86,6 +133,11 @@ private struct ProductEditorFixture: ProductDraftSaving, ProductNutritionEstimat
 
     func createProduct(_ draft: ProductDraft) async throws -> Product {
         Product(id: "created", name: draft.name, caloriesPer100g: draft.caloriesPer100g)
+    }
+
+    func updateProduct(id: String, draft: ProductDraft) async throws -> Product {
+        Product(id: id, name: draft.name, barcode: draft.barcode,
+                caloriesPer100g: draft.caloriesPer100g, servings: draft.servings, isMine: true)
     }
 
     func estimateProduct(name: String, brand: String?) async throws -> ProductEstimate {

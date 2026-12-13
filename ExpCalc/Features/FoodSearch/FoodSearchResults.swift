@@ -8,6 +8,7 @@ struct FoodSearchResults: View {
     @Bindable var navigation: FoodSearchCoordinator
     @FocusState.Binding var searching: Bool
     let collecting: Bool
+    let excludingProductID: String?
     let resolving: Bool
     let choose: (Product) -> Void
     let onQuickAdd: (Product, Double) -> Void
@@ -38,10 +39,10 @@ struct FoodSearchResults: View {
     }
 
     private var searchContent: some View {
-        let products = model.results { deletionUndo.isHidden(.meal($0)) }
+        let products = model.results { deletionUndo.isHidden(.meal($0)) }.filter { $0.id != excludingProductID }
         return LazyVStack(alignment: .leading, spacing: ExpCalcStyle.productCardSpacing) {
             if !products.isEmpty {
-                if term.isEmpty {
+                if !collecting && term.isEmpty {
                     Text("История продуктов")
                         .expFont(.caption, weight: .medium).foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
@@ -50,10 +51,10 @@ struct FoodSearchResults: View {
                     resultCard(product)
                 }
             } else if model.isLoading {
-                ProgressView(term.isEmpty ? "Загружаем историю" : "Ищем продукты")
+                ProgressView(term.isEmpty && !model.onlyMine ? "Загружаем историю" : "Ищем продукты")
                     .frame(maxWidth: .infinity).padding(.vertical, Self.placeholderInset)
             } else {
-                Text(term.isEmpty ? "В истории пока нет продуктов" : "По запросу «\(term)» ничего нет")
+                Text(term.isEmpty ? (model.onlyMine ? "Вы ещё не создали продукты или блюда" : "В истории пока нет продуктов") : "По запросу «\(term)» ничего нет")
                     .expFont(.subheadline).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).multilineTextAlignment(.center)
                     .padding(.vertical, Self.placeholderInset)

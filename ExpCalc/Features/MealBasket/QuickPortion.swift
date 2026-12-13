@@ -1,13 +1,55 @@
 import ExpotionDesign
 import SwiftUI
 
+struct QuickPortionDraft {
+    var input = ""
+    var selected: ProductServing?
+
+    var grams: Double? {
+        guard input.count <= 24, input.allSatisfy({ $0.isNumber || $0 == "." || $0 == "," }),
+              let value = foodNumber(input), value > 0 else { return nil }
+        let mass = value * (selected?.gramsPerUnit ?? 1)
+        return mass.isFinite && mass > 0 && mass <= 100_000 ? mass : nil
+    }
+
+    mutating func select(_ unit: ProductServing?) {
+        guard selected != unit else { return }
+        let previous = grams
+        selected = unit
+        if let previous {
+            let count = previous / (unit?.gramsPerUnit ?? 1)
+            input = count.formatted(.number.grouping(.never).precision(.fractionLength(0...6)))
+        } else if input.isEmpty, unit != nil {
+            input = "1"
+        }
+    }
+}
+
 struct QuickPortion: View {
     let product: Product
     let api: APIClient
     let onAdd: (Double) -> Void
+    @State private var draft = QuickPortionDraft()
 
-    @State private var input = ""
-    @State private var selected: ProductServing?
+    var body: some View {
+        HStack(spacing: 10) {
+            QuickPortionField(product: product, api: api, draft: $draft, onConfirm: onAdd)
+                .padding(.horizontal, 12)
+                .background(Color.primary.opacity(0.055), in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
+            ExpPrimaryButton(title: "Добавить в список", icon: "checkmark", iconOnly: true, diameter: 44) {
+                if let grams = draft.grams { onAdd(grams) }
+            }
+            .disabled(draft.grams == nil)
+            .accessibilityIdentifier("food.quick.add")
+        }
+    }
+}
+
+struct QuickPortionField: View {
+    let product: Product
+    let api: APIClient
+    @Binding var draft: QuickPortionDraft
+    var onConfirm: ((Double) -> Void)?
     @State private var details: Product?
     @FocusState private var focused: Bool
     @Environment(\.dynamicTypeSize) private var textSize
@@ -22,45 +64,34 @@ struct QuickPortion: View {
         }
     }
 
-    private var grams: Double? {
-        guard input.count <= 24, input.allSatisfy({ $0.isNumber || $0 == "." || $0 == "," }),
-              let value = foodNumber(input), value > 0 else { return nil }
-        let mass = value * (selected?.gramsPerUnit ?? 1)
-        return mass.isFinite && mass > 0 && mass <= 100_000 ? mass : nil
-    }
-
     var body: some View {
         let layout = textSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(spacing: 8))
-        HStack(spacing: 10) {
-            layout {
-                TextField(selected == nil ? "Граммы" : "Количество", text: $input)
-                    .keyboardType(.decimalPad)
-                    .focused($focused)
-                    .expFont(.body, weight: .medium)
-                    .monospacedDigit()
-                    .frame(minWidth: 68, minHeight: 44)
-                    .accessibilityIdentifier("food.quick.amount")
-                    .onSubmit(confirm)
-                let units = options
-                if units.isEmpty {
-                    Text("г").foregroundStyle(.secondary)
-                } else {
-                    unitMenu(units)
+        layout {
+            TextField(draft.selected == nil ? "Граммы" : "Количество", text: $draft.input)
+                .keyboardType(.decimalPad)
+                .focused($focused)
+                .expFont(.body, weight: .medium)
+                .monospacedDigit()
+                .frame(minWidth: 68, minHeight: 44)
+                .accessibilityIdentifier("food.quick.amount")
+                .onSubmit {
+                    focused = false
+                    if let grams = draft.grams { onConfirm?(grams) }
                 }
+            let units = options
+            if units.isEmpty {
+                Text("г").foregroundStyle(.secondary)
+            } else {
+                unitMenu(units)
             }
-            .padding(.horizontal, 12)
-            .background(Color.primary.opacity(0.055), in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
-
-            ExpPrimaryButton(title: "Добавить в список", icon: "checkmark", iconOnly: true, diameter: 44, action: confirm)
-                .disabled(grams == nil)
-                .accessibilityIdentifier("food.quick.add")
         }
         .task(id: product.id) {
             await Task.yield()
             guard !Task.isCancelled else { return }
-            focused = true
+            details = nil
+            if onConfirm != nil { focused = true }
             guard product.externalSource == "yazio", product.servings?.isEmpty != false,
                   let hydrated = try? await api.productRepository.productServingDetails(id: product.id),
                   !Task.isCancelled else { return }
@@ -70,7 +101,7 @@ struct QuickPortion: View {
 
     private func unitMenu(_ units: [ProductServing]) -> some View {
         Menu {
-            Picker("Единица порции", selection: Binding(get: { selected }, set: select)) {
+            Picker("Единица порции", selection: Binding(get: { draft.selected }, set: { draft.select($0) })) {
                 Text("Граммы").tag(ProductServing?.none)
                 ForEach(units, id: \.self) { unit in
                     Text(unit.unitLabel).tag(Optional(unit))
@@ -78,7 +109,7 @@ struct QuickPortion: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(selected?.unitLabel ?? "г")
+                Text(draft.selected?.unitLabel ?? "г")
                     .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                     .minimumScaleFactor(0.85)
                 ExpSymbol("chevron.up.chevron.down", size: 11, weight: .semibold)
@@ -89,25 +120,7 @@ struct QuickPortion: View {
         }
         .tint(.primary)
         .accessibilityLabel("Единица порции")
-        .accessibilityValue(selected?.unitLabel ?? "Граммы")
+        .accessibilityValue(draft.selected?.unitLabel ?? "Граммы")
         .accessibilityIdentifier("food.quick.unit")
-    }
-
-    private func select(_ unit: ProductServing?) {
-        guard selected != unit else { return }
-        let previous = grams
-        selected = unit
-        if let previous {
-            let count = previous / (unit?.gramsPerUnit ?? 1)
-            input = count.formatted(.number.grouping(.never).precision(.fractionLength(0...6)))
-        } else if input.isEmpty, unit != nil {
-            input = "1"
-        }
-    }
-
-    private func confirm() {
-        guard let grams else { return }
-        focused = false
-        onAdd(grams)
     }
 }

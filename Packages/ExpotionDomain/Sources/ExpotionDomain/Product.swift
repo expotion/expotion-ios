@@ -2,6 +2,8 @@ import Foundation
 
 public struct Product: Codable, Hashable, Identifiable, Sendable {
     public let id: String
+    public var isMine: Bool?
+    public var recipeId: String?
     public var name: String
     public var brand: String? = nil
     public var barcode: String? = nil
@@ -26,9 +28,13 @@ public struct Product: Codable, Hashable, Identifiable, Sendable {
         catalog: Bool? = nil,
         externalSource: String? = nil,
         serving: ProductServing? = nil,
-        servings: [ProductServing]? = nil
+        servings: [ProductServing]? = nil,
+        isMine: Bool? = nil,
+        recipeId: String? = nil
     ) {
         self.id = id
+        self.isMine = isMine
+        self.recipeId = recipeId
         self.name = name
         self.brand = brand
         self.barcode = barcode

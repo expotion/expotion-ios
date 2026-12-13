@@ -22,6 +22,7 @@ protocol FoodCatalogSearching: Sendable {
     func snapshot(for query: String) async -> FoodSearchSnapshot
     func isOffline() async -> Bool
     func fetch(_ query: String) async throws -> [Product]
+    func fetchMine(_ query: String) async throws -> [Product]
 }
 
 struct DiaryProductSource: FoodHistoryReading, FoodCatalogSearching {
@@ -60,6 +61,10 @@ struct DiaryProductSource: FoodHistoryReading, FoodCatalogSearching {
 
     func resolveBarcode(_ barcode: String) async throws -> Product? {
         try await api.productRepository.resolveBarcode(barcode)
+    }
+
+    func fetchMine(_ query: String) async throws -> [Product] {
+        try await api.productRepository.myProducts(query: query)
     }
 
     func fetch(_ query: String) async throws -> [Product] {

@@ -4,11 +4,55 @@ import Testing
 
 struct LocalCatalogTests {
     private let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    private let milk = Product(id: "milk", name: "Молоко", brand: "Ферма", barcode: "12345678")
+    private let milk = Product(id: "milk", name: "Молоко", brand: "Ферма", barcode: "12345678", isMine: false)
 
     private struct Owner: StorageIdentity {
         let userID: String?
         let cacheEnvironment = "fixture"
+    }
+
+    @Test func mineIncludesUnusedCreationsAndIsAccountScoped() async {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let api = Owner(userID: "one")
+        let cache = LocalCatalog(directory: directory)
+        let dish = Product(id: "dish", name: "Каша", isMine: true, recipeId: "recipe")
+        await cache.store([dish, milk], api: api)
+        #expect(await cache.mine("", api: api) == [dish])
+        #expect(await cache.mine("каШ", api: api) == [dish])
+        #expect(await cache.mine("", api: Owner(userID: "two")).isEmpty)
+        #expect(await cache.mine("молоко", api: api).isEmpty)
+    }
+
+    @Test func legacyResponsesRetryHistoryWithoutErasingKnownOwnership() async {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let api = Owner(userID: "one")
+        let cache = LocalCatalog(directory: directory)
+        let day = "2026-12-13"
+        let legacy = Product(id: "dish", name: "Каша")
+        let old = Entry(id: "old", grams: 100, date: "2019-01-01", product: legacy)
+        let other = Entry(id: "other", grams: 50, date: day, product: milk)
+        await cache.storeEntries([old, other], api: api, syncedThrough: day)
+        let reopened = LocalCatalog(directory: directory)
+        #expect(await reopened.historyStart(api: api, through: day) == CatalogCachePolicy.beginningOfHistory)
+        let owned = Product(id: legacy.id, name: legacy.name, isMine: true, recipeId: "recipe")
+        var refreshed = old
+        refreshed.product = owned
+        await reopened.storeEntries([refreshed, other], api: api, syncedThrough: day)
+        #expect(await reopened.historyStart(api: api, through: day) == day)
+        await reopened.store([legacy], api: api)
+        #expect(await reopened.mine("", api: api) == [owned])
+        await reopened.storeEntries([old], api: api, syncedThrough: day)
+        #expect(await reopened.historyStart(api: api, through: day) == CatalogCachePolicy.beginningOfHistory)
+        #expect(await reopened.mine("", api: api) == [owned])
+    }
+
+    @Test func emptyHistoryAdvancesOwnershipCursor() async {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let api = Owner(userID: "one")
+        let cache = LocalCatalog(directory: directory)
+        await cache.storeEntries([], api: api, syncedThrough: "2026-12-12")
+        let reopened = LocalCatalog(directory: directory)
+        #expect(await reopened.historyStart(api: api, through: "2026-12-13") == "2026-12-12")
     }
 
     @Test func durableHistoryIsIndependentOfTransientLimit() async throws {

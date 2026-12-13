@@ -2,7 +2,7 @@ import Foundation
 
 enum WidgetFormat {
     static func integer(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(0)))
+        diaryNumber(value, digits: 0...0)
     }
 
     static func weekday(_ index: Int, ending end: Date) -> String {

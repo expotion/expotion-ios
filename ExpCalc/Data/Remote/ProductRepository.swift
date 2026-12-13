@@ -6,6 +6,18 @@ struct ProductRepository: Sendable {
     private static let maximumServingOptions = 15
     private static let maximumServingAmount: Double = 100_000
 
+    func myProducts(query: String) async throws -> [Product] {
+        let result: ProductsEnvelope? = try await context.metricRead {
+            try await context.http.send("products", query: [
+                .init(name: "mine", value: "1"), .init(name: "q", value: query)
+            ])
+        }
+        guard let result else { return await LocalCatalog.shared.mine(query, api: context) }
+        let products = await context.diary.resolveServings(result.products.filter { $0.isMine == true })
+        await LocalCatalog.shared.store(products, api: context)
+        return products
+    }
+
     func searchProducts(query: String, limit: Int = ProductRepository.pageSize) async throws -> [Product] {
         return try await context.localFallback {
             let result: ProductsEnvelope = try await context.http.send("products", query: [
@@ -19,7 +31,7 @@ struct ProductRepository: Sendable {
         }
     }
 
-    func createProduct(_ draft: ProductDraft) async throws -> Product {
+    private func validated(_ draft: ProductDraft) throws -> ProductDraft {
         var normalized = draft
         if draft.copyOf != nil { normalized.barcode = nil }
         if let options = draft.servings {
@@ -36,6 +48,30 @@ struct ProductRepository: Sendable {
             calories: draft.caloriesPer100g, protein: draft.proteinPer100g,
             fat: draft.fatPer100g, carbs: draft.carbsPer100g
         ) else { throw APIError.invalidProductNutrition }
+        return normalized
+    }
+
+    func updateProduct(id: String, draft: ProductDraft) async throws -> Product {
+        guard !id.isEmpty, draft.copyOf == nil else { throw APIError.invalidRequest }
+        let value = try validated(draft)
+        let product: Product
+        if id.hasPrefix("offline:") {
+            product = try await OfflineStore.shared.editPendingProduct(id: id, draft: value, api: context)
+        } else {
+            let result: ProductEnvelope = try await context.http.sendJSON(
+                "products", method: "PATCH", body: ProductUpdate(id: id, draft: value)
+            )
+            guard result.product.id == id, result.product.isMine == true, result.product.recipeId == nil else {
+                throw APIError.invalidResponse
+            }
+            product = await context.diary.recordServings(result.product, requested: value.servings ?? [])
+        }
+        await context.applyProductEdit(product)
+        return product
+    }
+
+    func createProduct(_ draft: ProductDraft) async throws -> Product {
+        let normalized = try validated(draft)
         if !context.replaying, normalized.copyOf?.hasPrefix("offline:") == true { return try await OfflineStore.shared.create(normalized, api: context) }
         return try await context.localFallback {
             let result: ProductEnvelope
@@ -96,6 +132,22 @@ struct ProductRepository: Sendable {
             fat: result.fatPer100g, carbs: result.carbsPer100g
         ) else { throw APIError.invalidProductNutrition }
         return result
+    }
+}
+
+struct ProductUpdate: Encodable {
+    let id: String
+    let draft: ProductDraft
+
+    private enum Keys: CodingKey { case id, brand, barcode, servings }
+
+    func encode(to encoder: Encoder) throws {
+        try draft.encode(to: encoder)
+        var fields = encoder.container(keyedBy: Keys.self)
+        try fields.encode(id, forKey: .id)
+        if draft.brand == nil { try fields.encodeNil(forKey: .brand) }
+        if draft.barcode == nil { try fields.encodeNil(forKey: .barcode) }
+        if draft.servings == nil { try fields.encode([ProductServing](), forKey: .servings) }
     }
 }
 
