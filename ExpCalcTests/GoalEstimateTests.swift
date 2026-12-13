@@ -151,6 +151,25 @@ struct GoalEstimateTests {
         #expect(model.pace == nil)
     }
 
+    @Test func typedEnergyBeyondScaleKeepsRate() {
+        let model = GoalsEditorModel(goals: .standard)
+        model.params = GoalEstimate(height: "180", age: "29", weight: "75", known: "2669")
+        model.selectMode(.lose)
+        model.calculate()
+        model.edit(.calories, "1")
+        model.settleEdits()
+        #expect(model.savedRate == -2.43 && model.calories == "1")
+        #expect(model.pace?.sliderValue == 1.5 && model.pace?.band == 4)
+        #expect(model.difference == 0 && model.warning != nil)
+        model.edit(.calories, "2119")
+        #expect(model.savedRate == -0.5 && model.pace?.sliderValue == 0.5)
+        model.edit(.calories, "2669")
+        #expect(model.pace?.sliderValue == 0)
+        model.selectMode(.gain)
+        model.edit(.calories, "3769")
+        #expect(model.savedRate == 1 && model.pace?.sliderValue == 0.75)
+    }
+
     @Test func roundingNeverExceedsBudget() {
         for kg in [30, 71, 107, 300] {
             for calories in [73, 180, 799, 1000, 1999, 2350, 99999] {

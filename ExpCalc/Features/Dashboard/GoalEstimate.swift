@@ -88,6 +88,7 @@ struct GoalEstimate {
         var percent: Double { abs(weekly) * 100 / kg }
         var unit: Double { gain ? 0.25 : 0.5 }
         var maximum: Double { max(gain ? 0.5 : 1, ceil(kg * unit * 0.8) / 20) }
+        var sliderValue: Double { min(abs(weekly), maximum) }
         var thresholds: [Double] { [1.0, 2, 3].map { kg * unit * $0 / 100 } }
         // Editorial intensity bands, not clinical thresholds.
         var band: Int {

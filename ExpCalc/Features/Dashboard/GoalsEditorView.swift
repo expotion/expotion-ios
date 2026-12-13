@@ -129,6 +129,7 @@ struct GoalsEditorView: View {
         Button(action: action) {
             Text(title).expFont(.headline)
                 .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Capsule())
         }.buttonStyle(.plain).foregroundStyle(green)
             .glassEffect(.regular.interactive(), in: .capsule)
     }

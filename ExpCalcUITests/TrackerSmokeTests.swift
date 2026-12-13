@@ -624,6 +624,30 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testGoalButtonEdges() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest"]
+        app.launch()
+        let goal = app.buttons["diary.calorieGoal"]
+        XCTAssertTrue(goal.waitForExistence(timeout: 8))
+        goal.tap()
+        let parameters = app.buttons["goals.parameters"]
+        XCTAssertTrue(parameters.waitForExistence(timeout: 4))
+        for x in [0.12, 0.88] {
+            if x > 0.5 {
+                app.textFields["goals.calories"].tap()
+                XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
+                if !parameters.isHittable { app.swipeUp() }
+            }
+            parameters.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
+            XCTAssertTrue(app.textFields["goals.height"].waitForExistence(timeout: 2))
+            app.buttons["Назад"].firstMatch.tap()
+            XCTAssertTrue(parameters.waitForExistence(timeout: 3))
+        }
+    }
+
+    @MainActor
     func testTeenGoal() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -642,11 +666,33 @@ final class TrackerSmokeTests: XCTestCase {
         enterGoal("2100", in: app.textFields["goals.known"], app: app)
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
         XCTAssertTrue(app.textFields["goals.known"].waitForNonExistence(timeout: 3))
-        app.buttons["goals.next"].tap()
+        app.buttons["goals.next"].coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
         let cal = app.textFields["goals.calories"]
         XCTAssertTrue(cal.waitForExistence(timeout: 5))
         XCTAssertEqual(cal.value as? String, "2171")
         XCTAssertFalse(app.sliders["goals.speed"].exists)
+    }
+
+    @MainActor
+    func testBeyondPaceScale() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalcGoalSetupTest"]
+        app.launch()
+        XCTAssertTrue(app.buttons["goals.calculate"].waitForExistence(timeout: 8))
+        app.segmentedControls["goals.mode"].buttons["Похудение"].tap()
+        app.buttons["goals.calculate"].tap()
+        enterGoal("180", in: app.textFields["goals.height"], app: app)
+        enterGoal("29", in: app.textFields["goals.age"], app: app)
+        enterGoal("75", in: app.textFields["goals.weight"], app: app)
+        app.switches["goals.knowsMaintenance"].coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        enterGoal("2669", in: app.textFields["goals.known"], app: app)
+        app.buttons["goals.next"].tap()
+        enterGoal("1", in: app.textFields["goals.calories"], app: app)
+        let slider = app.sliders["goals.speed"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 4))
+        XCTAssertEqual(slider.normalizedSliderPosition, 1, accuracy: 0.01)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '2.43' OR label CONTAINS '2,43'")).firstMatch.exists)
     }
 
     @MainActor

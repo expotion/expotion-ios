@@ -138,10 +138,9 @@ final class GoalsEditorModel {
         }
         estimateUnavailable = false
         if calculated, field == .calories || derived == .calories, let base = maintenance, let n = Int(calories), (1...99999).contains(n), mode != .maintain {
-            let change = (Double(n - base) / 11).rounded() / 100
-            let limit = pace?.maximum ?? 0
-            weekly = abs(change) <= limit && (mode == .gain ? change >= 0 : change <= 0) ? change : nil
-
+            // The slider bounds only constrain dragging, not a typed calorie target.
+            let change = (Double(n - base) * 100 / GoalEstimate.dailyPerWeeklyKg).rounded() / 100
+            weekly = (mode == .gain ? change >= 0 : change <= 0) ? change : nil
         }
     }
 
