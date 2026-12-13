@@ -7,6 +7,12 @@ struct TrackerView: View {
     let email: String
     let onLogout: () -> Void
     var onLogin: (() -> Void)? = nil
+    var isLoginPresented = false
+
+    @State private var onboardingKey: String?
+    #if DEBUG
+    @MainActor private static var forceGoalSetup = ProcessInfo.processInfo.arguments.contains("-expcalcGoalSetupTest")
+    #endif
 
     @AppStorage("expcalc.proMode") private var isProMode = false
     @AppStorage("expcalc.nutritionActivity.enabled") private var showsNutritionActivity = false
@@ -79,7 +85,19 @@ struct TrackerView: View {
             if phase == .active { model.refreshDate() }
             openPendingShortcut()
         }
-        .fullScreenCover(isPresented: $navigation.isGoalsEditorOpen, onDismiss: showPendingPresentation) {
+        .task(id: canOfferGoalSetup) {
+            guard canOfferGoalSetup else { return }
+            // Let tab, login and shortcut transitions finish before presenting.
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            offerGoalSetup()
+        }
+        .sheet(isPresented: $navigation.isGoalsEditorOpen, onDismiss: {
+            if let onboardingKey {
+                UserDefaults.standard.set(true, forKey: onboardingKey)
+                self.onboardingKey = nil
+            }
+            showPendingPresentation()
+        }) {
             goalsEditor
         }
         .sheet(isPresented: Binding(
@@ -214,6 +232,26 @@ struct TrackerView: View {
         navigation.resumeAfterDismissal(expert: isProMode)
     }
 
+    private var canOfferGoalSetup: Bool {
+        model.needsGoalSetup && onboardingKey == nil && scenePhase == .active &&
+            !isLoginPresented && !logout.signingOut && !logout.pendingLogout &&
+            shortcuts.pending == nil && navigation.canPresentGoalSetup
+    }
+
+    private func offerGoalSetup() {
+        guard canOfferGoalSetup, let userID = api.userID else { return }
+        let key = "expcalc.goalSetup.dismissed.\(api.cacheEnvironment).\(userID)"
+        let dismissed = UserDefaults.standard.bool(forKey: key)
+        #if DEBUG
+        guard Self.forceGoalSetup || !dismissed else { return }
+        Self.forceGoalSetup = false
+        #else
+        guard !dismissed else { return }
+        #endif
+        onboardingKey = key
+        navigation.isGoalsEditorOpen = true
+    }
+
     private func retryGoals() {
         Task { await model.loadGoals(from: api.goalsRepository) }
     }
@@ -252,7 +290,7 @@ struct TrackerView: View {
 
     @ViewBuilder private var goalsEditor: some View {
         if let current = model.currentGoals {
-            GoalsEditorView(api: api, goals: current) { updated in
+            GoalsEditorView(api: api, goals: current, onboarding: onboardingKey != nil) { updated in
                 model.apply(updated)
                 navigation.isGoalsEditorOpen = false
             }

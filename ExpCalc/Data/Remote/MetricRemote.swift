@@ -15,13 +15,12 @@ struct MetricRemote: Sendable {
         case .removeWeight(let id):
             try await http.delete("weights", id: id)
         case .goals(let goals, let date):
-            let update = GoalUpdate(
-                cal: goals.cal, prot: goals.prot, fat: goals.fat, carb: goals.carb,
-                mode: goals.mode, timeZone: TimeZone.autoupdatingCurrent.identifier
-            )
+            let update = GoalUpdate(goals: goals, timeZone: TimeZone.autoupdatingCurrent.identifier)
             let result: GoalsEnvelope = try await http.sendJSON("goals", method: "PUT", body: update)
             guard result.goals.hasSameTargets(as: goals) else { throw APIError.goalsNotSaved }
-            return .goals(result.goals, date)
+            var saved = result.goals
+            saved.hasCustomGoals = true
+            return .goals(saved, date)
         case .create(_, let draft):
             let result: RoutineIDEnvelope = try await http.sendJSON("routines", method: "POST", body: draft)
             return .create(result.id, draft)
@@ -48,11 +47,24 @@ struct MetricRemote: Sendable {
 private struct RoutineIDEnvelope: Decodable { let id: String }
 private struct NewWeight: Encodable { let kg: Double; let date: String; let time: String? }
 private struct WeightEnvelope: Decodable { let weight: Weight }
-private struct GoalUpdate: Encodable {
-    let cal: Double
-    let prot: Double
-    let fat: Double
-    let carb: Double
-    let mode: NutritionGoalMode?
+struct GoalUpdate: Encodable {
+    let goals: Goals
     let timeZone: String
+
+    private enum CodingKeys: String, CodingKey {
+        case cal, prot, fat, carb, mode, targetWeightKg, weeklyChangeKg, timeZone
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var body = encoder.container(keyedBy: CodingKeys.self)
+        try body.encode(goals.cal, forKey: .cal)
+        try body.encode(goals.prot, forKey: .prot)
+        try body.encode(goals.fat, forKey: .fat)
+        try body.encode(goals.carb, forKey: .carb)
+        try body.encodeIfPresent(goals.mode, forKey: .mode)
+        // Explicit null clears a previously saved weight plan.
+        try body.encode(goals.targetWeightKg, forKey: .targetWeightKg)
+        try body.encode(goals.weeklyChangeKg, forKey: .weeklyChangeKg)
+        try body.encode(timeZone, forKey: .timeZone)
+    }
 }

@@ -169,7 +169,7 @@ actor DiaryCache {
     func cachedGoals(_ day: String) -> GoalSnapshot? {
         restore()
         guard let daily = store.days[day]?.goals, let current = store.current else { return nil }
-        return GoalSnapshot(daily: daily, current: current)
+        return GoalSnapshot(daily: daily, current: current).cached
     }
 
     func entries(_ day: String, fetch: @escaping @Sendable () async throws -> [Entry]) async throws -> [Entry] {
