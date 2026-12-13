@@ -96,7 +96,7 @@ struct VoiceMealEditorView: View {
                 }
                 .presentationBackground(ExpCalcStyle.canvas)
             } else {
-                AddFoodView(api: api, day: day, voiceQuery: selection.query, onProductSelected: { product in
+                AddFoodView(api: api, day: day, productSearch: .voice, initialQuery: selection.query, onProductSelected: { product in
                     if selection.adding {
                         model.rows.append(VoiceRow(name: product.name, grams: "", product: product))
                     } else {
@@ -153,7 +153,10 @@ struct VoiceMealEditorView: View {
         VStack(spacing: 14) {
             VoiceMealSummary(api: api, day: day, rows: model.rows, pendingItems: pendingItems)
             ForEach(model.rows) { row in
-                VoiceProductCard(row: row, edit: {
+                MealProductCard(product: row.product, grams: row.weight, fallbackName: row.name,
+                                detail: row.cookingMethod, amount: row.amount, unit: row.spokenUnit?.label,
+                                loading: row.product == nil && row.query.count >= VoiceProductMatcher.minimumQueryLength && row.searchedName != row.query,
+                                saved: row.saved, error: row.error, edit: {
                     selecting = Selection(id: row.id, query: row.query,
                                           editing: row.product, grams: row.weight)
                 }, search: {

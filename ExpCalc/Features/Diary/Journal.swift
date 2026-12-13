@@ -242,7 +242,7 @@ struct TrackerView: View {
         case .voice:
             VoiceMealEditorView(api: api, day: DiaryDay.key(model.day), onSaved: refresh)
         case .recipe:
-            RecipeEditorView(api: api) { navigation.sheet = .portion($0) }
+            RecipeEditorView(api: api, day: DiaryDay.key(model.day)) { navigation.sheet = .portion($0) }
         }
     }
 
