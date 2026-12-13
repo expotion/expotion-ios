@@ -56,7 +56,8 @@ private struct SessionView: View {
             if let api = session.current {
                 TrackerView(api: api, email: session.account?.email ?? "",
                             onLogout: { session.logout() },
-                            onLogin: session.account == nil ? { login = true } : nil)
+                            onLogin: session.account == nil ? { login = true } : nil,
+                            isLoginPresented: login)
                     .id(session.revision)
             } else if session.recovery && session.failure == nil {
                 VStack(spacing: 16) {
