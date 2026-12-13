@@ -11,7 +11,8 @@ struct VoiceRow: Identifiable {
     var candidates: [Product] = []
     var searchedName: String?
     var useEstimate = false
-    var saved = false
+    var entryID: String?
+    var saved: Bool { entryID != nil }
     var error: String?
 
     var amount: Double? { positiveAmount(quantity) }

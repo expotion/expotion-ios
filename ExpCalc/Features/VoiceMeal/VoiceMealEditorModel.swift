@@ -25,6 +25,8 @@ final class VoiceMealEditorModel {
     var transcript = ""
     var committedText = ""
     @ObservationIgnored private var preview = VoicePreviewGate()
+    private var microphoneID: UUID?
+    private(set) var sampleID: UUID?
     var reviewing = false
     var hasRecording = false
     var isDictating = false
@@ -40,6 +42,8 @@ final class VoiceMealEditorModel {
     }
 
     func restart() {
+        microphoneID = nil
+        sampleID = nil
         preview = VoicePreviewGate()
         rows = []
         transcript = ""
@@ -59,6 +63,8 @@ final class VoiceMealEditorModel {
     }
 
     func parseText() async {
+        microphoneID = nil
+        sampleID = nil
         defer { parsing = false }
         error = nil
         let text = typedText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -71,7 +77,12 @@ final class VoiceMealEditorModel {
     }
 
     func updateTranscript(_ text: String, _ stableText: String, _ isFinal: Bool) {
-        if !isDictating && !isFinal { preview = VoicePreviewGate() }
+        if !isDictating && !isFinal {
+            preview = VoicePreviewGate()
+            microphoneID = UUID()
+            sampleID = nil
+        }
+        if isFinal && text.isEmpty { microphoneID = nil }
         if isFinal { preview.level(nil) }
         hasRecording = !isFinal || !text.isEmpty
         isDictating = !isFinal
@@ -117,7 +128,7 @@ final class VoiceMealEditorModel {
         let revision = preview.revision
         let response: VoiceMeal
         if !text.isEmpty {
-            response = try await extractor.extract(.transcript(text, partial: false))
+            response = try await extractor.extract(.transcript(text, partial: false, requestID: microphoneID))
         } else if let data {
             response = try await extractor.extract(.audio(data))
         } else {
@@ -125,6 +136,7 @@ final class VoiceMealEditorModel {
         }
         try Task.checkCancellation()
         guard revision == preview.revision else { throw CancellationError() }
+        sampleID = microphoneID != nil && !text.isEmpty ? response.sampleId.flatMap(UUID.init(uuidString:)) : nil
         transcript = response.transcript
         applyItems(response.items)
         guard !rows.isEmpty else { throw MealEntryError.emptyRecording }
@@ -186,8 +198,8 @@ final class VoiceMealEditorModel {
                     collected.append((product, weight))
                     continue
                 }
-                try await writer.record(product: product, grams: weight, day: day, meal: meal)
-                rows[index].saved = true
+                let entryID = try await writer.record(product: product, grams: weight, day: day, meal: meal)
+                rows[index].entryID = entryID
             } catch {
                 guard !ConnectionRegion.needsCheck(error) else { return .pending }
                 rows[index].error = ConnectionRegion.inlineMessage(for: error)
@@ -198,7 +210,12 @@ final class VoiceMealEditorModel {
             error = "Проверь продукты с ошибками и повтори."
             return .pending
         }
-        if pendingRows.isEmpty { return .saved }
+        if pendingRows.isEmpty {
+            if let sampleID, !offline {
+                await writer.confirm(sampleID: sampleID, entryIDs: rows.compactMap(\.entryID))
+            }
+            return .saved
+        }
         error = "Сохранено \(rows.count - pendingRows.count) из \(rows.count). Проверь ошибки и повтори."
         return .pending
     }

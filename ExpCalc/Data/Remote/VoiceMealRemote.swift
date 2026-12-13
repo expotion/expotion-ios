@@ -7,7 +7,7 @@ struct VoiceMealRemote: Sendable {
     private static let uploadTimeout: TimeInterval = 150
     private static let maximumAudioBytes = 15 * 1_024 * 1_024
 
-    func parseVoiceMeal(transcript: String, partial: Bool) async throws -> VoiceMeal {
+    func parseVoiceMeal(transcript: String, partial: Bool, requestID: UUID? = nil) async throws -> VoiceMeal {
         let transcript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !transcript.isEmpty else { throw APIError.invalidRequest }
         struct Draft: Encodable {
@@ -18,12 +18,29 @@ struct VoiceMealRemote: Sendable {
             return try await http.send(
                 "voice-meal", method: "POST", contentType: "application/json",
                 body: JSONEncoder().encode(Draft(transcript: transcript, partial: partial)),
-                timeout: partial ? Self.previewTimeout : Self.transcriptTimeout
+                timeout: partial ? Self.previewTimeout : Self.transcriptTimeout,
+                voiceRequestID: partial ? nil : requestID
             )
         } catch {
             guard http.connection != nil, !Task.isCancelled, HTTPPolicy.needsCheck(error) else { throw error }
             return VoiceMeal.local(transcript)
         }
+    }
+
+    func confirm(sampleID: UUID, entryIDs: [String]) async {
+        guard !entryIDs.isEmpty, entryIDs.allSatisfy({ !$0.isEmpty && !$0.hasPrefix("offline:") }) else { return }
+        struct Confirmation: Encodable {
+            let sampleId: String
+            let entryIds: [String]
+        }
+        struct Result: Decodable { let confirmed: Bool }
+        // Never enqueue or retry a diary write because annotation failed.
+        let body = Confirmation(sampleId: sampleID.uuidString.lowercased(), entryIds: entryIDs)
+        let client = HTTPClient(transport: http.transport, connection: nil, replaying: false)
+        let _: Result? = try? await client.send(
+            "voice-training", method: "POST", contentType: "application/json",
+            body: JSONEncoder().encode(body), timeout: 4
+        )
     }
 
     func parseVoiceMeal(

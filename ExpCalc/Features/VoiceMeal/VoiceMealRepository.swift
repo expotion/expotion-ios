@@ -2,7 +2,8 @@ import Foundation
 
 protocol VoiceMealWriting: Sendable {
     func resolve(product: Product?, query: String) async throws -> Product
-    func record(product: Product, grams: Double, day: String, meal: MealType) async throws
+    func record(product: Product, grams: Double, day: String, meal: MealType) async throws -> String
+    func confirm(sampleID: UUID, entryIDs: [String]) async
 }
 
 struct VoiceMealRepository: VoiceCatalogReading, VoiceMealWriting {
@@ -32,7 +33,11 @@ struct VoiceMealRepository: VoiceCatalogReading, VoiceMealWriting {
         ))
     }
 
-    func record(product: Product, grams: Double, day: String, meal: MealType) async throws {
-        _ = try await diary.addEntry(productID: product.id, grams: grams, date: day, meal: meal)
+    func record(product: Product, grams: Double, day: String, meal: MealType) async throws -> String {
+        try await diary.addEntry(productID: product.id, grams: grams, date: day, meal: meal).id
+    }
+
+    func confirm(sampleID: UUID, entryIDs: [String]) async {
+        await VoiceMealRemote(http: diary.context.http).confirm(sampleID: sampleID, entryIDs: entryIDs)
     }
 }

@@ -6,6 +6,13 @@ import Testing
 struct VoiceMealEditorTests {
     private actor Fixture: VoiceFoodExtracting, VoiceCatalogReading, VoiceMealWriting {
         var requests: [String] = []
+        var requestIDs: [UUID?] = []
+        let sampleID = UUID()
+        var confirmations: [[String]] = []
+        func confirm(sampleID: UUID, entryIDs: [String]) async {
+            #expect(sampleID == self.sampleID)
+            confirmations.append(entryIDs)
+        }
         private var blocked: CheckedContinuation<Void, Never>?
         func release() { blocked?.resume() }
         var isBlocked: Bool { blocked != nil }
@@ -15,10 +22,13 @@ struct VoiceMealEditorTests {
 
         func extract(_ input: VoiceFoodInput) async throws -> VoiceMeal {
             switch input {
-            case let .transcript(text, partial):
+            case let .transcript(text, partial, requestID):
+                requestIDs.append(requestID)
                 requests.append(partial ? "preview" : "final")
                 if partial { await withCheckedContinuation { blocked = $0 } }
-                return VoiceMeal.local(text)
+                var result = VoiceMeal.local(text)
+                result.sampleId = sampleID.uuidString
+                return result
             case .audio:
                 requests.append("audio")
                 return VoiceMeal.local("рис 100 г")
@@ -37,13 +47,14 @@ struct VoiceMealEditorTests {
             product ?? Product(id: query, name: query)
         }
 
-        func record(product: Product, grams: Double, day: String, meal: MealType) async throws {
+        func record(product: Product, grams: Double, day: String, meal: MealType) async throws -> String {
             if product.id == "рис", !failedOnce {
                 failedOnce = true
                 throw MealEntryError.missingProduct
             }
             savedIDs.append(product.id)
             meals.append(meal)
+            return "entry-" + product.id
         }
     }
 
@@ -91,8 +102,30 @@ struct VoiceMealEditorTests {
         await fixture.release()
         await preview.value
         #expect(await fixture.requests == ["preview", "final"])
+        let ids = await fixture.requestIDs
+        #expect(ids[0] == nil && ids[1] != nil)
         #expect(model.rows.first?.query == "плов")
         #expect(model.recognitionRevision == 1)
+    }
+
+    @Test func onlyCompleteDiaryWriteConfirmsVoiceInOrder() async throws {
+        let fixture = Fixture()
+        let model = editor(fixture)
+        model.updateTranscript("", "", false)
+        model.updateTranscript("плов 150 г и рис 200 г", "", true)
+        try await model.recognize(nil)
+        let first = try #require(await fixture.requestIDs.first ?? nil)
+        #expect(await fixture.confirmations.isEmpty)
+        _ = await model.save(day: "2026-12-12", collecting: false, offline: false)
+        #expect(await fixture.confirmations.isEmpty)
+        _ = await model.save(day: "2026-12-12", collecting: false, offline: false)
+        #expect(await fixture.confirmations == [["entry-плов", "entry-рис"]])
+        model.restart()
+        model.updateTranscript("", "", false)
+        model.updateTranscript("рис 100 г", "", true)
+        try await model.recognize(nil)
+        let second = try #require(await fixture.requestIDs.last ?? nil)
+        #expect(first != second)
     }
 
     @Test func audioFallbackAndRestart() async throws {
@@ -118,6 +151,8 @@ struct VoiceMealEditorTests {
         #expect(model.error != nil)
         _ = await model.save(day: "2026-12-12", collecting: false, offline: false)
         #expect(await fixture.savedIDs == ["плов", "рис"])
+        #expect(await fixture.requestIDs == [nil])
+        #expect(await fixture.confirmations.isEmpty)
         #expect(await fixture.meals == [.lunch, .lunch])
         #expect(model.error == nil)
         #expect(!model.canSave(offline: false))

@@ -176,8 +176,8 @@ struct AddFoodView: View {
                 navigation.dismissSheet(then: .select(product))
             }
         case let .voice(recordImmediately):
-            VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, recordImmediately: recordImmediately, onCollect: { items in
-                for (product, grams) in items { basket.add(product, grams: grams) }
+            VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, recordImmediately: recordImmediately, onCollect: { items, sampleID in
+                for (product, grams) in items { basket.add(product, grams: grams, sampleID: sampleID) }
                 navigation.sheet = nil
                 returnToSearch()
             })

@@ -7,7 +7,7 @@ struct VoiceMealEditorView: View {
     let initialMeal: MealType?
     let onSaved: () -> Void
     var recordImmediately = false
-    var onCollect: (([(Product, Double)]) -> Void)? = nil
+    var onCollect: (([(Product, Double)], UUID?) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -16,7 +16,7 @@ struct VoiceMealEditorView: View {
     @State private var selecting: Selection?
 
     init(api: APIClient, day: String, initialMeal: MealType? = nil, onSaved: @escaping () -> Void,
-         recordImmediately: Bool = false, onCollect: (([(Product, Double)]) -> Void)? = nil) {
+         recordImmediately: Bool = false, onCollect: (([(Product, Double)], UUID?) -> Void)? = nil) {
         self.api = api
         self.day = day
         self.initialMeal = initialMeal
@@ -337,7 +337,7 @@ struct VoiceMealEditorView: View {
         switch await model.save(day: day, collecting: onCollect != nil, offline: ConnectionPresenter.shared.isOffline) {
         case .pending: break
         case .saved: close()
-        case .collected(let items): onCollect?(items)
+        case .collected(let items): onCollect?(items, model.sampleID)
         }
     }
 
