@@ -6,7 +6,7 @@ struct ProductNutritionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            FoodProductTitle(product: product)
+            FoodProductTitle(product: product, showAuthor: true)
             FoodProductNutrients(product: product, serving: product.defaultServing)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -17,12 +17,16 @@ struct ProductNutritionRow: View {
 
 struct FoodProductTitle: View {
     let product: Product
+    var showAuthor = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(ProductLimits.name(product.name))
-                .expFont(.headline)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if showAuthor && product.isMine == true { MyProductMark() }
+                Text(ProductLimits.name(product.name))
+                    .expFont(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let brand = ProductLimits.brand(product.brand) {
                 Text(brand)
                     .expFont(.subheadline)

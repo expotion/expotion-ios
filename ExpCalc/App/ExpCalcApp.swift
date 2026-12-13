@@ -71,7 +71,7 @@ private struct SessionView: View {
                         }
                     }
                 }.padding(24)
-            } else if let failure = session.failure {
+            } else if let failure = session.failure, !ConnectionPresenter.shared.checkingSilently {
                 VStack(spacing: 16) {
                     Text(failure)
                     Button("Повторить") { Task { await session.start() } }

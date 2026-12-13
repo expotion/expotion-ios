@@ -53,6 +53,42 @@ actor OfflineRecipes {
         return state.queue.reversed().map(\.local) + state.remote
     }
 
+    func cached(productID: String, api: any StorageIdentity) throws -> Recipe? {
+        let state = try read(api)
+        let id = state.productIDs[productID] ?? productID
+        return state.queue.first { $0.local.product.id == id }?.local
+            ?? state.remote.first { $0.product.id == id }
+    }
+
+    func remember(_ recipe: Recipe, api: any StorageIdentity) throws {
+        var state = try read(api)
+        state.remote.removeAll { $0.id == recipe.id }
+        state.remote.insert(recipe, at: 0)
+        try save(state, api)
+    }
+
+    func editPending(id: String, draft: RecipeDraft, api: any DiaryStorage) async throws -> Recipe {
+        let updated = try await OfflineRecipeBuilder.make(draft) { productID in
+            await OfflineStore.shared.product(id: productID, api: api)
+        }
+        let file = try snapshots.file(api)
+        var state = try read(api)
+        guard !syncing.contains(file), let index = state.queue.firstIndex(where: { $0.local.id == id }),
+              state.queue[index].baseline == nil else {
+            throw APIError.failed(status: 409, message: "Дождитесь синхронизации блюда и откройте его снова.")
+        }
+        let original = state.queue[index].local
+        let product = Product(id: original.product.id, name: updated.name, brand: updated.product.brand,
+                              caloriesPer100g: updated.product.caloriesPer100g, proteinPer100g: updated.product.proteinPer100g,
+                              fatPer100g: updated.product.fatPer100g, carbsPer100g: updated.product.carbsPer100g,
+                              isMine: true, recipeId: id)
+        let recipe = Recipe(id: id, name: updated.name, finishedWeight: updated.finishedWeight,
+                            product: product, ingredients: updated.ingredients)
+        state.queue[index] = Pending(local: recipe)
+        try save(state, api)
+        return recipe
+    }
+
     func create(_ draft: RecipeDraft, api: some RecipeSyncScope) async throws -> Recipe {
         let deferred = draft.ingredients.contains {
             $0.productId.hasPrefix("offline:") || $0.productId.hasPrefix("offline-recipe:")

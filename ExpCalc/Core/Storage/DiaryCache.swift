@@ -208,6 +208,24 @@ actor DiaryCache {
         return try await task.value
     }
 
+    func replaceProduct(_ product: Product) {
+        guard !retired else { return }
+        restore()
+        // In-flight reads may still return the pre-edit nutrition.
+        for task in meals.values { task.cancel() }
+        meals.removeAll()
+        var changed = false
+        for day in Array(store.days.keys) {
+            guard var rows = store.days[day]?.entries else { continue }
+            let matches = rows.indices.filter { rows[$0].product.id == product.id }
+            guard !matches.isEmpty else { continue }
+            for index in matches { rows[index].product = product }
+            store.days[day]?.entries = rows
+            changed = true
+        }
+        if changed { persist() }
+    }
+
     func change(_ day: String, id: String, entry: Entry?) {
         guard !retired else { return }
         meals.removeValue(forKey: day)?.cancel()

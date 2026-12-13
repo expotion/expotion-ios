@@ -61,6 +61,10 @@ struct TrackerView: View {
         } message: {
             Text("Дождитесь синхронизации дневника перед выходом.")
         }
+        .onReceive(NotificationCenter.default.publisher(for: .foodProductUpdated)) { event in
+            guard event.object as? DiaryCache === api.diary, !logout.signingOut else { return }
+            model.recordsChanged()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .offlineSyncFinished)) { _ in
             guard !logout.signingOut else { return }
             // Refresh snapshots without dismissing an open editor.
@@ -242,7 +246,7 @@ struct TrackerView: View {
         case .voice:
             VoiceMealEditorView(api: api, day: DiaryDay.key(model.day), onSaved: refresh)
         case .recipe:
-            RecipeEditorView(api: api) { navigation.sheet = .portion($0) }
+            RecipeEditorView(api: api, day: DiaryDay.key(model.day)) { navigation.sheet = .portion($0) }
         }
     }
 

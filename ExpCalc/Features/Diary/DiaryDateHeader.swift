@@ -16,15 +16,17 @@ struct DiaryDateHeader: View {
             : AnyLayout(HStackLayout(alignment: .center, spacing: 6))
         dateLayout {
             VStack(alignment: .leading, spacing: 3) {
-                Text(isToday ? "Сегодня" : day.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "ru_RU"))))
-                    .expFont(.caption, weight: .semibold).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("diary.day")
+                if !isToday {
+                    Text(day.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "ru_RU"))))
+                        .expFont(.caption, weight: .semibold).foregroundStyle(.secondary)
+                }
                 ViewThatFits(in: .horizontal) {
                     Text(day, format: .dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU")))
                         .fixedSize(horizontal: true, vertical: false)
                     Text(day, format: .dateTime.day().month(.abbreviated).locale(Locale(identifier: "ru_RU")))
                 }
                 .expFont(.title3, weight: .semibold)
+                .accessibilityIdentifier("diary.day")
             }
             if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
             HStack(spacing: 6) {

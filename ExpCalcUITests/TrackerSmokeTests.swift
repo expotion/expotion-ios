@@ -488,6 +488,56 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testCalorieCatAfterSavingMeal() {
+        // 165 kcal already logged + 5,705 g at 110 kcal/100 g = 6,440.5 kcal.
+        checkCalorieCat(gramsToAdd: "5705")
+    }
+
+    @MainActor
+    func testCalorieCatAfterLargeJump() {
+        checkCalorieCat(gramsToAdd: "12000")
+    }
+
+    @MainActor
+    private func checkCalorieCat(gramsToAdd: String) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+        let add = app.buttons["meal.add.breakfast"]
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.tap()
+        let search = app.textFields["foodSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.typeText("grech")
+        let result = app.buttons["food.result.buckwheat"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        result.tap()
+        let grams = app.textFields["foodAmount"]
+        XCTAssertTrue(grams.waitForExistence(timeout: 5))
+        grams.typeText(gramsToAdd)
+        saveFromNumberPad(app.buttons["saveFoodAmount"], in: app)
+        let caption = app.staticTexts["diary.cat.caption"]
+        XCTAssertFalse(caption.exists)
+        app.buttons["food.finish"].tap()
+        XCTAssertTrue(caption.waitForExistence(timeout: 8))
+        XCTAssertEqual(caption.label, "найс хаваешь")
+        let close = app.buttons["diary.cat.close"]
+        XCTAssertGreaterThan(close.frame.minY, app.frame.height / 2)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.lifetime = .keepAlways
+        self.add(screenshot)
+        close.tap()
+        XCTAssertTrue(caption.waitForNonExistence(timeout: 5))
+        app.swipeDown()
+        XCTAssertFalse(caption.waitForExistence(timeout: 2))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(caption.waitForExistence(timeout: 2))
+    }
+
+    @MainActor
     func testMealSections() {
         continueAfterFailure = false
         let app = XCUIApplication()

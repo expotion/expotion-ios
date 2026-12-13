@@ -27,7 +27,8 @@ enum OfflineRecipeBuilder {
         else { throw APIError.invalidProductNutrition }
         let id = "offline-recipe:" + UUID().uuidString
         let product = Product(id: id, name: draft.name, brand: "Домашнее блюдо", caloriesPer100g: values.x,
-                              proteinPer100g: values.y, fatPer100g: values.z, carbsPer100g: values.w)
+                              proteinPer100g: values.y, fatPer100g: values.z, carbsPer100g: values.w,
+                              isMine: true, recipeId: id)
         return Recipe(id: id, name: draft.name, finishedWeight: weight, product: product, ingredients: ingredients)
     }
 

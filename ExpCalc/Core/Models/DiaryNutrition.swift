@@ -15,12 +15,3 @@ extension Product {
             .contains { ProductLimits.macro($0) == nil }
     }
 }
-
-func diaryNumber(_ value: Double, digits: ClosedRange<Int> = 0...1) -> String {
-    guard value.isFinite else { return "—" }
-    let format = FloatingPointFormatStyle<Double>.number
-    if abs(value) >= 10_000_000 {
-        return value.formatted(format.notation(.scientific).precision(.significantDigits(3)))
-    }
-    return value.formatted(format.precision(.fractionLength(digits)))
-}

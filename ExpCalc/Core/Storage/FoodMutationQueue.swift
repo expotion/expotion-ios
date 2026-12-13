@@ -19,6 +19,23 @@ struct FoodMutationQueue: Codable {
     var products = [String: Product]()
     var ids = [String: String]()
 
+    @discardableResult
+    mutating func replaceProduct(_ product: Product) -> Bool {
+        var changed = false
+        for key in Array(products.keys) where products[key]?.id == product.id {
+            products[key] = product
+            changed = true
+        }
+        for index in changes.indices where changes[index].row.product.id == product.id {
+            let op = changes[index]
+            var row = op.row
+            row.product = product
+            changes[index] = Mutation(kind: op.kind, row: row, baseline: op.baseline)
+            changed = true
+        }
+        return changed
+    }
+
     func merged(_ rows: [Entry], from: String, to: String) -> [Entry] {
         var result = rows.filter { ids[$0.id] == nil }
         for change in changes where change.row.date >= from && change.row.date <= to {

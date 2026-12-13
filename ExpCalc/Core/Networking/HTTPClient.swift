@@ -36,10 +36,11 @@ struct HTTPClient: Sendable {
         query: [URLQueryItem] = [],
         contentType: String? = nil,
         body: Data? = nil,
-        timeout: TimeInterval = HTTPPolicy.requestTimeout
+        timeout: TimeInterval = HTTPPolicy.requestTimeout,
+        voiceRequestID: UUID? = nil
     ) async throws -> Response {
         let data = try await responseData(
-            path, method: method, query: query, contentType: contentType, body: body, timeout: timeout
+            path, method: method, query: query, contentType: contentType, body: body, timeout: timeout, voiceRequestID: voiceRequestID
         )
         do {
             return try JSONDecoder().decode(Response.self, from: data)
@@ -54,10 +55,11 @@ struct HTTPClient: Sendable {
         query: [URLQueryItem] = [],
         contentType: String? = nil,
         body: Data? = nil,
-        timeout: TimeInterval = HTTPPolicy.requestTimeout
+        timeout: TimeInterval = HTTPPolicy.requestTimeout,
+        voiceRequestID: UUID? = nil
     ) async throws -> Data {
         let request = APIRequest(
-            path: path, method: method, query: query, contentType: contentType, body: body, timeout: timeout
+            path: path, method: method, query: query, contentType: contentType, body: body, timeout: timeout, voiceRequestID: voiceRequestID
         )
         if let connection, !replaying, !request.isAuthentication, await connection.isOffline() {
             throw APIError.noReadyRoute

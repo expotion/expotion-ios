@@ -2,27 +2,47 @@ import ExpotionDesign
 import SwiftUI
 
 struct RecipeEditorView: View {
-    private let products: any MealProductLookup
-    private let onCreated: (Product) -> Void
+    private let api: APIClient
+    private let day: String
+    private let onSaved: (Recipe) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var model: RecipeEditorModel
-    @State private var choosingProduct = false
+    @State private var selection: Selection?
 
-    init(api: APIClient, onCreated: @escaping (Product) -> Void) {
-        products = api.productRepository
-        _model = State(initialValue: RecipeEditorModel(recipes: api.recipeRepository))
-        self.onCreated = onCreated
+    private struct Selection: Identifiable {
+        let id = UUID()
+        var ingredient: RecipeEditorModel.Ingredient?
+        var editing = false
+    }
+
+    init(api: APIClient, day: String = DiaryDay.key(.now), initialName: String = "", onCreated: @escaping (Product) -> Void) {
+        self.api = api
+        self.day = day
+        let editor = RecipeEditorModel(recipes: api.recipeRepository)
+        editor.setName(initialName)
+        _model = State(initialValue: editor)
+        onSaved = { onCreated($0.product) }
+    }
+
+    init(api: APIClient, day: String = DiaryDay.key(.now), recipe: Recipe, onUpdated: @escaping (Recipe) -> Void) {
+        self.api = api
+        self.day = day
+        _model = State(initialValue: RecipeEditorModel(recipes: api.recipeRepository, recipe: recipe))
+        onSaved = onUpdated
     }
 
     var body: some View {
-        MealPopup(title: "Новое блюдо", subtitle: "Состав, вес и КБЖУ", close: { if !model.saving { dismiss() } }) {
+        MealPopup(title: model.isEditing ? "Редактировать блюдо" : "Новое блюдо",
+                  subtitle: "Состав, вес и КБЖУ", close: { if !model.saving { dismiss() } }, closeID: "recipe.close") {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Название блюда").expFont(.subheadline).foregroundStyle(.secondary)
                     TextField("Рагу из лосося", text: Binding(
                         get: { model.name },
                         set: model.setName
-                    )).expInputSurface()
+                    ))
+                    .accessibilityIdentifier("recipe.name")
+                    .expInputSurface()
                 }
                 ingredientsSection
                 weightSection
@@ -35,18 +55,37 @@ struct RecipeEditorView: View {
                     }
                 }
                 if let error = model.error { Label(error, fixedSymbol: "exclamationmark.circle").foregroundStyle(.red) }
-                ExpPrimaryButton(title: model.saving ? "Сохраняем…" : "Создать блюдо") {
+                ExpPrimaryButton(title: model.saving ? "Сохраняем…" : (model.isEditing ? "Сохранить" : "Создать блюдо")) {
                     Task { await save() }
                 }
                 .disabled(!model.canSave)
+                .accessibilityIdentifier("recipe.save")
             }
             .disabled(model.saving)
             .submitLabel(.return)
             .onSubmit { Task { await save() } }
         }
-        .sheet(isPresented: $choosingProduct) {
-            MealProductPicker(products: products) { product in
-                model.add(product)
+        .background(FoodSurface.canvas.ignoresSafeArea())
+        .sheet(item: $selection) { item in
+            if item.editing, let ingredient = item.ingredient {
+                FoodAmountForm(product: ingredient.product, title: "Порция", buttonTitle: "Готово",
+                               initialGrams: ingredient.weight, showsMealPicker: false,
+                               diary: PortionDiary(api: api, day: day), onClose: { selection = nil }) { product, grams, _ in
+                    model.update(id: ingredient.id, product: product, grams: grams)
+                    selection = nil
+                }
+                .presentationBackground(ExpCalcStyle.canvas)
+            } else {
+                AddFoodView(api: api, day: day, productSearch: .ingredient,
+                            initialQuery: item.ingredient?.product.name ?? "",
+                            excludingProductID: model.editingProductID, onProductSelected: { product in
+                    if let ingredient = item.ingredient {
+                        model.update(id: ingredient.id, product: product)
+                    } else {
+                        model.add(product)
+                    }
+                }, onSaved: {})
+                .presentationBackground(ExpCalcStyle.canvas)
             }
         }
         .interactiveDismissDisabled(model.saving)
@@ -57,36 +96,18 @@ struct RecipeEditorView: View {
             HStack {
                 Text("Ингредиенты").expFont(.subheadline)
                 Spacer()
-                Text("\(model.rawWeight.formatted(.number.precision(.fractionLength(0...1)))) г сырья").expFont(.caption)
+                Text("\(diaryNumber(model.rawWeight)) г сырья").expFont(.caption)
             }
             .foregroundStyle(.secondary)
             ForEach($model.ingredients) { $ingredient in
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text(ProductLimits.name(ingredient.product.name)).expFont(.subheadline, weight: .semibold)
-                        Spacer()
-                        Button("Удалить", role: .destructive) {
-                            model.remove(id: ingredient.id)
-                        }
-                        .expFont(.caption)
-                        .buttonStyle(.borderless)
-                    }
-                    HStack {
-                        TextField("Вес", text: $ingredient.grams)
-                            .keyboardType(.decimalPad)
-                            .accessibilityLabel("Вес продукта \(ingredient.product.name)")
-                        Text("г").foregroundStyle(.secondary)
-                    }
-                    .expInputSurface()
-                    if ingredient.nutrition == nil {
-                        Text("КБЖУ недоступны. Замени ингредиент.")
-                            .expFont(.caption)
-                            .foregroundStyle(.red)
-                    }
-                }
-                .mealCard()
+                MealProductCard(product: ingredient.product, grams: ingredient.weight,
+                                error: ingredient.nutrition == nil ? "КБЖУ недоступны. Замени ингредиент." : nil,
+                                inlinePortion: QuickPortionField(product: ingredient.product, api: api, draft: $ingredient.portion),
+                                edit: { selection = Selection(ingredient: ingredient, editing: true) },
+                                search: { selection = Selection(ingredient: ingredient) },
+                                remove: { model.remove(id: ingredient.id) })
             }
-            Button { choosingProduct = true } label: {
+            Button { selection = Selection() } label: {
                 Label(model.ingredients.isEmpty ? "Найти продукт" : "Добавить ингредиент", fixedSymbol: "plus")
                     .frame(maxWidth: .infinity, minHeight: 35)
             }
@@ -109,7 +130,7 @@ struct RecipeEditorView: View {
                 }
             }
             HStack {
-                TextField(model.rawWeight > 0 ? model.rawWeight.formatted(.number.precision(.fractionLength(0...1))) : "0", text: $model.finishedWeight)
+                TextField(model.rawWeight > 0 ? diaryNumber(model.rawWeight) : "0", text: $model.finishedWeight)
                     .keyboardType(.decimalPad)
                     .accessibilityLabel("Вес готового блюда")
                 Text("г").foregroundStyle(.secondary)
@@ -136,10 +157,9 @@ struct RecipeEditorView: View {
     private func nutritionBlock(_ title: String, values: RecipeNutrition) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).expFont(.caption, weight: .semibold).foregroundStyle(.secondary)
-            Text("\(values.calories.formatted(.number.precision(.fractionLength(0)))) ккал")
+            Text("\(diaryNumber(values.calories, digits: 0...0)) ккал")
                 .expFont(.title3, weight: .semibold).monospacedDigit()
-            let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
-            Text("Б \(values.protein.formatted(format)) · Ж \(values.fat.formatted(format)) · У \(values.carbs.formatted(format))")
+            Text("Б \(diaryNumber(values.protein, digits: 1...1)) · Ж \(diaryNumber(values.fat, digits: 1...1)) · У \(diaryNumber(values.carbs, digits: 1...1))")
                 .expFont(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,6 +167,6 @@ struct RecipeEditorView: View {
     }
 
     private func save() async {
-        if let product = await model.save() { onCreated(product) }
+        if let recipe = await model.save() { onSaved(recipe) }
     }
 }

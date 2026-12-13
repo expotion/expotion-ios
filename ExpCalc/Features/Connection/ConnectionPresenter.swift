@@ -11,6 +11,9 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
     static let shared = ConnectionPresenter()
 
     private(set) var isOffline = false
+    private var pendingPresentation: Task<Void, Never>?
+    var checkingSilently: Bool { pendingPresentation != nil }
+    @ObservationIgnored private var didPresent = false
     @ObservationIgnored private var wantsPresentation = false
     @ObservationIgnored private var overlay: UIWindow?
     @ObservationIgnored private var confirmation: UIWindow?
@@ -44,12 +47,31 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
         guard !isOffline else { return }
         autoClose?.cancel()
         confirmation = nil
+        // The diary can use local storage immediately. Only the UI waits.
         isOffline = true
-        showAgain()
+        if overlay != nil { close() } // The previous outage may still be showing success.
+        pendingPresentation = Task { [weak self] in
+            let retry = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                let production = APIClient.usesProductionRoutes
+                let origins = production ? APIRoutes.productionOrigins : [APIClient.development]
+                _ = await ConnectionCheck.confirmedRecovery(
+                    origins: origins, timeout: ConnectionCheck.presentationDelay, interval: .seconds(2)
+                ) { [weak self] in
+                    if production { await APIRoutes.production.networkChanged() }
+                    return await self?.confirmRecovery() ?? false
+                }
+            }
+            defer { retry.cancel() }
+            do { try await Task.sleep(for: ConnectionCheck.presentationDelay) } catch { return }
+            guard let self, self.isOffline else { return }
+            self.pendingPresentation = nil
+            self.showAgain()
+        }
     }
 
     func showAgain() {
-        guard isOffline else { return }
+        guard isOffline, !checkingSilently else { return }
         if let overlay {
             wantsPresentation = overlay.rootViewController?.presentedViewController?.isBeingDismissed == true
             return
@@ -67,13 +89,18 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
               failureRevision == revision else { return false }
         failedReads.removeAll()
         isOffline = false
+        pendingPresentation?.cancel()
+        pendingPresentation = nil
         wantsPresentation = false
-        if overlay == nil { showConfirmation() }
-        autoClose = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(1)) } catch { return }
-            guard let self, !self.isOffline else { return }
-            self.confirmation = nil
-            self.close()
+        if didPresent {
+            didPresent = false
+            if overlay == nil { showConfirmation() }
+            autoClose = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self, !self.isOffline else { return }
+                self.confirmation = nil
+                self.close()
+            }
         }
         NotificationCenter.default.post(name: .connectionRestored, object: nil)
         return true
@@ -125,6 +152,7 @@ final class ConnectionPresenter: NSObject, UISheetPresentationControllerDelegate
             sheet.prefersGrabberVisible = true
             sheet.delegate = self
         }
+        didPresent = true
         root.present(host, animated: true)
     }
 
