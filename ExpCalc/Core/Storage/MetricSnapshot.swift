@@ -42,8 +42,11 @@ struct MetricSnapshot: Codable {
         case .removeWeight(let id):
             weights.removeAll { $0.id == id }
         case .goals(let value, let date):
-            current = value
-            daily[date] = value
+            // Older pending writes can predate the custom-goals flag.
+            var saved = value
+            saved.hasCustomGoals = true
+            current = saved
+            daily[date] = saved
         case .create(let id, let draft):
             if days[draft.date] == nil { days[draft.date] = RoutineDay(date: draft.date, items: []) }
             for day in days.keys where day >= draft.date {

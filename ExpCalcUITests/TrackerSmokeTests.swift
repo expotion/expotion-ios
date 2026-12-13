@@ -587,7 +587,97 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
-    func testEditDailyCalorieGoal() throws {
+    private func enterGoal(_ value: String, in field: XCUIElement, app: XCUIApplication) {
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        if !field.isHittable { app.swipeUp() }
+        let previous = field.value as? String ?? ""
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        if !previous.isEmpty && previous != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count))
+        }
+        field.typeText(value)
+        XCTAssertEqual(field.value as? String, value)
+        let done = app.buttons["goals.keyboardDone"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+    }
+
+    @MainActor
+    func testCalculatedGoalOnboarding() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalcGoalSetupTest"]
+        app.launch()
+        let calculate = app.buttons["goals.calculate"]
+        XCTAssertTrue(calculate.waitForExistence(timeout: 8))
+        app.segmentedControls["goals.mode"].buttons["Похудение"].tap()
+        calculate.tap()
+        enterGoal("183", in: app.textFields["goals.height"], app: app)
+        enterGoal("29", in: app.textFields["goals.age"], app: app)
+        enterGoal("107", in: app.textFields["goals.weight"], app: app)
+        let next = app.buttons["goals.next"]
+        if !next.isHittable { app.swipeUp() }
+        next.tap()
+        let cal = app.textFields["goals.calories"]
+        XCTAssertTrue(cal.waitForExistence(timeout: 5))
+        XCTAssertEqual(cal.value as? String, "2049")
+        enterGoal("95", in: app.textFields["goals.target"], app: app)
+        let slider = app.sliders["goals.speed"]
+        if !slider.isHittable { app.swipeUp() }
+        slider.adjust(toNormalizedSliderPosition: 0.46)
+        XCTAssertNotEqual(cal.value as? String, "2049")
+        let result = XCTAttachment(screenshot: app.screenshot())
+        result.name = "Темп и цель"
+        result.lifetime = .keepAlways
+        add(result)
+        let save = app.buttons["goals.save"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        let goal = app.buttons["diary.calorieGoal"]
+        XCTAssertTrue(goal.waitForExistence(timeout: 5))
+        goal.tap()
+        let target = app.textFields["goals.target"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertEqual(target.value as? String, "95")
+    }
+
+    @MainActor
+    func testManualGoalOnboarding() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalcGoalSetupTest"]
+        app.launch()
+
+        let manual = app.buttons["goals.manual"]
+        XCTAssertTrue(manual.waitForExistence(timeout: 8))
+        let welcome = XCTAttachment(screenshot: app.screenshot())
+        welcome.name = "Приветствие и выбор способа настройки целей"
+        welcome.lifetime = .keepAlways
+        add(welcome)
+        manual.tap()
+
+        enterGoal("30", in: app.textFields["goals.protein"], app: app)
+        enterGoal("100", in: app.textFields["goals.fat"], app: app)
+        enterGoal("100", in: app.textFields["goals.carbs"], app: app)
+        let calories = app.textFields["goals.calories"]
+        XCTAssertEqual(calories.value as? String, "1420")
+        let manualGoals = XCTAttachment(screenshot: app.screenshot())
+        manualGoals.name = "Расчёт калорий по введённым БЖУ"
+        manualGoals.lifetime = .keepAlways
+        add(manualGoals)
+
+        let save = app.buttons["goals.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        let diaryGoal = app.buttons["diary.calorieGoal"]
+        XCTAssertTrue(diaryGoal.waitForExistence(timeout: 8))
+        expectation(for: NSPredicate(format: "label MATCHES %@", ".*1[^0-9]?420.*"), evaluatedWith: diaryGoal)
+        waitForExpectations(timeout: 8)
+    }
+
+    @MainActor
+    func testEditDailyCalorieGoal() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-expcalcSmokeTest"]
@@ -600,18 +690,12 @@ final class TrackerSmokeTests: XCTestCase {
 
         let calories = app.textFields["goals.calories"]
         XCTAssertTrue(calories.waitForExistence(timeout: 5))
-        XCTAssertLessThan(calories.frame.minY - app.frame.minY, app.frame.height * 0.35)
-        let previousValue = try XCTUnwrap(calories.value as? String)
-        XCTAssertEqual(previousValue, "2000")
-        calories.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
-        calories.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previousValue.count))
-        calories.typeText("2345")
-        XCTAssertEqual(calories.value as? String, "2345")
-        let enter = app.keyboards.buttons.matching(NSPredicate(
-            format: "identifier =[c] %@ OR label IN %@", "Return", ["Return", "return", "Ввод", "Ввод строки"]
-        )).firstMatch
-        XCTAssertTrue(enter.waitForExistence(timeout: 5))
-        calories.typeText("\n")
+        XCTAssertEqual(calories.value as? String, "2000")
+        enterGoal("2345", in: calories, app: app)
+        let save = app.buttons["goals.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
 
         let todayGoal = NSPredicate(format: "label MATCHES %@", ".*2[^0-9]?345.*")
         expectation(for: todayGoal, evaluatedWith: goals)
@@ -619,21 +703,18 @@ final class TrackerSmokeTests: XCTestCase {
         goals.tap()
         XCTAssertTrue(calories.waitForExistence(timeout: 5))
         XCTAssertEqual(calories.value as? String, "2345")
-        let mode = app.buttons["goals.mode"]
-        if !mode.isHittable { app.swipeUp() }
-        mode.tap()
-        let gain = app.buttons["Набор"]
+        let gain = app.segmentedControls["goals.mode"].buttons["Набор"]
         XCTAssertTrue(gain.waitForExistence(timeout: 5))
+        if !gain.isHittable { app.swipeUp() }
         gain.tap()
-        XCTAssertEqual(mode.value as? String, "Набор")
-        let save = app.buttons["Сохранить"]
+        XCTAssertTrue(gain.isSelected)
         if !save.isHittable { app.swipeUp() }
         save.tap()
 
         XCTAssertTrue(goals.waitForExistence(timeout: 8))
         goals.tap()
-        XCTAssertTrue(mode.waitForExistence(timeout: 5))
-        XCTAssertEqual(mode.value as? String, "Набор")
+        XCTAssertTrue(gain.waitForExistence(timeout: 5))
+        XCTAssertTrue(gain.isSelected)
         app.buttons["Закрыть"].tap()
 
         app.buttons["Предыдущий день"].tap()

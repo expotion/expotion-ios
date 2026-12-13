@@ -34,6 +34,10 @@ final class TrackerCoordinator {
         sheet != nil || isGoalsEditorOpen || isWaterDetailOpen || isDiaryCalendarOpen
     }
 
+    var canPresentGoalSetup: Bool {
+        activeTab == .diary && search == nil && !isEntryScannerVisible && pending == nil && !hasModal
+    }
+
     var showsComposer: Bool {
         activeTab != .routine && (activeTab != .profile || profilePath.isEmpty)
     }

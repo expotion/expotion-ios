@@ -20,6 +20,7 @@ final class TrackerDayModel {
     private var todayKey: String
     private var goalDay: String?
     private var snapshot: GoalSnapshot?
+    private(set) var needsGoalSetup = false
     private(set) var goalsError: String?
     private(set) var goalsRevision = 0
     private(set) var revision = 0
@@ -50,6 +51,7 @@ final class TrackerDayModel {
     }
 
     func apply(_ goals: Goals, now: Date = .now) {
+        needsGoalSetup = false
         if selectedDay == DiaryDay.key(now) {
             goalDay = selectedDay
             snapshot = GoalSnapshot(daily: goals, current: goals)
@@ -60,6 +62,7 @@ final class TrackerDayModel {
     }
 
     func loadGoals(from source: some DiaryGoalsReading) async {
+        needsGoalSetup = false
         let requestedDay = selectedDay
         let requestedRevision = goalsRevision
         func stillCurrent() -> Bool {
@@ -76,6 +79,7 @@ final class TrackerDayModel {
             guard stillCurrent() else { return }
             goalDay = requestedDay
             snapshot = result
+            needsGoalSetup = result.current.hasCustomGoals == false
         } catch {
             guard stillCurrent() else { return }
             goalsError = ConnectionRegion.inlineMessage(for: error)

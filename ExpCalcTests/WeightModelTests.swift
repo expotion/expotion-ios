@@ -77,6 +77,9 @@ struct WeightModelTests {
         #expect(!model.canSave)
         model.calories = "2130"
         model.protein = "141,5"
+        // With the legacy 250 g of carbs this would exceed the new 2,130 kcal budget.
+        #expect(!model.canSave)
+        model.carbs = "240"
         model.mode = .gain
         let saved = await model.save(to: data)
         #expect(saved?.cal == 2130)

@@ -10,10 +10,10 @@ struct GoalsRepository: Sendable {
                     .init(name: "date", value: date),
                     .init(name: "timeZone", value: TimeZone.autoupdatingCurrent.identifier),
                 ])
-                return GoalSnapshot(daily: result.goals, current: result.currentGoals ?? result.goals)
+                return result.snapshot
             }
             if context.session.userID != nil, let saved = try await OfflineMetrics.shared.goals(api: context, date: date, remote: remote) {
-                return saved
+                return remote == nil ? saved.cached : saved
             }
             if let remote { return remote }
             if let cached = await context.diary.cachedGoals(date) { return cached }
@@ -22,6 +22,8 @@ struct GoalsRepository: Sendable {
     }
 
     func saveGoals(_ goals: Goals) async throws -> Goals {
+        var goals = goals
+        goals.hasCustomGoals = true
         let date = DiaryDay.key(.now)
         guard case .goals(let saved, _) = try await OfflineMetrics.shared.submit(.goals(goals, date), api: context)
         else { throw APIError.invalidResponse }
@@ -33,4 +35,11 @@ struct GoalsRepository: Sendable {
 struct GoalsEnvelope: Decodable {
     let goals: Goals
     let currentGoals: Goals?
+    let hasCustomGoals: Bool?
+
+    var snapshot: GoalSnapshot {
+        var current = currentGoals ?? goals
+        current.hasCustomGoals = hasCustomGoals
+        return GoalSnapshot(daily: goals, current: current)
+    }
 }
