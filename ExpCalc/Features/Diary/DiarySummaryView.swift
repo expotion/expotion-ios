@@ -81,15 +81,19 @@ struct DiarySummaryView: View {
     }
 
     @ViewBuilder private var macros: some View {
-        macro("Белки", total(\.proteinPer100g), goals.prot, ExpCalcStyle.green)
-        macro("Жиры", total(\.fatPer100g), goals.fat, ExpCalcStyle.orange)
-        macro("Углеводы", total(\.carbsPer100g), goals.carb, ExpCalcStyle.purple)
+        macro("Белки", icon: "MacroProtein", total(\.proteinPer100g), goals.prot, ExpCalcStyle.green)
+        macro("Жиры", icon: "MacroFat", total(\.fatPer100g), goals.fat, ExpCalcStyle.orange)
+        macro("Углеводы", icon: "MacroCarbs", total(\.carbsPer100g), goals.carb, ExpCalcStyle.purple)
     }
 
-    private func macro(_ name: String, _ value: Double, _ goal: Double, _ color: Color) -> some View {
+    private func macro(_ name: String, icon: String, _ value: Double, _ goal: Double, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 4) {
-                Circle().fill(color).frame(width: 6, height: 6)
+            HStack(spacing: 5) {
+                Image(icon)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 18, height: 18)
+                    .accessibilityHidden(true)
                 Text(name).expFont(.caption).foregroundStyle(.secondary)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.75)

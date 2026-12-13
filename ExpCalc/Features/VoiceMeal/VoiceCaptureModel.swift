@@ -55,10 +55,11 @@ final class VoiceCaptureModel {
         interruptRecording()
     }
 
-    func sampleLevels() async {
+    func sampleLevels(meter: VoiceLightMeter) async {
         guard let audio, let id = recordingID else { return }
         for await level in audio.levels {
             guard !Task.isCancelled, recordingID == id, self.audio != nil else { return }
+            meter.push(level)
             samples.append(CGFloat(level))
         }
     }

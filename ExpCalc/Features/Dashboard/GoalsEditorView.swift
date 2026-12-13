@@ -2,20 +2,29 @@ import ExpotionDesign
 import SwiftUI
 
 struct GoalsEditorView: View {
+    private let context: GoalContextStore
     private let writer: any DashboardGoalsWriting
     private let onSaved: (Goals) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var model: GoalsEditorModel
     @State private var height: CGFloat
     @FocusState private var focus: String?
+    @State private var lastMeasurement: Weight?
+    @State private var knowsMaintenance = false
+    @State private var showInputHint = false
     @State private var showDetails = false
+    @State private var trackingPace = false
+    @State private var settledWarning: String?
+    @State private var settledProtein: String?
+    @State private var settledTarget: String?
     private let green = ExpCalcStyle.green
 
     init(api: APIClient, goals: Goals, onboarding: Bool, onSaved: @escaping (Goals) -> Void) {
+        context = GoalContextStore(api: api)
         writer = api.goalsRepository
         self.onSaved = onSaved
         _model = State(initialValue: GoalsEditorModel(goals: goals, onboarding: onboarding))
-        _height = State(initialValue: onboarding ? 495 : 540)
+        _height = State(initialValue: onboarding ? 555 : 490)
     }
 
     var body: some View {
@@ -34,17 +43,35 @@ struct GoalsEditorView: View {
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height = $0 }
+                .background {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { focus = nil }
+                }
                 .disabled(model.saving)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: model.step) { focus = nil; reader.scrollTo("top", anchor: .top) }
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Готово") { focus = nil }.accessibilityIdentifier("goals.keyboardDone")
-                }
+            .onChange(of: model.step) { focus = nil; showInputHint = false; showDetails = false; reader.scrollTo("top", anchor: .top) }
+        }
+        .task {
+            if let stored = context.load() {
+                model.params = stored.params
+                knowsMaintenance = !stored.params.known.isEmpty
+                lastMeasurement = stored.lastMeasurement
             }
+            let startingWeight = model.params.weight
+            guard let reading = await context.latestMeasurement(), reading != lastMeasurement else { return }
+            lastMeasurement = reading
+            if model.params.weight == startingWeight, focus != "weight", !model.calculated && !model.saving {
+                model.params.weight = GoalsEditorModel.text(reading.kg)
+            }
+        }
+        .onChange(of: model.params.weight) { model.weightDidChange() }
+        .task(id: trackingPace ? nil : model.editRevision) {
+            guard !trackingPace, model.editRevision > 0 else { return }
+            do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+            guard !Task.isCancelled, !trackingPace, model.step == .editor else { return }
+            model.settleEdits()
+            refreshAdvice()
         }
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
@@ -57,12 +84,20 @@ struct GoalsEditorView: View {
         } message: { Text(model.issue ?? "") }
     }
 
+    // Keep the sheet height stable while typing or dragging the slider.
+    private func refreshAdvice() {
+        settledWarning = model.warning
+        settledProtein = model.proteinMessage
+        settledTarget = model.targetIssue
+    }
+
     private var header: some View {
         HStack {
             if model.step != .welcome && (model.onboarding || model.step == .parameters || model.calculated) {
                 ExpIconButton(title: "Назад", icon: "chevron.left", size: 38) {
-                    if model.step == .editor && model.calculated { model.step = .parameters }
-                    else { model.step = model.onboarding ? .welcome : .editor }
+                    if model.step == .parameters { model.leaveParameters() }
+                    else if model.calculated { model.openParameters() }
+                    else { model.step = .welcome }
                 }
             } else { Color.clear.frame(width: 38, height: 38) }
             Spacer()
@@ -74,6 +109,7 @@ struct GoalsEditorView: View {
             } else {
                 Text(model.step == .parameters ? "Параметры" : "Цели на день")
                     .expFont(.title2, weight: .bold).accessibilityAddTraits(.isHeader)
+                    .onTapGesture { focus = nil }
             }
             Spacer()
             ExpIconButton(title: "Закрыть", icon: "xmark", size: 38) { dismiss() }
@@ -89,21 +125,24 @@ struct GoalsEditorView: View {
     }
 
     @ViewBuilder private var welcome: some View {
-        IllustrationSprite(art: .welcome).frame(width: 130, height: 98).padding(.top, -12)
+        IllustrationSprite(art: .welcome).frame(width: 166, height: 166).padding(.top, -16)
         Text("Есть инфа?").expFont(.title2, weight: .bold)
         Text("Знаете свою дневную норму калорий, белков, жиров и углеводов? Введите её или рассчитайте вместе с нами.")
             .expFont(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
         modePicker
-        ExpPrimaryButton(title: "Не знаю · Рассчитать") { model.step = .parameters }
+        ExpPrimaryButton(title: "Не знаю · Рассчитать") { model.openParameters() }
             .accessibilityIdentifier("goals.calculate")
-        Button {
-            model.manualEntry()
-        } label: {
-            Text("Знаю · Ввести вручную").expFont(.headline)
+        secondaryButton("Знаю · Ввести вручную") { model.manualEntry() }
+            .accessibilityIdentifier("goals.manual")
+    }
+
+    private func secondaryButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).expFont(.headline)
                 .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Capsule())
         }.buttonStyle(.plain).foregroundStyle(green)
             .glassEffect(.regular.interactive(), in: .capsule)
-            .accessibilityIdentifier("goals.manual")
     }
 
     @ViewBuilder private var parameters: some View {
@@ -115,9 +154,9 @@ struct GoalsEditorView: View {
         VStack(spacing: 0) {
             row("Рост", "см", "height", $model.params.height, "100–250")
             Divider()
-            row("Возраст", "лет", "age", $model.params.age, "19–99")
+            row("Возраст", "лет", "age", $model.params.age, "10–99")
             Divider()
-            row("Вес сейчас", "кг", "weight", $model.params.weight, "30–300")
+            row("Вес сейчас", "кг", "weight", $model.params.weight, model.params.growing ? "15–300" : "30–300")
         }.expCard(padding: 2, horizontalPadding: 14, radius: 17)
         Menu {
             Picker("Активность", selection: $model.params.activity) {
@@ -135,12 +174,36 @@ struct GoalsEditorView: View {
                 ExpSymbol("chevron.up.chevron.down", size: 14)
             }.expCard(padding: 13, radius: 17)
         }.tint(.primary)
-        row("Поддержание", "ккал", "known", $model.params.known, model.params.predicted.map(String.init) ?? "Авто")
-            .expCard(padding: 2, horizontalPadding: 14, radius: 17)
-        Text("Если вес стабилен, можно вписать среднюю калорийность из дневника. Расчёт для взрослых. Не подходит при беременности и грудном вскармливании.")
-            .expFont(.footnote).foregroundStyle(.secondary)
-        ExpPrimaryButton(title: "Рассчитать цель") { model.calculate() }
-            .disabled(model.params.maintenance == nil).accessibilityIdentifier("goals.next")
+        VStack(spacing: 0) {
+            Toggle("Знаю свою норму поддержания", isOn: $knowsMaintenance)
+                .tint(green).expFont(.body).frame(minHeight: 48)
+                .accessibilityIdentifier("goals.knowsMaintenance")
+                .onChange(of: knowsMaintenance) {
+                    if !knowsMaintenance {
+                        model.params.known = ""
+                        if focus == "known" { focus = nil }
+                    }
+                }
+            if knowsMaintenance {
+                Divider()
+                row("Поддержание", "ккал", "known", $model.params.known, model.params.predicted.map(String.init) ?? "Авто")
+            }
+        }.expCard(padding: 2, horizontalPadding: 14, radius: 17)
+        if model.params.growing {
+            Text("В 10–18 лет учитываем рост организма. Изменение веса обсудите с педиатром.")
+                .expFont(.footnote).foregroundStyle(.secondary)
+        } else {
+            Text("Расчёт не подходит при беременности и грудном вскармливании.")
+                .expFont(.footnote).foregroundStyle(.secondary)
+        }
+        if showInputHint, let hint = model.params.inputHint {
+            Text(hint).expFont(.footnote).foregroundStyle(.secondary)
+        }
+        ExpPrimaryButton(title: "Рассчитать цель") {
+            focus = nil
+            showInputHint = true
+            model.calculate()
+        }.accessibilityIdentifier("goals.next")
     }
 
     private func row(_ title: String, _ unit: String, _ id: String, _ value: Binding<String>, _ placeholder: String) -> some View {
@@ -157,7 +220,7 @@ struct GoalsEditorView: View {
 
     @ViewBuilder private var editor: some View {
         @Bindable var model = model
-        modePicker
+        modePicker.onAppear { refreshAdvice() }
         ZStack(alignment: .bottomTrailing) {
             VStack(spacing: 2) {
                 amount(.calories)
@@ -174,33 +237,52 @@ struct GoalsEditorView: View {
                     .expFont(.footnote, weight: .medium)
             }.tint(green)
             if showDetails {
-                Text("Оценка по Миффлину — Сан Жеору или введённое вами поддержание. Для плана используем приближение 7 700 ккал/кг. Зоны условны, результат зависит от динамики веса.")
+                Text(model.params.growing ? "Оценка потребности в энергии с учётом роста по формулам DRI 2023 или введённая вами норма." : "Оценка по Миффлину — Сан Жеору или введённое вами поддержание. Для плана используем приближение 7 700 ккал/кг. Зоны условны, результат зависит от динамики веса.")
                     .expFont(.caption).foregroundStyle(.secondary)
             }
         }
         nutrients
-        VStack(spacing: 0) {
-            row("Цель по весу", "кг", "target", $model.target, "Необязательно")
-            if let pace = model.pace {
-                Divider()
-                GoalPaceView(pace: pace, target: model.targetKg) { model.calculate(rate: $0) }
-            } else if let rate = model.savedRate, rate != 0 {
-                Divider()
-                Text("Темп · \(GoalsEditorModel.text(rate)) кг/нед.").expFont(.footnote).padding(.vertical, 8)
+        if let pace = model.pace {
+            VStack(spacing: 0) {
+                if !model.params.growing {
+                    row("Цель по весу", "кг", "target", $model.target, "Необязательно")
+                    Divider()
+                }
+                GoalPaceView(pace: pace, growing: model.params.growing, tracking: $trackingPace) { position in
+                    model.moveSlider(to: position)
+                }
+            }.expCard(padding: 2, horizontalPadding: 14, radius: 17)
+            if let message = settledTarget { advisory(message) }
+            if !model.params.growing, let message = settledProtein {
+                Text(message).expFont(.footnote).foregroundStyle(.secondary)
             }
-        }.expCard(padding: 2, horizontalPadding: 14, radius: 17)
-        if let message = model.targetIssue { Text(message).foregroundStyle(.red).expFont(.footnote) }
-        if let warning = model.warning {
-            Text(warning).expFont(.footnote).foregroundStyle(.red)
+        }
+        if let warning = settledWarning {
+            advisory(warning).accessibilityElement(children: .combine).accessibilityIdentifier("goals.warning")
         }
         ExpPrimaryButton(title: model.onboarding ? "Установить цель" : "Сохранить") {
             focus = nil
-            Task { if let saved = await model.save(to: writer) { onSaved(saved) } }
+            Task {
+                if let saved = await model.save(to: writer) {
+                    context.save(model.params, lastMeasurement: lastMeasurement)
+                    onSaved(saved)
+                }
+            }
         }.disabled(!model.canSave).accessibilityIdentifier("goals.save")
-        if !model.calculated {
-            Button("Рассчитать по параметрам") { model.step = .parameters }
-                .expFont(.subheadline).tint(green)
+        secondaryButton(model.calculated ? "Изменить рост и вес" : "Рассчитать цель") {
+            model.openParameters()
+        }.accessibilityIdentifier("goals.parameters")
+    }
+
+    private func advisory(_ message: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red).accessibilityHidden(true)
+            Text(message).expFont(.footnote).fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.red.opacity(0.08), in: .rect(cornerRadius: 15))
     }
 
     private func amount(_ field: GoalsEditorModel.Field) -> some View {
@@ -229,13 +311,6 @@ struct GoalsEditorView: View {
                     }
                 }
             }.frame(height: 6).background(.quaternary).clipShape(Capsule())
-            HStack {
-                Text(model.status).foregroundStyle((model.difference ?? 0) < 0 ? Color.red : Color.secondary)
-                Spacer(minLength: 0)
-                if model.calories != "" && model.difference != 0 {
-                    Button(model.difference == nil ? "Рассчитать БЖУ" : "Подогнать") { model.balance() }.tint(green)
-                }
-            }.expFont(.caption)
         }.expCard(padding: 12, radius: 17)
     }
 
