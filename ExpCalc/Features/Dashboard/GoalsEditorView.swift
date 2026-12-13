@@ -13,6 +13,10 @@ struct GoalsEditorView: View {
     @State private var knowsMaintenance = false
     @State private var showInputHint = false
     @State private var showDetails = false
+    @State private var trackingPace = false
+    @State private var settledWarning: String?
+    @State private var settledProtein: String?
+    @State private var settledTarget: String?
     private let green = ExpCalcStyle.green
 
     init(api: APIClient, goals: Goals, onboarding: Bool, onSaved: @escaping (Goals) -> Void) {
@@ -39,17 +43,14 @@ struct GoalsEditorView: View {
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height = $0 }
+                .background {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { focus = nil }
+                }
                 .disabled(model.saving)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: model.step) { focus = nil; showInputHint = false; showDetails = false; reader.scrollTo("top", anchor: .top) }
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Готово") { focus = nil }.accessibilityIdentifier("goals.keyboardDone")
-                }
-            }
         }
         .task {
             if let stored = context.load() {
@@ -65,10 +66,12 @@ struct GoalsEditorView: View {
             }
         }
         .onChange(of: model.params.weight) { model.weightDidChange() }
-        .task(id: model.editRevision) {
-            guard model.editRevision > 0 else { return }
+        .task(id: trackingPace ? nil : model.editRevision) {
+            guard !trackingPace, model.editRevision > 0 else { return }
             do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+            guard !Task.isCancelled, !trackingPace, model.step == .editor else { return }
             model.settleEdits()
+            refreshAdvice()
         }
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
@@ -79,6 +82,13 @@ struct GoalsEditorView: View {
         )) {
             Button("Закрыть", role: .cancel) {}
         } message: { Text(model.issue ?? "") }
+    }
+
+    // Keep the sheet height stable while typing or dragging the slider.
+    private func refreshAdvice() {
+        settledWarning = model.warning
+        settledProtein = model.proteinMessage
+        settledTarget = model.targetIssue
     }
 
     private var header: some View {
@@ -99,6 +109,7 @@ struct GoalsEditorView: View {
             } else {
                 Text(model.step == .parameters ? "Параметры" : "Цели на день")
                     .expFont(.title2, weight: .bold).accessibilityAddTraits(.isHeader)
+                    .onTapGesture { focus = nil }
             }
             Spacer()
             ExpIconButton(title: "Закрыть", icon: "xmark", size: 38) { dismiss() }
@@ -209,7 +220,7 @@ struct GoalsEditorView: View {
 
     @ViewBuilder private var editor: some View {
         @Bindable var model = model
-        modePicker
+        modePicker.onAppear { refreshAdvice() }
         ZStack(alignment: .bottomTrailing) {
             VStack(spacing: 2) {
                 amount(.calories)
@@ -237,16 +248,18 @@ struct GoalsEditorView: View {
                     row("Цель по весу", "кг", "target", $model.target, "Необязательно")
                     Divider()
                 }
-                GoalPaceView(pace: pace, growing: model.params.growing) { position in
+                GoalPaceView(pace: pace, growing: model.params.growing, tracking: $trackingPace) { position in
                     model.moveSlider(to: position)
                 }
             }.expCard(padding: 2, horizontalPadding: 14, radius: 17)
-            if let message = model.targetIssue { advisory(message) }
-            if !model.params.growing, let message = model.proteinMessage {
+            if let message = settledTarget { advisory(message) }
+            if !model.params.growing, let message = settledProtein {
                 Text(message).expFont(.footnote).foregroundStyle(.secondary)
             }
         }
-        if let warning = model.warning { advisory(warning) }
+        if let warning = settledWarning {
+            advisory(warning).accessibilityElement(children: .combine).accessibilityIdentifier("goals.warning")
+        }
         ExpPrimaryButton(title: model.onboarding ? "Установить цель" : "Сохранить") {
             focus = nil
             Task {

@@ -601,9 +601,18 @@ final class TrackerSmokeTests: XCTestCase {
         }
         field.typeText(value)
         XCTAssertEqual(field.value as? String, value)
-        let done = app.buttons["goals.keyboardDone"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
-        done.tap()
+        dismissGoalKeyboard(in: app)
+    }
+
+    @MainActor
+    private func dismissGoalKeyboard(in app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["goals.keyboardDone"].exists)
+        let bounds = app.frame
+        let y = (keyboard.frame.minY - bounds.minY - 28) / bounds.height
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: y)).tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 3))
     }
 
     @MainActor
@@ -708,10 +717,13 @@ final class TrackerSmokeTests: XCTestCase {
         let slider = app.sliders["goals.speed"]
         XCTAssertTrue(slider.waitForExistence(timeout: 4))
         enterGoal("1", in: cal, app: app)
+        let warning = app.descendants(matching: .any)["goals.warning"].firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 3))
         XCTAssertEqual(slider.normalizedSliderPosition, 0, accuracy: 0.01)
         XCTAssertTrue(modes.buttons["Похудение"].isSelected)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '2.43' OR label CONTAINS '2,43'")).firstMatch.exists)
         enterGoal("2669", in: cal, app: app)
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 3))
         XCTAssertTrue(modes.buttons["Поддержание"].isSelected)
         XCTAssertEqual(slider.normalizedSliderPosition, 0.5, accuracy: 0.01)
         enterGoal("2834", in: cal, app: app)
@@ -838,7 +850,7 @@ final class TrackerSmokeTests: XCTestCase {
         let previous = field.value as? String ?? ""
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count) + "0")
-        app.buttons["goals.keyboardDone"].tap()
+        dismissGoalKeyboard(in: app)
         XCTAssertEqual(field.value as? String, "1")
         let save = app.buttons["goals.save"]
         if !save.isHittable { app.swipeUp() }

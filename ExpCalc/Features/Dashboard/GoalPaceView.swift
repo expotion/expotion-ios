@@ -5,6 +5,7 @@ import ExpotionDesign
 struct GoalPaceView: View {
     let pace: GoalEstimate.Pace
     let growing: Bool
+    @Binding var tracking: Bool
     let change: (Double) -> Void
     private let colors: [Color] = [.secondary, ExpCalcStyle.green, .orange, Color(red: 1, green: 0.35, blue: 0.13), .red]
 
@@ -21,7 +22,8 @@ struct GoalPaceView: View {
                 Spacer()
                 Text(GoalsEditorModel.text(pace.percent) + "% веса")
             }.expFont(.caption).foregroundStyle(.secondary)
-            PaceSlider(position: pace.sliderValue, change: change)
+            PaceSlider(position: pace.sliderValue, tracking: $tracking, change: change)
+                .onDisappear { tracking = false }
                 .frame(height: 44)
                 .background {
                     GeometryReader { geo in
@@ -47,20 +49,24 @@ struct GoalPaceView: View {
 // Keep the system thumb and interaction above the full, uninterrupted track.
 private struct PaceSlider: UIViewRepresentable {
     let position: Double
+    @Binding var tracking: Bool
     let change: (Double) -> Void
 
     @MainActor final class Coordinator: NSObject {
-        var change: (Double) -> Void
-        init(change: @escaping (Double) -> Void) { self.change = change }
+        var parent: PaceSlider
+        init(_ parent: PaceSlider) { self.parent = parent }
+
+        @objc func began() { parent.tracking = true }
+        @objc func ended() { parent.tracking = false }
 
         @objc func moved(_ slider: UISlider) {
             let value = Double(slider.value)
             if abs(value - 0.5) <= GoalEstimate.Pace.stops[0] { slider.value = 0.5 }
-            change(Double(slider.value))
+            parent.change(Double(slider.value))
         }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(change: change) }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UISlider {
         let slider = UISlider()
@@ -68,12 +74,15 @@ private struct PaceSlider: UIViewRepresentable {
         slider.maximumTrackTintColor = .clear
         slider.accessibilityLabel = "Темп изменения веса"
         slider.accessibilityIdentifier = "goals.speed"
+        slider.addTarget(context.coordinator, action: #selector(Coordinator.began), for: .touchDown)
+        slider.addTarget(context.coordinator, action: #selector(Coordinator.ended),
+                         for: [.touchUpInside, .touchUpOutside, .touchCancel])
         slider.addTarget(context.coordinator, action: #selector(Coordinator.moved(_:)), for: .valueChanged)
         return slider
     }
 
     func updateUIView(_ slider: UISlider, context: Context) {
-        context.coordinator.change = change
+        context.coordinator.parent = self
         if !slider.isTracking { slider.value = Float(position) }
     }
 }

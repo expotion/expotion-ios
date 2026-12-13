@@ -34,7 +34,7 @@ final class GoalsEditorModel {
     var protein: String
     var fat: String
     var carbs: String
-    var target: String
+    var target: String { didSet { editRevision += 1 } }
     var mode: NutritionGoalMode
     var params = GoalEstimate()
     var derived: Field?
@@ -186,6 +186,7 @@ final class GoalsEditorModel {
 
     private func updatePlan(_ rate: Double) {
         guard let base = maintenance else { return }
+        editRevision += 1
         setRate(rate)
         if !params.growing { applyRate(base: base, reset: false) }
     }
