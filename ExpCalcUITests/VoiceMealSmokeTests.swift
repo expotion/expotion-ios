@@ -38,6 +38,13 @@ final class VoiceMealSmokeTests: XCTestCase {
         app.launch()
         app.buttons["meal.add.breakfast"].tap()
         app.buttons["food.mode.voice"].tap()
+        XCTAssertTrue(app.buttons["Остановить запись"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Записать голосом"].exists)
+        let recording = XCTAttachment(screenshot: app.screenshot())
+        recording.name = "VoiceFromSearch"
+        recording.lifetime = .keepAlways
+        add(recording)
+        app.buttons["Ввести текст"].tap()
         let field = app.descendants(matching: .any)["Описание приёма пищи"].firstMatch
         field.tap()
         field.typeText("grechka 150")

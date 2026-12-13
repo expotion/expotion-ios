@@ -180,8 +180,8 @@ struct AddFoodView: View {
             RecipeEditorView(api: api, initialName: selectingForVoice ? term : "") { product in
                 navigation.dismissSheet(then: .select(product))
             }
-        case let .voice(recordImmediately):
-            VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, recordImmediately: recordImmediately, pendingItems: basket.items, onCollect: { items in
+        case .voice:
+            VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, pendingItems: basket.items, onCollect: { items in
                 for (product, grams) in items { basket.add(product, grams: grams) }
                 navigation.sheet = nil
                 returnToSearch()
@@ -343,7 +343,7 @@ struct AddFoodView: View {
         switch action {
         case .search: break
         case .camera, .barcode: openScanner()
-        case .voice: navigation.sheet = .voice(recordImmediately: false)
+        case .voice: navigation.sheet = .voice
         case .product:
             let code = BarcodeQuery.exactCode(term)
             navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
@@ -381,10 +381,7 @@ struct AddFoodView: View {
     private func selectSearchAction(_ action: TrackerQuickAction) {
         if collecting {
             switch action {
-            case .voice:
-                navigation.quickID = nil
-                searching = false
-                navigation.sheet = .voice(recordImmediately: true)
+            case .voice: perform(.voice)
             case .barcode: perform(.barcode)
             case .weight:
                 navigation.quickID = nil

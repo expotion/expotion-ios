@@ -7,7 +7,6 @@ struct VoiceMealEditorView: View {
     let initialMeal: MealType?
     let onSaved: () -> Void
     let pendingItems: [MealBasket.Item]
-    var recordImmediately = false
     var onCollect: (([(Product, Double)]) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
@@ -17,13 +16,12 @@ struct VoiceMealEditorView: View {
     @State private var selecting: Selection?
 
     init(api: APIClient, day: String, initialMeal: MealType? = nil, onSaved: @escaping () -> Void,
-         recordImmediately: Bool = false, pendingItems: [MealBasket.Item] = [], onCollect: (([(Product, Double)]) -> Void)? = nil) {
+         pendingItems: [MealBasket.Item] = [], onCollect: (([(Product, Double)]) -> Void)? = nil) {
         self.pendingItems = pendingItems
         self.api = api
         self.day = day
         self.initialMeal = initialMeal
         self.onSaved = onSaved
-        self.recordImmediately = recordImmediately
         self.onCollect = onCollect
         let repository = VoiceMealRepository(api: api)
         _model = State(initialValue: VoiceMealEditorModel(
@@ -51,7 +49,7 @@ struct VoiceMealEditorView: View {
                         .submitLabel(.return)
                         .onSubmit { Task { await save() } }
                 }
-            } else if onCollect != nil && !recordImmediately && !model.usingVoice {
+            } else if !model.usingVoice {
                 input
             } else {
                 VStack(spacing: 10) {
@@ -60,6 +58,12 @@ struct VoiceMealEditorView: View {
                             .expFont(.title2, weight: .semibold)
                             .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 8)
+                        ExpIconButton(title: "Ввести текст", icon: "keyboard") {
+                            if !model.transcript.isEmpty { model.typedText = model.transcript }
+                            model.isDictating = false
+                            model.usingVoice = false
+                        }
+                        .disabled(model.extracting)
                         ExpIconButton(title: "Закрыть", icon: "xmark", action: close)
                     }
                     if model.hasPrevious && !model.isDictating && !model.extracting && !model.hasRecording {

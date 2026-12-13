@@ -19,7 +19,7 @@ final class VoiceMealEditorModel {
     private(set) var recognitionRevision = 0
     var typedText = ""
     var parsing = false
-    var usingVoice = false
+    var usingVoice = true
 
     var chosenMeal: MealType?
     var transcript = ""
@@ -93,7 +93,7 @@ final class VoiceMealEditorModel {
         transcript = ""
         committedText = ""
         error = nil
-        usingVoice = false
+        usingVoice = true
         reviewing = false
         hasRecording = false
         isDictating = false
