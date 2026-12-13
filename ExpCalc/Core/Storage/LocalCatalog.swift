@@ -54,11 +54,11 @@ actor LocalCatalog {
             try persist(file, maximum: bytes)
         } else if previous > 0, bytes == 0 || bytes > previous {
             // Let the next history refresh refill entries evicted by the smaller budget.
-            if index.syncedThrough != nil {
-                let stamp = index.syncedThrough
-                index.syncedThrough = nil
+            if index.ownershipSyncedThrough != nil {
+                let stamp = index.ownershipSyncedThrough
+                index.ownershipSyncedThrough = nil
                 do { try persist(file, maximum: bytes) }
-                catch { index.syncedThrough = stamp; throw error }
+                catch { index.ownershipSyncedThrough = stamp; throw error }
             }
         }
         UserDefaults.standard.set(bytes, forKey: limitKey(file))
@@ -95,6 +95,10 @@ actor LocalCatalog {
     private func update(_ product: Product) {
         var value = product
         if let prior = index.products[product.id] {
+            if value.isMine == nil {
+                value.isMine = prior.isMine
+                value.recipeId = value.recipeId ?? prior.recipeId
+            }
             value.serving = value.serving ?? prior.serving
             value.servings = value.servings ?? prior.servings
         }
@@ -133,10 +137,14 @@ actor LocalCatalog {
             update(entry.product)
             changed = true
         }
-        if let syncedThrough, index.syncedThrough != syncedThrough || index.includesOwnership != true {
-            index.includesOwnership = true
-            index.syncedThrough = syncedThrough
-            changed = true
+        if let syncedThrough {
+            // Empty ranges are complete. A legacy or mixed response must be retried in full.
+            let complete = entries.allSatisfy { $0.product.isMine != nil || $0.product.id.hasPrefix("offline") }
+            let cursor = complete ? syncedThrough : nil
+            if index.ownershipSyncedThrough != cursor {
+                index.ownershipSyncedThrough = cursor
+                changed = true
+            }
         }
         if changed {
             index.viewed = index.viewed.filter { index.lastUsed[$0] == nil }
@@ -145,7 +153,7 @@ actor LocalCatalog {
     }
 
     func historyStart(api: any StorageIdentity, through day: String) -> String {
-        guard load(api), index.includesOwnership == true, let start = index.syncedThrough else { return CatalogCachePolicy.beginningOfHistory }
+        guard load(api), let start = index.ownershipSyncedThrough else { return CatalogCachePolicy.beginningOfHistory }
         return min(start, day)
     }
 

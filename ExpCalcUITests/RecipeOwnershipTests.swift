@@ -44,8 +44,12 @@ final class RecipeOwnershipTests: XCTestCase {
         app.buttons["food.quick.add"].tap()
         XCTAssertTrue(app.buttons["food.basket.calories"].waitForExistence(timeout: 5))
 
-        let mine = app.segmentedControls["food.onlyMine"].buttons["Мои"]
+        let filter = app.buttons["food.onlyMine"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        filter.tap()
+        let mine = app.buttons["Мои"]
         XCTAssertTrue(mine.waitForExistence(timeout: 5))
+        capture(app, "Меню фильтра")
         mine.tap()
         let dish = app.buttons["food.result.mine"]
         XCTAssertTrue(dish.waitForExistence(timeout: 8))

@@ -285,14 +285,20 @@ struct AddFoodView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Picker("Автор", selection: $model.onlyMine) {
-                        Text("Все").tag(false)
-                        Text("Мои").tag(true)
+                    Menu {
+                        Picker("Автор", selection: $model.onlyMine) {
+                            Text("Все").tag(false)
+                            Text("Мои").tag(true)
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        ExpSymbol("ellipsis", size: 17, weight: .semibold)
+                            .foregroundStyle(model.onlyMine ? ExpCalcStyle.green : Color.primary)
+                            .frame(width: 44, height: 32)
+                            .contentShape(Rectangle())
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .controlSize(.mini)
-                    .frame(width: 126)
+                    .accessibilityLabel("Фильтр продуктов")
+                    .accessibilityValue(model.onlyMine ? "Мои" : "Все")
                     .accessibilityIdentifier("food.onlyMine")
                 }
                 .padding(.horizontal, 24)
