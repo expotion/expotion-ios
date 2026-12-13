@@ -71,7 +71,6 @@ struct VoiceMealEditorView: View {
                     }
                     liveRecording
                     VoiceCaptureView(
-                        onLevel: { model.updateLevel($0) },
                         onTranscript: model.updateTranscript,
                         onRecording: model.recognize
                     )
@@ -83,9 +82,6 @@ struct VoiceMealEditorView: View {
         }
         .presentationBackground(ExpCalcStyle.canvas)
         .presentationDetents([.large])
-        .task(id: model.isDictating) {
-            if model.isDictating { await model.previewProducts() }
-        }
         .sheet(item: $selecting) { selection in
             let diary = PortionDiary(api: api, day: day, pending: pendingItems)
             if let product = selection.editing {

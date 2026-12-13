@@ -24,7 +24,7 @@ final class VoiceMealEditorModel {
     var chosenMeal: MealType?
     var transcript = ""
     var committedText = ""
-    @ObservationIgnored private var preview = VoicePreviewGate()
+    @ObservationIgnored private var recordingRevision = 0
     private var microphoneID: UUID?
     var reviewing = false
     var hasRecording = false
@@ -46,7 +46,7 @@ final class VoiceMealEditorModel {
 
     func supplement() {
         microphoneID = nil
-        preview = VoicePreviewGate()
+        recordingRevision += 1
         previous = rows
         removed = [:]
         editedWeights = [:]
@@ -61,7 +61,7 @@ final class VoiceMealEditorModel {
     }
 
     var showSkeleton: Bool {
-        (isDictating || extracting || parsing) && rows.count == previous.count
+        (extracting || parsing) && rows.count == previous.count
     }
 
     var hasPrevious: Bool { !previous.isEmpty }
@@ -90,7 +90,7 @@ final class VoiceMealEditorModel {
 
     func restart() {
         microphoneID = nil
-        preview = VoicePreviewGate()
+        recordingRevision += 1
         previous = []
         removed = [:]
         editedWeights = [:]
@@ -125,43 +125,18 @@ final class VoiceMealEditorModel {
 
     func updateTranscript(_ text: String, _ stableText: String, _ isFinal: Bool) {
         if !isDictating && !isFinal {
-            preview = VoicePreviewGate()
+            recordingRevision += 1
             microphoneID = UUID()
         }
         if isFinal && text.isEmpty { microphoneID = nil }
-        if isFinal { preview.level(nil) }
         hasRecording = !isFinal || !text.isEmpty
         isDictating = !isFinal
         committedText = stableText
         if transcript != text {
             transcript = text
-            preview.textChanged()
+            recordingRevision += 1
         }
         if text.isEmpty { rows = previous }
-    }
-
-    func updateLevel(_ level: Float?, now: ContinuousClock.Instant = .now) {
-        preview.level(level, now: now)
-    }
-
-    func previewProducts() async {
-        while !Task.isCancelled, isDictating {
-            do { try await Task.sleep(for: VoicePolicy.transcriptCheckInterval) }
-            catch { return }
-            await previewIfReady()
-        }
-    }
-
-    func previewIfReady(now: ContinuousClock.Instant = .now) async {
-        guard isDictating, !Task.isCancelled, let draft = preview.take(transcript, now: now) else { return }
-        let revision = preview.revision
-        do {
-            let result = try await extractor.extract(.transcript(draft, partial: true))
-            guard !Task.isCancelled, isDictating, revision == preview.revision else { return }
-            applyItems(result.items)
-        } catch {
-            // A failed preview still counts. The final pass is independent.
-        }
     }
 
     private func applyItems(_ items: [VoiceMealItem], sampleID: UUID? = nil) {
@@ -186,21 +161,22 @@ final class VoiceMealEditorModel {
     }
 
     func recognize(_ data: Data?) async throws {
+        guard !extracting else { throw CancellationError() }
         extracting = true
         isDictating = false
         defer { extracting = false }
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        let revision = preview.revision
+        let revision = recordingRevision
         let response: VoiceMeal
         if !text.isEmpty {
-            response = try await extractor.extract(.transcript(text, partial: false, requestID: microphoneID))
+            response = try await extractor.extract(.transcript(text, requestID: microphoneID))
         } else if let data {
             response = try await extractor.extract(.audio(data))
         } else {
             throw MealEntryError.emptyRecording
         }
         try Task.checkCancellation()
-        guard revision == preview.revision else { throw CancellationError() }
+        guard revision == recordingRevision else { throw CancellationError() }
         let sampleID = microphoneID != nil && !text.isEmpty ? response.sampleId.flatMap(UUID.init(uuidString:)) : nil
         transcript = response.transcript
         applyItems(response.items, sampleID: sampleID)

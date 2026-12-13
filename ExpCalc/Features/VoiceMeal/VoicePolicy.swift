@@ -1,9 +1,6 @@
 import Foundation
 
 enum VoicePolicy {
-    static let transcriptCheckInterval: Duration = .milliseconds(200)
-    static let speechPause: Duration = .milliseconds(900)
-    static let minimumPreviewInterval: Duration = .seconds(4)
     static let liveSearchDebounce: Duration = .milliseconds(450)
     static let reviewSearchDebounce: Duration = .milliseconds(220)
 

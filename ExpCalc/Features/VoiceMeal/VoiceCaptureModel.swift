@@ -4,15 +4,12 @@ import Observation
 
 @MainActor @Observable
 final class VoiceCaptureModel {
-    private let onLevel: @MainActor (Float?) -> Void
     private let onTranscript: @MainActor (String, String, Bool) -> Void
     private let onRecording: @MainActor (Data?) async throws -> Void
     private var isBackground = false
 
-    init(onLevel: @escaping @MainActor (Float?) -> Void,
-         onTranscript: @escaping @MainActor (String, String, Bool) -> Void,
+    init(onTranscript: @escaping @MainActor (String, String, Bool) -> Void,
          onRecording: @escaping @MainActor (Data?) async throws -> Void) {
-        self.onLevel = onLevel
         self.onTranscript = onTranscript
         self.onRecording = onRecording
     }
@@ -62,7 +59,6 @@ final class VoiceCaptureModel {
         guard let audio, let id = recordingID else { return }
         for await level in audio.levels {
             guard !Task.isCancelled, recordingID == id, self.audio != nil else { return }
-            onLevel(level)
             samples.append(CGFloat(level))
         }
     }
@@ -120,7 +116,6 @@ final class VoiceCaptureModel {
 
     func finishRecording() {
         guard let audio, let startedAt, let id = recordingID else { return }
-        onLevel(nil)
         self.audio = nil
         self.startedAt = nil
         let duration = Date().timeIntervalSince(startedAt)
@@ -173,7 +168,6 @@ final class VoiceCaptureModel {
     }
 
     private func cancelRecording() {
-        onLevel(nil)
         recordingID = nil
         recognition?.cancel()
         recognition = nil

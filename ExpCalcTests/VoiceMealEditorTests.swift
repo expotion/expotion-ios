@@ -13,6 +13,9 @@ struct VoiceMealEditorTests {
             #expect(sampleID == self.sampleID)
             confirmations.append(entryIDs)
         }
+        var texts: [String] = []
+        var shouldBlock = false
+        func blockNext() { shouldBlock = true }
         private var blocked: CheckedContinuation<Void, Never>?
         func release() { blocked?.resume() }
         var isBlocked: Bool { blocked != nil }
@@ -22,10 +25,11 @@ struct VoiceMealEditorTests {
 
         func extract(_ input: VoiceFoodInput) async throws -> VoiceMeal {
             switch input {
-            case let .transcript(text, partial, requestID):
+            case let .transcript(text, requestID):
                 requestIDs.append(requestID)
-                requests.append(partial ? "preview" : "final")
-                if partial { await withCheckedContinuation { blocked = $0 } }
+                requests.append("final")
+                texts.append(text)
+                if shouldBlock { await withCheckedContinuation { blocked = $0 } }
                 var result = VoiceMeal.local(text)
                 result.sampleId = sampleID.uuidString
                 return result
@@ -84,28 +88,43 @@ struct VoiceMealEditorTests {
         #expect(await fixture.savedIDs.isEmpty)
     }
 
-    @Test func latePreviewCannotReplaceFinal() async throws {
+    @Test func evolvingTranscriptStaysLocalUntilStop() async throws {
+        let fixture = Fixture()
+        let model = editor(fixture)
+        for text in ["говядина 200 г", "говядина жаренная на гриле", "говядина жаренная на гриле стейк"] {
+            model.updateTranscript(text, "говядина", false)
+            #expect(model.transcript == text)
+            #expect(model.committedText == "говядина")
+            #expect(model.rows.isEmpty && !model.showSkeleton)
+        }
+        let text = "говядина жаренная на гриле стейк стриплойн 200 г"
+        model.updateTranscript(text, text, true)
+        #expect(await fixture.requests.isEmpty)
+        try await model.recognize(Data([1]))
+        #expect(await fixture.requests == ["final"])
+        #expect(await fixture.texts == [text])
+        #expect(await fixture.requestIDs.compactMap { $0 }.count == 1)
+        #expect(model.recognitionRevision == 1)
+    }
+
+    @Test func duplicateStopAndAbandonedRecordingCannotReplaceRows() async throws {
         let fixture = Fixture()
         let model = editor(fixture)
         model.updateTranscript("рис 100 г", "", false)
-        #expect(model.transcript == "рис 100 г")
-        let start = ContinuousClock.now
-        for i in 0...10 { model.updateLevel(0.1, now: start + .milliseconds(i * 100)) }
-        let preview = Task { await model.previewIfReady(now: start + .seconds(1)) }
+        model.updateTranscript("рис 100 г", "", true)
+        await fixture.blockNext()
+        let first = Task { try await model.recognize(nil) }
         for _ in 0..<1000 {
             if await fixture.isBlocked { break }
             await Task.yield()
         }
         try #require(await fixture.isBlocked)
-        model.updateTranscript("плов 150 г", "", true)
-        try await model.recognize(nil)
+        await #expect(throws: CancellationError.self) { try await model.recognize(nil) }
+        model.restart()
         await fixture.release()
-        await preview.value
-        #expect(await fixture.requests == ["preview", "final"])
-        let ids = await fixture.requestIDs
-        #expect(ids[0] == nil && ids[1] != nil)
-        #expect(model.rows.first?.query == "плов")
-        #expect(model.recognitionRevision == 1)
+        await #expect(throws: CancellationError.self) { try await first.value }
+        #expect(model.rows.isEmpty && !model.reviewing)
+        #expect(await fixture.requests == ["final"])
     }
 
     @Test func onlyCompleteDiaryWriteConfirmsVoiceInOrder() async throws {

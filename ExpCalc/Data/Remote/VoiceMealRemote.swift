@@ -2,24 +2,23 @@ import Foundation
 
 struct VoiceMealRemote: Sendable {
     let http: HTTPClient
-    private static let previewTimeout: TimeInterval = 12
     private static let transcriptTimeout: TimeInterval = 30
     private static let uploadTimeout: TimeInterval = 150
     private static let maximumAudioBytes = 15 * 1_024 * 1_024
 
-    func parseVoiceMeal(transcript: String, partial: Bool, requestID: UUID? = nil) async throws -> VoiceMeal {
+    func parseVoiceMeal(transcript: String, requestID: UUID? = nil) async throws -> VoiceMeal {
         let transcript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !transcript.isEmpty else { throw APIError.invalidRequest }
-        struct Draft: Encodable {
+        struct FinalTranscript: Encodable {
             let transcript: String
-            let partial: Bool
+            let partial = false
         }
         do {
             return try await http.send(
                 "voice-meal", method: "POST", contentType: "application/json",
-                body: JSONEncoder().encode(Draft(transcript: transcript, partial: partial)),
-                timeout: partial ? Self.previewTimeout : Self.transcriptTimeout,
-                voiceRequestID: partial ? nil : requestID
+                body: JSONEncoder().encode(FinalTranscript(transcript: transcript)),
+                timeout: Self.transcriptTimeout,
+                voiceRequestID: requestID
             )
         } catch {
             guard http.connection != nil, !Task.isCancelled, HTTPPolicy.needsCheck(error) else { throw error }
