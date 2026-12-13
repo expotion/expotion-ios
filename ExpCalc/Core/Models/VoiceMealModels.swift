@@ -3,6 +3,7 @@ import Foundation
 struct VoiceMeal: Decodable, Sendable {
     let transcript: String
     let items: [VoiceMealItem]
+    var sampleId: String? = nil
 }
 
 struct VoiceMealItem: Decodable, Sendable {

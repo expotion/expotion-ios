@@ -18,9 +18,9 @@ struct CalorieRing: View {
                 baseStyle: compact ? Color.primary.opacity(progress.widgetOpacity(compact: compact)) : .green
             )
             VStack(spacing: compact ? 1 : 3) {
-                Text(progress.ratio, format: .percent.precision(.fractionLength(0)))
+                Text(diaryPercent(progress.ratio))
                     .font(.system(size: compact ? 11 : 21, weight: .semibold))
-                Text(nutrition.calories, format: .number.precision(.fractionLength(0)))
+                Text(WidgetFormat.integer(nutrition.calories))
                     .font(.system(size: compact ? 9 : 14, weight: .medium))
             }
             .monospacedDigit()
@@ -31,7 +31,7 @@ struct CalorieRing: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Калории")
         .accessibilityValue(
-            "\(progress.ratio.formatted(.percent.precision(.fractionLength(0)))) от дневной цели, \(nutrition.calories.formatted(.number.precision(.fractionLength(0)))) из \(nutrition.calorieGoal.formatted(.number.precision(.fractionLength(0)))) ккал"
+            "\(diaryPercent(progress.ratio)) от дневной цели, \(WidgetFormat.integer(nutrition.calories)) из \(WidgetFormat.integer(nutrition.calorieGoal)) ккал"
         )
     }
 }
@@ -52,7 +52,7 @@ private struct MacroBar: View {
                 Text(label)
                     .fontWeight(.semibold)
                 Spacer(minLength: 2)
-                Text("\(value.formatted(.number.precision(.fractionLength(0)))) / \(goal.formatted(.number.precision(.fractionLength(0))))")
+                Text("\(WidgetFormat.integer(value)) / \(WidgetFormat.integer(goal))")
                     .monospacedDigit()
             }
             .font(.system(size: compact ? 9 : 12))
@@ -67,7 +67,7 @@ private struct MacroBar: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
-        .accessibilityValue("\(value.formatted(.number.precision(.fractionLength(0)))) из \(goal.formatted(.number.precision(.fractionLength(0)))) г")
+        .accessibilityValue("\(WidgetFormat.integer(value)) из \(WidgetFormat.integer(goal)) г")
     }
 }
 

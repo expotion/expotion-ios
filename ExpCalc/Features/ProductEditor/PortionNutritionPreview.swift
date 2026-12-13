@@ -2,15 +2,26 @@ import ExpotionDesign
 import SwiftUI
 
 struct PortionNutritionPreview: View {
-    let product: Product
+    let additions: [(product: Product, grams: Double)]
     let visibleEntries: [Entry]
     let pendingItems: [MealBasket.Item]
     let dayGoals: Goals?
-    let amount: Double
+
+    init(product: Product, visibleEntries: [Entry], pendingItems: [MealBasket.Item], dayGoals: Goals?, amount: Double) {
+        self.init(additions: [(product, amount)], visibleEntries: visibleEntries, pendingItems: pendingItems, dayGoals: dayGoals)
+    }
+
+    init(additions: [(product: Product, grams: Double)], visibleEntries: [Entry],
+         pendingItems: [MealBasket.Item], dayGoals: Goals?) {
+        self.additions = additions
+        self.visibleEntries = visibleEntries
+        self.pendingItems = pendingItems
+        self.dayGoals = dayGoals
+    }
 
     var body: some View {
-        let energy = preview(.energy, amount: amount)
-        let rows = [energy, preview(.protein, amount: amount), preview(.fat, amount: amount), preview(.carbs, amount: amount)]
+        let energy = preview(.energy)
+        let rows = [energy, preview(.protein), preview(.fat), preview(.carbs)]
         return VStack(spacing: 0) {
             if let goals = dayGoals, goals.cal.isFinite, goals.cal > 0,
                let current = energy.current, let added = energy.added {
@@ -20,14 +31,16 @@ struct PortionNutritionPreview: View {
                         progress: progress, color: ExpCalcStyle.greenGradient,
                         track: Color.primary.opacity(0.06), height: 6.8
                     )
-                    Text(progress.ratio, format: .percent.precision(.fractionLength(0)))
+                    Text(diaryPercent(progress.ratio))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .fontWeight(.semibold)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.bottom, 8)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Дневная цель по калориям с этой порцией")
-                .accessibilityValue(progress.ratio.formatted(.percent.precision(.fractionLength(0))))
+                .accessibilityValue(diaryPercent(progress.ratio))
             }
             HStack(spacing: 6) {
                 Color.clear.frame(width: 18, height: 1).accessibilityHidden(true)
@@ -77,7 +90,7 @@ struct PortionNutritionPreview: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
-    private func preview(_ kind: NutritionInput, amount: Double) -> PortionPreviewRow {
+    private func preview(_ kind: NutritionInput) -> PortionPreviewRow {
         let nutrient = kind.nutrient
         let portions = visibleEntries.compactMap { entry in
             entry.product.diaryNutrient(nutrient, grams: entry.grams)
@@ -85,7 +98,8 @@ struct PortionNutritionPreview: View {
         let pending = pendingItems.compactMap { $0.product.diaryNutrient(nutrient, grams: $0.grams) }
         let complete = portions.count == visibleEntries.count && pending.count == pendingItems.count
         let current = dayGoals != nil && complete ? finiteValue(portions.reduce(0, +) + pending.reduce(0, +)) : nil
-        let added = product.diaryNutrient(nutrient, grams: amount)
+        let contributions = additions.compactMap { $0.product.diaryNutrient(nutrient, grams: $0.grams) }
+        let added = contributions.count == additions.count ? finiteValue(contributions.reduce(0, +)) : nil
         let remaining: Double?
         if let current, let added, let goal = dayGoals?[keyPath: kind.goal] {
             remaining = finiteValue(goal - current - added).map { max(0, $0) }

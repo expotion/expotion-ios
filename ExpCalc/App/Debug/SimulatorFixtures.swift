@@ -271,6 +271,8 @@ private final class FixtureStore: @unchecked Sendable {
                 struct Detail: Encodable { let recipe: Recipe?; let isMine: Bool }
                 let dish = recipes.first { $0.product.id == id }
                 return (200, try encoder.encode(Detail(recipe: dish, isMine: dish?.product.isMine == true)))
+            case ("POST", "/api/voice-meal") where ProcessInfo.processInfo.arguments.contains("-voiceReviewFixture"):
+                return (200, Data(#"{"transcript":"гречка и чебупели","items":[{"name":"Гречка","grams":150},{"name":"Чебупели","grams":40}]}"#.utf8))
             case ("GET", "/api/products"):
                 return (200, try encoder.encode(["products": [product, catalog]]))
             case ("POST", "/api/products/barcode"):

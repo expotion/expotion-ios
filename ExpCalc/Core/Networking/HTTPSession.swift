@@ -87,6 +87,9 @@ struct HTTPSession: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if !isAuth { request.setValue(userID, forHTTPHeaderField: "x-user-id") }
         if let contentType = input.contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        if path == "voice-meal", input.method == "POST", let id = input.voiceRequestID {
+            request.setValue(id.uuidString.lowercased(), forHTTPHeaderField: "X-Voice-Request-Id")
+        }
         request.httpBody = input.body
         return request
     }

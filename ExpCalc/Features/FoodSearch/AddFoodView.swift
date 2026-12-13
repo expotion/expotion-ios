@@ -195,12 +195,12 @@ struct AddFoodView: View {
             MealBasketView(basket: basket, meal: meal)
                 .presentationBackground(ExpCalcStyle.canvas)
         case .recipe:
-            RecipeEditorView(api: api, day: day) { product in
+            RecipeEditorView(api: api, day: day, initialName: productSearch == .voice ? term : "") { product in
                 navigation.dismissSheet(then: .select(product))
             }
-        case let .voice(recordImmediately):
-            VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, recordImmediately: recordImmediately, onCollect: { items in
-                for (product, grams) in items { basket.add(product, grams: grams) }
+        case .voice:
+            VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, pendingItems: basket.items, onCollect: { items in
+                for (product, grams, sampleID) in items { basket.add(product, grams: grams, sampleID: sampleID) }
                 navigation.sheet = nil
                 returnToSearch()
             })
@@ -279,29 +279,23 @@ struct AddFoodView: View {
                     navigation.sheet = .basket
                 }, finish: finishMeal, perform: perform)
                 HStack(spacing: 8) {
-                    if term.isEmpty {
-                        Text(model.onlyMine ? "Мои продукты и блюда" : "История продуктов")
-                            .expFont(.caption, weight: .medium)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(term.isEmpty ? (model.onlyMine ? "Мои продукты и блюда" : "История продуктов") : "Поиск")
+                        .expFont(.caption, weight: .medium)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("food.resultsHeading")
                     Spacer(minLength: 0)
-                    Menu {
-                        Picker("Автор", selection: $model.onlyMine) {
-                            Text("Все").tag(false)
-                            Text("Мои").tag(true)
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        ExpSymbol("ellipsis", size: 17, weight: .semibold)
-                            .foregroundStyle(model.onlyMine ? ExpCalcStyle.green : Color.primary)
-                            .frame(width: 44, height: 32)
-                            .contentShape(Rectangle())
+                    Picker("Автор", selection: $model.onlyMine) {
+                        Text("Все").tag(false)
+                        Text("Мои").tag(true)
                     }
-                    .accessibilityLabel("Фильтр продуктов")
-                    .accessibilityValue(model.onlyMine ? "Мои" : "Все")
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.mini)
+                    .frame(width: 126)
                     .accessibilityIdentifier("food.onlyMine")
                 }
                 .padding(.horizontal, 24)
+                .padding(.bottom, 3)
             } else {
                 FoodPageHeader(title: navigation.hasScrolledSearch ? nil : "Поиск продуктов") {
                     FoodIconButton(title: "Новый продукт", icon: "plus") {
@@ -389,7 +383,7 @@ struct AddFoodView: View {
         switch action {
         case .search: break
         case .camera, .barcode: openScanner()
-        case .voice: navigation.sheet = .voice(recordImmediately: false)
+        case .voice: navigation.sheet = .voice
         case .product:
             let code = BarcodeQuery.exactCode(term)
             navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
@@ -427,10 +421,7 @@ struct AddFoodView: View {
     private func selectSearchAction(_ action: TrackerQuickAction) {
         if collecting {
             switch action {
-            case .voice:
-                navigation.quickID = nil
-                searching = false
-                navigation.sheet = .voice(recordImmediately: true)
+            case .voice: perform(.voice)
             case .barcode: perform(.barcode)
             case .weight:
                 navigation.quickID = nil

@@ -1,5 +1,11 @@
 import Foundation
 
+protocol MealProductLookup: Sendable {
+    func resolveBarcode(_ barcode: String) async throws -> Product?
+}
+
+extension ProductRepository: MealProductLookup {}
+
 func materializeMealProduct(_ product: Product, api: APIClient) async throws -> Product {
     try await materializeMealProduct(product, products: api.productRepository)
 }

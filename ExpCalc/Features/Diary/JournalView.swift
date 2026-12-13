@@ -7,6 +7,8 @@ struct JournalView<Header: View>: View {
     @State private var model = JournalModel()
     @State private var openMealSwipe: String?
     @State private var mealRowFrames: [String: CGRect] = [:]
+    @State private var showCalorieCat = false
+    @State private var loadedRevision: Int?
     @State private var showGuestTip = false
     // A logout creates a new guest diary. A relaunch keeps the same guest ID.
     private var guestTip: GuestDiaryTip {
@@ -70,6 +72,7 @@ struct JournalView<Header: View>: View {
         .alert("Не удалось изменить запись", isPresented: Binding(
             get: { model.mealError != nil }, set: { if !$0 { model.mealError = nil } }
         )) { Button("OK") {} } message: { Text(model.mealError ?? "") }
+        .sheet(isPresented: $showCalorieCat) { CalorieCatSheet() }
         .sheet(isPresented: $showCalendar, onDismiss: onSheetDismissed) {
             DiaryCalendarSheet(day: $day) { showCalendar = false }
         }
@@ -183,6 +186,13 @@ struct JournalView<Header: View>: View {
     }
 
     private func load() async {
+        // Compare settled snapshots only. Opening a day or refreshing its cache is not a meal.
+        let previous = loadedRevision != revision ? loadedSummary : nil
         await model.load(day: key, from: source)
+        guard !Task.isCancelled else { return }
+        loadedRevision = revision
+        if let previous, loadedSummary?.crossedCalorieThreshold(from: previous) == true {
+            showCalorieCat = true
+        }
     }
 }
