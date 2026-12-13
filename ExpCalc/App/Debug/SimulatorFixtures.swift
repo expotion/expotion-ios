@@ -43,7 +43,7 @@ private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
 
 private final class FixtureStore: @unchecked Sendable {
     private var entriesOutageUntil: Date?
-    private var guestFailures = ProcessInfo.processInfo.arguments.contains("-recoverGuestFixture") ? 4 : 0
+    private var guestOutageUntil: Date?
     private let lock = NSLock()
     private let product = Product(id: "buckwheat", name: "Гречка", caloriesPer100g: 110, proteinPer100g: 4, fatPer100g: 1, carbsPer100g: 21)
     private let ownershipFixture = ProcessInfo.processInfo.arguments.contains("-recipeOwnershipFixture")
@@ -173,9 +173,11 @@ private final class FixtureStore: @unchecked Sendable {
                 guard let token = body["guestToken"], token.count == 64,
                       token.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else { return (400, Data()) }
                 if url.path.hasSuffix("/guest") {
-                    if guestFailures > 0 {
-                        guestFailures -= 1
-                        return (503, Data())
+                    if ProcessInfo.processInfo.arguments.contains("-recoverGuestFixture") {
+                        let brief = ProcessInfo.processInfo.arguments.contains("-briefOutage")
+                        let end = guestOutageUntil ?? Date.now.addingTimeInterval(brief ? 0.2 : 15)
+                        guestOutageUntil = end
+                        if Date.now < end { return (503, Data()) }
                     }
                     guard linkedGuests[token] == nil else { return (409, Data()) }
                     return try issue(User(id: "guest-" + String(token.prefix(12)), email: "private@example.invalid"))
@@ -240,12 +242,24 @@ private final class FixtureStore: @unchecked Sendable {
                 )
                 products[created.id] = created
                 return (201, try encoder.encode(["product": created]))
+            case ("PATCH", "/api/products") where ownershipFixture:
+                struct Edit: Decodable { let id: String }
+                let data = requestBytes(request)
+                let edit = try JSONDecoder().decode(Edit.self, from: data)
+                let draft = try JSONDecoder().decode(ProductDraft.self, from: data)
+                guard edit.id == "milk" else { return (403, Data()) }
+                let result = Product(id: edit.id, name: draft.name, brand: draft.brand, barcode: draft.barcode,
+                                     caloriesPer100g: draft.caloriesPer100g, proteinPer100g: draft.proteinPer100g,
+                                     fatPer100g: draft.fatPer100g, carbsPer100g: draft.carbsPer100g,
+                                     servings: draft.servings, isMine: true)
+                products[result.id] = result
+                return (200, try encoder.encode(["product": result]))
             case ("GET", "/api/products") where ownershipFixture:
                 let params = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 let mine = params.contains { $0.name == "mine" && $0.value == "1" }
                 let query = params.first { $0.name == (mine ? "q" : "search") }?.value ?? ""
                 let dishes = recipes
-                let options = dishes.map(\.product) + [product, dishes[0].ingredients[1].product]
+                let options = dishes.map(\.product) + [product, products["milk"] ?? dishes[0].ingredients[1].product]
                 let results = options.filter {
                     let text = "\($0.name) \($0.brand ?? "")"
                     return (!mine || $0.isMine == true) && (query.isEmpty || text.localizedCaseInsensitiveContains(query))

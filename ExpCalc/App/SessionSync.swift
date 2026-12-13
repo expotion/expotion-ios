@@ -17,7 +17,8 @@ enum SessionSync {
 
     static func runWhileActive(_ session: DiarySession) async {
         while !Task.isCancelled {
-            if ConnectionPresenter.shared.isOffline, !ConnectionPresenter.shared.isPresenting {
+            if ConnectionPresenter.shared.isOffline, !ConnectionPresenter.shared.checkingSilently,
+               !ConnectionPresenter.shared.isPresenting {
                 let production = APIClient.usesProductionRoutes
                 let origins = production ? APIRoutes.productionOrigins : [APIClient.development]
                 if await ConnectionCheck.waitForRecovery(origins: origins, timeout: recoveryWindow),

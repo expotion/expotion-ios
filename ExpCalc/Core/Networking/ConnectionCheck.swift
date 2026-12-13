@@ -1,6 +1,7 @@
 import Foundation
 
 enum ConnectionCheck {
+    static let presentationDelay: Duration = .seconds(5)
     static let seconds = 25
 
     // Use the active session without dispatching more connectivity events.

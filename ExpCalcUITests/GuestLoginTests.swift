@@ -13,13 +13,31 @@ final class GuestLoginTests: XCTestCase {
     }
 
     @MainActor
+    func testBriefOutageKeepsBothConnectionMessagesHidden() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-guestLoginFixture", "-recoverGuestFixture", "-briefOutage",
+                               "-guestLoginSuite", UUID().uuidString]
+        app.launch()
+        let alerts = [app.buttons["connection.offline"], app.staticTexts["Подключение восстановлено"],
+                      app.staticTexts["Не удалось открыть дневник. Попробуйте ещё раз."]]
+        let unexpected = alerts.map { element in
+            let check = expectation(for: NSPredicate(format: "exists == true"), evaluatedWith: element)
+            check.isInverted = true
+            return check
+        }
+        wait(for: unexpected, timeout: 7)
+        XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     private func checkRecovery(_ fixture: String) {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-guestLoginFixture", fixture, "-guestLoginSuite", UUID().uuidString]
         app.launch()
         let offline = app.buttons["connection.offline"]
-        XCTAssertTrue(offline.waitForExistence(timeout: 10))
+        XCTAssertFalse(offline.waitForExistence(timeout: 3))
+        XCTAssertTrue(offline.waitForExistence(timeout: 8))
         let premature = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: offline)
         premature.isInverted = true
         wait(for: [premature], timeout: 6)

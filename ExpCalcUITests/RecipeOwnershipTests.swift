@@ -32,6 +32,33 @@ final class RecipeOwnershipTests: XCTestCase {
     }
 
     @MainActor
+    func testEditMyProductWithoutCreatingACopy() {
+        let app = openSearch()
+        app.segmentedControls["food.onlyMine"].buttons["Мои"].tap()
+        let row = app.buttons["food.result.milk"]
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        let badge = app.buttons["product.mine"]
+        XCTAssertTrue(badge.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["product.editPencil"].exists)
+        XCTAssertFalse(app.buttons["food.editCopy"].exists)
+        badge.tap()
+        let name = app.textFields["newProduct.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Молоко 2,5%")
+        name.tap()
+        name.typeText(" QA")
+        let save = app.buttons["saveNewProduct"]
+        if !save.isHittable { app.swipeUp() }
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Молоко 2,5% QA"].waitForExistence(timeout: 6))
+        XCTAssertTrue(badge.exists)
+        capture(app, "Свой продукт после редактирования")
+    }
+
+    @MainActor
     func testOwnDishSearchIngredientsAndEditor() {
         let app = openSearch()
         let quick = app.buttons["food.quick.buckwheat"]

@@ -100,7 +100,7 @@ struct CacheSettings: View {
             Section {
                 LabeledContent("Ожидают синхронизации", value: pending.map(String.init) ?? "…")
                     .accessibilityIdentifier("cache.pending")
-                if ConnectionPresenter.shared.isOffline {
+                if ConnectionPresenter.shared.isOffline && !ConnectionPresenter.shared.checkingSilently {
                     Button("Проверить подключение") {
                         ConnectionPresenter.shared.showAgain()
                     }

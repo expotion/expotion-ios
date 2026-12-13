@@ -6,9 +6,10 @@ enum ProductInputLimits {
     static let servingNameLength = 32
 }
 
-/// Independent value state for creating and copying a product.
+/// Independent value state for creating, copying and updating a product.
 struct ProductEditorForm {
     let copyOf: String?
+    private(set) var editingID: String?
     var name: String
     var barcode: String
     var brand = ""
@@ -23,16 +24,24 @@ struct ProductEditorForm {
         self.name = ProductLimits.name(copyFrom?.name ?? name)
         self.barcode = copyFrom == nil ? barcode : ""
         applyLabel(label)
-        if let source = copyFrom {
-            brand = ProductLimits.brand(source.brand) ?? ""
-            nutrition = [:]
-            for field in NutritionInput.allCases {
-                if let value = source[keyPath: field.nutrient], value.isFinite {
-                    nutrition[field] = value.formatted(.number.grouping(.never))
-                }
+        if let source = copyFrom { populate(from: source) }
+    }
+
+    init(editing product: Product) {
+        self.init(name: product.name, barcode: product.barcode ?? "")
+        editingID = product.id
+        populate(from: product)
+    }
+
+    private mutating func populate(from source: Product) {
+        brand = ProductLimits.brand(source.brand) ?? ""
+        nutrition = [:]
+        for field in NutritionInput.allCases {
+            if let value = source[keyPath: field.nutrient], value.isFinite {
+                nutrition[field] = value.formatted(.number.grouping(.never))
             }
-            servings = ServingField.fields(for: source)
         }
+        servings = ServingField.fields(for: source)
     }
 
     mutating func updateServingName(id: String, text: String) {
@@ -56,7 +65,7 @@ struct ProductEditorForm {
         return ProductDraft(
             name: cleanName, brand: cleanBrand, barcode: nonemptyFoodText(barcode),
             caloriesPer100g: kcal, proteinPer100g: protein, fatPer100g: fat, carbsPer100g: carbs,
-            servings: units.isEmpty && copyOf == nil ? nil : units, copyOf: copyOf
+            servings: units.isEmpty && copyOf == nil && editingID == nil ? nil : units, copyOf: copyOf
         )
     }
 

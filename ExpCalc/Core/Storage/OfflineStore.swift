@@ -63,6 +63,33 @@ actor OfflineStore {
         await LocalCatalog.shared.store([p], api: api)
         return p
     }
+    func editPendingProduct(id: String, draft: ProductDraft, api: any StorageIdentity) throws -> Product {
+        var queue = try read(api)
+        let file = try snapshots.file(api)
+        guard !syncing.contains(file),
+              let index = queue.creations.firstIndex(where: { $0.product.id == id }),
+              queue.creations[index].baseline == nil, let original = queue.creations[index].draft,
+              queue.creations[index].product.isMine == true else {
+            throw APIError.failed(status: 409, message: "Дождитесь синхронизации продукта и откройте его снова.")
+        }
+        var value = draft
+        value.copyOf = original.copyOf
+        if value.copyOf != nil { value.barcode = nil }
+        let product = Product(id: id, name: value.name, brand: value.brand, barcode: value.barcode,
+                              caloriesPer100g: value.caloriesPer100g, proteinPer100g: value.proteinPer100g,
+                              fatPer100g: value.fatPer100g, carbsPer100g: value.carbsPer100g,
+                              servings: value.servings, isMine: true)
+        queue.creations[index] = .init(product: product, draft: value)
+        queue.replaceProduct(product)
+        try save(queue, api)
+        return product
+    }
+
+    func refreshQueuedProduct(_ product: Product, api: any StorageIdentity) {
+        guard var queue = try? read(api), queue.replaceProduct(product) else { return }
+        try? save(queue, api)
+    }
+
     func barcode(_ code: String, api: any StorageIdentity) async throws -> Product? {
         if let p = await products(api: api).first(where: { $0.barcode == code }) { return p }
         guard var p = await LocalCatalog.shared.byBarcode(code, api: api) else { return nil }

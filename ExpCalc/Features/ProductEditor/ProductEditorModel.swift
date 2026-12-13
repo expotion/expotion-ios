@@ -2,6 +2,7 @@ import Observation
 
 protocol ProductDraftSaving: Sendable {
     func createProduct(_ draft: ProductDraft) async throws -> Product
+    func updateProduct(id: String, draft: ProductDraft) async throws -> Product
 }
 
 protocol ProductNutritionEstimating: Sendable {
@@ -59,8 +60,12 @@ final class ProductEditorModel {
         saving = true
         failure = nil
         defer { saving = false }
-        do { return try await writer.createProduct(draft) }
-        catch {
+        do {
+            if let id = form.editingID {
+                return try await writer.updateProduct(id: id, draft: draft)
+            }
+            return try await writer.createProduct(draft)
+        } catch {
             failure = ConnectionRegion.inlineMessage(for: error)
             return nil
         }

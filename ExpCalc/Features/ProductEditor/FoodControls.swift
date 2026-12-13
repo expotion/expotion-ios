@@ -30,6 +30,7 @@ struct FoodPageHeader<Actions: View>: View {
     let title: String?
     var dish = false
     var editDish: (() -> Void)? = nil
+    var editProduct: (() -> Void)? = nil
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
@@ -47,6 +48,20 @@ struct FoodPageHeader<Actions: View>: View {
                             .accessibilityLabel("Редактировать моё блюдо")
                             .accessibilityIdentifier("recipe.mine")
                     }
+                }
+                .frame(minHeight: ExpCalcStyle.searchControlSize)
+            } else if let editProduct {
+                HStack(spacing: 6) {
+                    Text("Продукт")
+                        .expFont(.title2, weight: .semibold)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .accessibilityAddTraits(.isHeader)
+                    Button(action: editProduct) {
+                        MyDishSticker().frame(minWidth: 50, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Редактировать мой продукт")
+                    .accessibilityIdentifier("product.mine")
                 }
                 .frame(minHeight: ExpCalcStyle.searchControlSize)
             } else if let title {
