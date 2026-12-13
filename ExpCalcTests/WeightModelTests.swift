@@ -70,21 +70,128 @@ struct WeightModelTests {
         #expect(await data.writes == 1)
     }
 
+    @Test func saveBalancesManualCalories() async throws {
+        for amount in [950, 2400] {
+            let model = GoalsEditorModel(goals: Goals(cal: 2000, prot: 150, fat: 60, carb: 215))
+            model.params.weight = "85"
+            model.edit(.calories, String(amount))
+            #expect(model.canSave && model.willBalance)
+            let saved = try #require(await model.save(to: WeightFixture()))
+            #expect(saved.cal == Double(amount))
+            let energy = saved.prot * 4 + saved.fat * 9 + saved.carb * 4
+            #expect(abs(energy - saved.cal) < 0.001)
+            if amount == 2400 {
+                #expect(saved.prot == 127.5 && abs(saved.fat - 76.5) < 0.03)
+            }
+        }
+        let model = GoalsEditorModel(goals: .standard, onboarding: true)
+        model.manualEntry()
+        model.params.weight = "85"
+        model.edit(.calories, "1950")
+        #expect(model.canSave)
+        let saved = await model.save(to: WeightFixture())
+        #expect(saved?.cal == 1950 && model.difference == 0)
+        model.edit(.calories, "1300")
+        model.edit(.protein, "300")
+        #expect(model.canSave && model.willBalance)
+        model.settleEdits()
+        #expect(model.difference == 0)
+        model.edit(.calories, "0")
+        #expect(model.canSave && model.calories == "1")
+    }
+
+    @Test func oneCalorieAndCustomMacrosAreAllowedWithoutMeasurements() async throws {
+        let model = GoalsEditorModel(goals: .standard, onboarding: true)
+        model.manualEntry()
+        model.edit(.calories, "0")
+        #expect(model.calories == "1" && model.canSave)
+        let saved = try #require(await model.save(to: WeightFixture()))
+        #expect(saved.cal == 1)
+        model.params.weight = "107"
+        model.edit(.calories, "2000")
+        model.edit(.protein, "0")
+        model.edit(.fat, "0")
+        model.edit(.carbs, "500")
+        model.settleEdits()
+        let custom = try #require(await model.save(to: WeightFixture()))
+        #expect(custom.prot == 0 && custom.fat == 0 && custom.carb == 500)
+        #expect(model.proteinMessage != nil)
+    }
+
+    @Test func manualEntryPreservesHiddenWeightPlan() async throws {
+        let goals = Goals(cal: 2200, prot: 130, fat: 80, carb: 240, mode: .lose, targetWeightKg: 77, weeklyChangeKg: -0.4)
+        let model = GoalsEditorModel(goals: goals)
+        model.edit(.calories, "2100")
+        let saved = try #require(await model.save(to: WeightFixture()))
+        #expect(saved.targetWeightKg == 77 && saved.weeklyChangeKg == -0.4)
+        #expect(saved.goalMode == .lose && saved.cal == 2100)
+    }
+
+    @Test func manualModeOnlyKeepsMacrosAndDropsOppositePlan() async throws {
+        let goals = Goals(cal: 2200, prot: 130, fat: 80, carb: 240, mode: .lose, targetWeightKg: 77, weeklyChangeKg: -0.4)
+        let model = GoalsEditorModel(goals: goals)
+        model.selectMode(.gain)
+        let saved = try #require(await model.save(to: WeightFixture()))
+        #expect(saved.goalMode == .gain && saved.cal == 2200)
+        #expect(saved.prot == 130 && saved.fat == 80 && saved.carb == 240)
+        #expect(saved.weeklyChangeKg == nil && saved.targetWeightKg == nil)
+    }
+
+    @Test func legacyTargetsFitBeforeAnyEdits() {
+        let model = GoalsEditorModel(goals: Goals(cal: 2000, prot: 150, fat: 67, carb: 250))
+        #expect(model.calories == "2000" && model.difference == 0)
+        #expect(model.protein == "150" && model.fat == "67")
+        #expect(DiaryDay.number(model.carbs) == 199.25)
+        #expect(model.warning == nil && !model.willBalance)
+    }
+
+    @Test func excessiveMacroFitsOnDebounceOrImmediateSave() async throws {
+        for field in [GoalsEditorModel.Field.protein, .fat, .carbs] {
+            for waitForDebounce in [true, false] {
+                let model = GoalsEditorModel(goals: .standard, onboarding: true)
+                model.manualEntry()
+                model.edit(.calories, "2000")
+                model.edit(field, "1200")
+                #expect(model.willBalance && model.warning == nil)
+                if waitForDebounce {
+                    model.settleEdits()
+                    #expect(model.difference == 0 && !model.willBalance)
+                }
+                let saved = try #require(await model.save(to: WeightFixture()))
+                #expect(saved.cal == 2000)
+                #expect(abs(saved.prot * 4 + saved.fat * 9 + saved.carb * 4 - saved.cal) < 0.001)
+            }
+        }
+    }
+
+    @Test func caloriesFollowMacrosUntilExplicitlyEntered() async throws {
+        let model = GoalsEditorModel(goals: .standard, onboarding: true)
+        model.manualEntry()
+        model.edit(.protein, "100")
+        model.edit(.fat, "60,1")
+        model.edit(.carbs, "200")
+        model.settleEdits()
+        #expect(model.calories == "1741" && model.derived == .calories)
+        model.edit(.carbs, "230")
+        #expect(model.calories == "1861")
+        let saved = try #require(await model.save(to: WeightFixture()))
+        #expect(saved.cal == 1861 && model.difference == 0)
+    }
+
     @Test func goalsValidateBeforeWriting() async {
         let model = GoalsEditorModel(goals: .standard)
         let data = WeightFixture()
-        model.calories = "0"
-        #expect(!model.canSave)
-        model.calories = "2130"
-        model.protein = "141,5"
-        // With the legacy 250 g of carbs this would exceed the new 2,130 kcal budget.
-        #expect(!model.canSave)
-        model.carbs = "240"
+        model.params.weight = "85"
+        model.edit(.calories, "2130")
+        model.edit(.protein, "141,5")
         model.mode = .gain
         let saved = await model.save(to: data)
         #expect(saved?.cal == 2130)
         #expect(saved?.prot == 141.5)
         #expect(saved?.goalMode == .gain)
+        #expect(model.difference == 0)
+        model.edit(.fat, "1,2,3")
+        #expect(await model.save(to: data) == nil)
     }
 }
 
