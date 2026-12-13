@@ -504,7 +504,8 @@ final class TrackerSmokeTests: XCTestCase {
         result.tap()
         let grams = app.textFields["foodAmount"]
         XCTAssertTrue(grams.waitForExistence(timeout: 5))
-        grams.typeText("12000")
+        // 165 kcal already logged + 5,705 g at 110 kcal/100 g = 6,440.5 kcal.
+        grams.typeText("5705")
         saveFromNumberPad(app.buttons["saveFoodAmount"], in: app)
         let caption = app.staticTexts["diary.cat.caption"]
         XCTAssertFalse(caption.exists)
@@ -518,6 +519,12 @@ final class TrackerSmokeTests: XCTestCase {
         self.add(screenshot)
         close.tap()
         XCTAssertTrue(caption.waitForNonExistence(timeout: 5))
+        app.swipeDown()
+        XCTAssertFalse(caption.waitForExistence(timeout: 2))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(caption.waitForExistence(timeout: 2))
     }
 
     @MainActor

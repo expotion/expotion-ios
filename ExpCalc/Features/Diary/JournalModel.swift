@@ -45,8 +45,8 @@ struct DiaryDaySummary: Equatable, Sendable {
     func crossedCalorieThreshold(from previous: Self) -> Bool {
         guard key == previous.key, goals.cal == previous.goals.cal,
               goals.cal.isFinite, goals.cal > 0 else { return false }
-        let threshold = 6 * goals.cal
-        return previous.calories <= threshold && calories > threshold
+        let threshold = goals.cal * 322 / 100
+        return previous.calories < threshold && calories >= threshold
     }
 
     private var calories: Double {

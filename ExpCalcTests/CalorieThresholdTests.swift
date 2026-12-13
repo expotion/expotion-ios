@@ -10,13 +10,23 @@ struct CalorieThresholdTests {
         return DiaryDaySummary(key: key, entries: [entry], goals: goals)
     }
 
-    @Test func onlyUpwardCrossingOnSameDay() {
-        #expect(!day(12000).crossedCalorieThreshold(from: day(0)))
-        #expect(day(12001).crossedCalorieThreshold(from: day(12000)))
-        #expect(!day(15000).crossedCalorieThreshold(from: day(12001)))
-        #expect(!day(1000).crossedCalorieThreshold(from: day(12001)))
-        #expect(!day(12001).crossedCalorieThreshold(from: day(1000, key: "yesterday")))
-        #expect(!day(12001).crossedCalorieThreshold(from: day(12001, goal: 3000)))
-        #expect(!day(12001, goal: 0).crossedCalorieThreshold(from: day(0, goal: 0)))
+    @Test func exactThresholdAndLeapBothTrigger() {
+        #expect(!day(6439.99).crossedCalorieThreshold(from: day(0)))
+        #expect(day(6440).crossedCalorieThreshold(from: day(6439.99)))
+        #expect(day(6441).crossedCalorieThreshold(from: day(6439)))
+        #expect(day(4830, goal: 1500).crossedCalorieThreshold(from: day(4829, goal: 1500)))
+    }
+
+    @Test func stayingAtOrAboveThresholdDoesNotRetrigger() {
+        #expect(!day(6440).crossedCalorieThreshold(from: day(6440)))
+        #expect(!day(6441).crossedCalorieThreshold(from: day(6440)))
+        #expect(!day(15000).crossedCalorieThreshold(from: day(6441)))
+        #expect(!day(1000).crossedCalorieThreshold(from: day(6441)))
+    }
+
+    @Test func requiresSameDayAndUnchangedValidGoal() {
+        #expect(!day(6440).crossedCalorieThreshold(from: day(1000, key: "yesterday")))
+        #expect(!day(6440).crossedCalorieThreshold(from: day(6440, goal: 3000)))
+        #expect(!day(6440, goal: 0).crossedCalorieThreshold(from: day(0, goal: 0)))
     }
 }
