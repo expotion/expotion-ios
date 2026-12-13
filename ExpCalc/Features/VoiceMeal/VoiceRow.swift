@@ -8,7 +8,6 @@ struct VoiceRow: Identifiable {
     var spokenUnit: VoiceMealUnit?
     var cookingMethod: String?
     var product: Product?
-    var candidates: [Product] = []
     var searchedName: String?
     var saved = false
     var error: String?
@@ -31,13 +30,6 @@ struct VoiceRow: Identifiable {
     }
 
     var query: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    mutating func clearMatch() {
-        product = nil
-        candidates = []
-        searchedName = nil
-        error = nil
-    }
 
     static func formatAmount(_ value: Double) -> String {
         value.formatted(.number.grouping(.never).precision(.fractionLength(0...2)))

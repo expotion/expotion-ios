@@ -202,7 +202,6 @@ final class VoiceMealEditorModel {
             let products = try await catalog.candidates(for: query)
             try Task.checkCancellation()
             guard let index = rows.firstIndex(where: { $0.id == id }), rows[index].query == query else { return }
-            rows[index].candidates = products
             rows[index].searchedName = query
             if rows[index].product == nil {
                 rows[index].product = VoiceProductMatcher.bestMatch(products, query: query)

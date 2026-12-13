@@ -35,7 +35,6 @@ struct VoiceMealEditorView: View {
     private struct Selection: Identifiable {
         let id: UUID
         let query: String
-        let candidates: [Product]
         var editing: Product? = nil
         var grams: Double? = nil
         var adding = false
@@ -93,14 +92,14 @@ struct VoiceMealEditorView: View {
                 }
                 .presentationBackground(ExpCalcStyle.canvas)
             } else {
-                MealProductPicker(api: api, creation: diary, initialQuery: selection.query, initialProducts: selection.candidates) { product in
+                AddFoodView(api: api, day: day, voiceQuery: selection.query, onProductSelected: { product in
                     if selection.adding {
                         model.rows.append(VoiceRow(name: product.name, grams: "", product: product))
                     } else {
                         model.select(product, id: selection.id)
                     }
-                    selecting = nil
-                }
+                }, onSaved: {})
+                .presentationBackground(ExpCalcStyle.canvas)
             }
         }
         .interactiveDismissDisabled(model.isDictating || model.saving || model.rows.contains { $0.saved })
@@ -145,10 +144,10 @@ struct VoiceMealEditorView: View {
             VoiceMealSummary(api: api, day: day, rows: model.rows, pendingItems: pendingItems)
             ForEach(model.rows) { row in
                 VoiceProductCard(row: row, edit: {
-                    selecting = Selection(id: row.id, query: row.query, candidates: row.candidates,
+                    selecting = Selection(id: row.id, query: row.query,
                                           editing: row.product, grams: row.weight)
                 }, search: {
-                    selecting = Selection(id: row.id, query: row.query, candidates: row.candidates)
+                    selecting = Selection(id: row.id, query: row.query)
                 }, remove: { model.remove(row) })
                 .disabled(model.saving)
                 .task(id: row.query) {
@@ -216,7 +215,7 @@ struct VoiceMealEditorView: View {
                     .frame(maxWidth: .infinity)
             }
             Button {
-                selecting = Selection(id: UUID(), query: "", candidates: [], adding: true)
+                selecting = Selection(id: UUID(), query: "", adding: true)
             } label: {
                 Label("Добавить продукт", fixedSymbol: "plus", size: 13).fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 34)
             }
@@ -248,7 +247,8 @@ struct VoiceMealEditorView: View {
                 .frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.glassProminent)
-        .tint(.primary)
+        .tint(ExpCalcStyle.green)
+        .foregroundStyle(.white)
         .disabled(!model.canSave)
     }
 

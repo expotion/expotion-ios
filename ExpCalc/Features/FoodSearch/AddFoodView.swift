@@ -16,6 +16,7 @@ struct AddFoodView: View {
     let day: String
     let onSaved: () -> Void
     private let onProductSelected: ((Product) -> Void)?
+    private let selectingForVoice: Bool
     private let trackerSearch: TrackerSearchContext?
     private let diarySnapshot: FoodDiarySnapshot?
     private let onScannerVisibility: (Bool) -> Void
@@ -39,6 +40,7 @@ struct AddFoodView: View {
         initialMeal: MealType? = nil,
         initialProduct: Product? = nil,
         opensScanner: Bool = false,
+        voiceQuery: String? = nil,
         onProductSelected: ((Product) -> Void)? = nil,
         trackerSearch: TrackerSearchContext? = nil,
         diarySnapshot: FoodDiarySnapshot? = nil,
@@ -46,6 +48,7 @@ struct AddFoodView: View {
         onScannerVisibility: @escaping (Bool) -> Void = { _ in },
         onSaved: @escaping () -> Void
     ) {
+        selectingForVoice = voiceQuery != nil
         self.api = api
         self.day = day
         self.onProductSelected = onProductSelected
@@ -55,7 +58,9 @@ struct AddFoodView: View {
         self.onSaved = onSaved
         self.onScannerVisibility = onScannerVisibility
         let entries = day == DiaryDay.key(.now) ? diarySnapshot?.entries : nil
-        _model = State(initialValue: FoodSearchModel(entries: entries ?? []))
+        let search = FoodSearchModel(entries: entries ?? [])
+        search.query = voiceQuery ?? ""
+        _model = State(initialValue: search)
         _navigation = State(initialValue: FoodSearchCoordinator(
             initialProduct: initialProduct,
             focusOnEntry: focusesSearchOnEntry && initialProduct == nil && !opensScanner
@@ -172,7 +177,7 @@ struct AddFoodView: View {
             MealBasketView(basket: basket, meal: meal)
                 .presentationBackground(ExpCalcStyle.canvas)
         case .recipe:
-            RecipeEditorView(api: api) { product in
+            RecipeEditorView(api: api, initialName: selectingForVoice ? term : "") { product in
                 navigation.dismissSheet(then: .select(product))
             }
         case let .voice(recordImmediately):
@@ -235,7 +240,22 @@ struct AddFoodView: View {
 
     private var searchPage: some View {
         VStack(spacing: 8) {
-            if collecting {
+            if selectingForVoice {
+                FoodPageHeader(title: "Поиск продуктов") {
+                    FoodIconButton(title: "Создать продукт", icon: MealSearchAction.product.symbol) {
+                        perform(.product)
+                    }
+                    .accessibilityIdentifier("voice.createProduct")
+                    .disabled(scanner.resolving)
+                    FoodIconButton(title: "Создать блюдо", icon: MealSearchAction.recipe.symbol) {
+                        perform(.recipe)
+                    }
+                    .accessibilityIdentifier("voice.createRecipe")
+                    .disabled(scanner.resolving)
+                    FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
+                        .accessibilityIdentifier("voice.close")
+                }
+            } else if collecting {
                 MealSearchHeader(count: basket.items.count, meal: $meal, saving: basket.saving,
                                  showActions: !searching || !navigation.editedSearch || term.isEmpty, review: {
                     searching = false
@@ -274,9 +294,10 @@ struct AddFoodView: View {
             .frame(maxWidth: FoodSearchLayout.maximumWidth)
             .overlay(alignment: .bottom) {
                 TrackerComposer(
-                    identifierPrefix: "food",
+                    identifierPrefix: selectingForVoice ? "voice" : "food",
                     fadesAtKeyboard: searching,
                     showsQuickActions: trackerSearch != nil,
+                    createProduct: selectingForVoice ? { perform(.product) } : nil,
                     opensMenuOnEntry: trackerSearch?.opensMenu == true,
                     select: selectSearchAction
                 ) {
@@ -366,7 +387,7 @@ struct AddFoodView: View {
             .expFont(.body)
             .submitLabel(.search)
             .focused($searching)
-            .accessibilityIdentifier("foodSearch")
+            .accessibilityIdentifier(selectingForVoice ? "voice.foodSearch" : "foodSearch")
     }
 
     private func openScanner() {

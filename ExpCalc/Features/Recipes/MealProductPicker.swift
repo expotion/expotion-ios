@@ -2,15 +2,12 @@ import ExpotionDesign
 import SwiftUI
 
 struct MealProductPicker: View {
-    private var creation: PortionDiary?
-    @State private var creating = false
     private let onSelected: (Product) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var model: MealProductPickerModel
 
-    init(api: APIClient, creation: PortionDiary? = nil, initialQuery: String = "", initialProducts: [Product] = [], onSelected: @escaping (Product) -> Void) {
+    init(api: APIClient, initialQuery: String = "", initialProducts: [Product] = [], onSelected: @escaping (Product) -> Void) {
         self.init(products: api.productRepository, initialQuery: initialQuery, initialProducts: initialProducts, onSelected: onSelected)
-        self.creation = creation
     }
 
     init(products: any MealProductLookup, initialQuery: String = "", initialProducts: [Product] = [], onSelected: @escaping (Product) -> Void) {
@@ -27,17 +24,9 @@ struct MealProductPicker: View {
                     ExpSymbol("magnifyingglass").foregroundStyle(.secondary)
                     TextField("Поиск продукта", text: $model.query)
                         .submitLabel(.search)
-                        .accessibilityIdentifier("meal.product.lookup")
                 }
                 .expInputSurface()
 
-                if creation != nil {
-                    Button { creating = true } label: {
-                        Label("Создать продукт", fixedSymbol: "plus")
-                    }
-                    .buttonStyle(.glass)
-                    .disabled(model.resolving)
-                }
                 if let error = model.error {
                     Label(error, fixedSymbol: "exclamationmark.circle").foregroundStyle(.red)
                 }
@@ -70,22 +59,10 @@ struct MealProductPicker: View {
                 }
             }
         }
-        .sheet(isPresented: $creating) {
-            if let creation {
-                ProductEditorView(api: creation.api, day: creation.day, name: model.query, onExistingSelected: created, onSaved: created)
-                    .presentationBackground(ExpCalcStyle.canvas)
-            }
-        }
         .presentationBackground(ExpCalcStyle.canvas)
         .presentationCornerRadius(28)
         .task(id: model.query) { await model.search() }
         .interactiveDismissDisabled(model.resolving)
-    }
-
-    private func created(_ product: Product) {
-        creating = false
-        onSelected(product)
-        dismiss()
     }
 
     private func select(_ product: Product) async {
