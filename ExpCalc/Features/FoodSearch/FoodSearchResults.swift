@@ -53,6 +53,21 @@ struct FoodSearchResults: View {
             } else if model.isLoading {
                 ProgressView(term.isEmpty && !model.onlyMine ? "Загружаем историю" : "Ищем продукты")
                     .frame(maxWidth: .infinity).padding(.vertical, Self.placeholderInset)
+            } else if collecting && term.isEmpty && !model.onlyMine && model.historyLoaded {
+                VStack(spacing: 6) {
+                    IllustrationSprite(art: .emptyHistory)
+                        .frame(width: 108, height: 108)
+                    Text("Тут пока пусто")
+                        .expFont(.headline, weight: .semibold)
+                        .accessibilityIdentifier("food.emptyHistory")
+                    Text("Добавьте и сохраните ваш первый приём пищи, чтобы появилась история.")
+                        .expFont(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: 300)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 12)
             } else {
                 Text(term.isEmpty ? (model.onlyMine ? "Вы ещё не создали продукты или блюда" : "В истории пока нет продуктов") : "По запросу «\(term)» ничего нет")
                     .expFont(.subheadline).foregroundStyle(.secondary)

@@ -10,6 +10,7 @@ final class FoodSearchModel {
     private var recentEntries: [Entry]
     private var history: [Product] = []
     private var recentLoading = true
+    private(set) var historyLoaded = false
     private var catalog: [Product] = []
     private var catalogQuery: String?
     private var catalogRefreshing = false
@@ -79,6 +80,7 @@ final class FoodSearchModel {
         guard let refreshed = try? await source.refreshedHistory(through: today),
               !Task.isCancelled else { return }
         recentEntries = []
+        historyLoaded = true
         history = refreshed.filter(\.isSearchableFood)
     }
 
