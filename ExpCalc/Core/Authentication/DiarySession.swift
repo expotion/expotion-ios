@@ -149,7 +149,7 @@ final class DiarySession {
         persistence.clearChallenge()
     }
 
-    func verify(_ email: String, _ code: String) async throws {
+    func verify(_ email: String, _ code: String, _ consents: EmailConsents = .init()) async throws {
         let before = state
         if before.guestToken != nil {
             try await transfer.prepare(client: current, marksOwner: recovery ? nil : before.auth?.user.id)
@@ -161,11 +161,11 @@ final class DiarySession {
         let auth: AuthSession
         do {
             let client = before.guestToken != nil ? before.auth.map { api.authenticated($0) } ?? api : api
-            auth = try await client.authRepository.verify(email: email, code: code, guestToken: before.guestToken)
+            auth = try await client.authRepository.verify(email: email, code: code, guestToken: before.guestToken, consents: consents)
         } catch {
             if before.guestToken != nil {
                 switch error {
-                case is EmailRateLimit, APIError.failed(status: 400, message: _), APIError.failed(status: 426, message: _):
+                case is EmailConsents, is EmailRateLimit, APIError.failed(status: 400, message: _), APIError.failed(status: 426, message: _):
                     try persist(before)
                 case APIError.failed(status: 401, message: _):
                     try await openGuest()

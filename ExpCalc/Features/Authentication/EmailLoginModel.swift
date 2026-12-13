@@ -9,7 +9,15 @@ final class EmailLoginModel {
     var address = "" {
         didSet { failure = nil }
     }
-    var agreed = false
+    private(set) var requiredConsents: EmailConsents?
+    var termsAccepted = false
+    var personalDataAccepted = false
+
+    private func resetConsents(_ required: EmailConsents? = nil) {
+        requiredConsents = required
+        termsAccepted = false
+        personalDataAccepted = false
+    }
     private(set) var code = ""
     private(set) var failure: String?
     private(set) var delivery = 0
@@ -34,12 +42,13 @@ final class EmailLoginModel {
 
     func restore(initialEmail: String, pending: EmailChallenge?) {
         address = pending?.email ?? initialEmail
-        agreed = pending != nil
+        resetConsents()
         lastChallenge = pending
         expiresAt = pending?.expiresAt
     }
 
     func changeAddress() {
+        resetConsents()
         code = ""
         failure = nil
         expiresAt = nil
@@ -60,17 +69,19 @@ final class EmailLoginModel {
         guard operation == nil, date >= retryAt, validEmail else { return false }
         switch field {
         case .email:
-            return agreed && waitSeconds(at: date) == 0
+            return waitSeconds(at: date) == 0
         case .code:
             guard let expiresAt else { return false }
-            return date < expiresAt && completeCode
+            return date < expiresAt && completeCode && lastChallenge?.email == email
+                && (requiredConsents?.terms == nil || termsAccepted)
+                && (requiredConsents?.personalData == nil || personalDataAccepted)
         }
     }
 
     func submit(
         _ field: Field,
         request: @escaping @MainActor (String) async throws -> Int,
-        verify: @escaping @MainActor (String, String) async throws -> Void,
+        verify: @escaping @MainActor (String, String, EmailConsents) async throws -> Void,
         completed: @escaping @MainActor (Result) -> Void
     ) {
         guard canSubmit(field, at: now()) else { return }
@@ -78,6 +89,7 @@ final class EmailLoginModel {
         failure = nil
         let destination = email
         let digits = code
+        let consents = requiredConsents ?? EmailConsents()
         operation = Task { @MainActor in
             defer { self.operation = nil }
             do {
@@ -87,6 +99,7 @@ final class EmailLoginModel {
                     let retry = try await request(destination)
                     try Task.checkCancellation()
                     let challenge = EmailChallenge.issued(to: destination, at: self.now(), retryAfter: retry)
+                    self.resetConsents()
                     self.code = ""
                     self.lastChallenge = challenge
                     self.expiresAt = challenge.expiresAt
@@ -94,16 +107,24 @@ final class EmailLoginModel {
                 case .code:
                     self.verifying = true
                     defer { self.verifying = false }
-                    try await verify(destination, digits)
+                    try await verify(destination, digits, consents)
                     try Task.checkCancellation()
                     completed(.signedIn)
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                if let limit = error as? EmailRateLimit {
+                if let required = error as? EmailConsents {
+                    self.resetConsents(required)
+                } else if let limit = error as? EmailRateLimit {
                     self.retryAt = self.now().addingTimeInterval(TimeInterval(limit.seconds))
                     self.failure = "Слишком много попыток. Попробуйте позже."
                 } else {
+                    if self.requiredConsents != nil, field == .code,
+                       case APIError.failed(status: 400, message: _) = error {
+                        // A newer code may have invalidated this one on another device.
+                        self.resetConsents()
+                        self.code = ""
+                    }
                     self.failure = ConnectionRegion.inlineMessage(for: error)
                 }
             }

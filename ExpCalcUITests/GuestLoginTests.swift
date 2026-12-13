@@ -70,15 +70,35 @@ final class GuestLoginTests: XCTestCase {
         email.tap()
         email.typeText(address)
         let submit = app.buttons["login.submit"]
-        let agreement = app.switches["login.agree"].firstMatch
-        XCTAssertTrue(agreement.waitForExistence(timeout: 5))
-        XCTAssertTrue(submit.exists)
-        XCTAssertFalse(submit.isEnabled)
-        let control = agreement.switches.firstMatch
-        (control.exists ? control : agreement).tap()
+        XCTAssertFalse(app.switches["login.terms"].firstMatch.exists)
+        XCTAssertFalse(app.switches["login.personalData"].firstMatch.exists)
         XCTAssertTrue(submit.isEnabled)
         submit.tap()
         XCTAssertTrue(app.textFields["login.code"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func toggle(_ agreement: XCUIElement) {
+        let control = agreement.switches.firstMatch
+        (control.exists ? control : agreement).tap()
+    }
+
+    @MainActor
+    func testOnlyMissingPersonalDataConsentIsShown() {
+        let app = openGuestLogin(suite: UUID())
+        requestCode("partial@example.invalid", in: app)
+        let code = app.textFields["login.code"]
+        code.tap()
+        code.typeText("012345")
+        let privacy = app.switches["login.personalData"].firstMatch
+        XCTAssertTrue(privacy.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.switches["login.terms"].firstMatch.exists)
+        let submit = app.buttons["login.submit"]
+        XCTAssertFalse(submit.isEnabled)
+        toggle(privacy)
+        XCTAssertTrue(submit.isEnabled)
+        submit.tap()
+        XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 8))
     }
 
     @MainActor
@@ -212,7 +232,7 @@ final class GuestLoginTests: XCTestCase {
         XCTAssertFalse(account.exists)
         login.tap()
 
-        requestCode("qa@example.invalid", in: app)
+        requestCode("consent@example.invalid", in: app)
         XCTAssertFalse(app.buttons["login.gmail"].exists)
 
         let code = app.textFields["login.code"]
@@ -222,8 +242,27 @@ final class GuestLoginTests: XCTestCase {
         code.tap()
         code.typeText("01234")
         XCTAssertTrue(code.exists)
+        XCTAssertFalse(app.switches["login.terms"].firstMatch.exists)
+        XCTAssertFalse(app.switches["login.personalData"].firstMatch.exists)
         code.typeText("5")
         XCTAssertTrue(code.waitForNonExistence(timeout: 8))
+        let terms = app.switches["login.terms"].firstMatch
+        let privacy = app.switches["login.personalData"].firstMatch
+        XCTAssertTrue(terms.waitForExistence(timeout: 8))
+        XCTAssertTrue(privacy.waitForExistence(timeout: 8))
+        XCTAssertLessThan(terms.frame.midY, privacy.frame.midY)
+        let submit = app.buttons["login.submit"]
+        XCTAssertTrue(submit.exists)
+        XCTAssertFalse(submit.isEnabled)
+        capture(app, name: "Два согласия после подтверждения почты")
+        toggle(terms)
+        XCTAssertFalse(submit.isEnabled)
+        toggle(privacy)
+        XCTAssertTrue(submit.isEnabled)
+        toggle(terms)
+        XCTAssertFalse(submit.isEnabled)
+        toggle(terms)
+        submit.tap()
         XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["diary.guestLogin"].waitForExistence(timeout: 2))
         XCTAssertFalse(app.buttons["diary.dismissGuestTip"].exists)

@@ -56,6 +56,10 @@ private final class FixtureStore: @unchecked Sendable {
         id: "barcode-short", name: "Короткий штрихкод", barcode: "00123456", caloriesPer100g: 80
     )
     private var sessions: [String: User] = [:]
+    private var pendingConsents = [
+        "consent@example.invalid": ["terms": "v1", "personalData": "v2"],
+        "partial@example.invalid": ["personalData": "v2"]
+    ]
     private var linkedGuests: [String: String] = [:]
     private var products: [String: Product] = [:]
     private var added: [Entry] = []
@@ -111,17 +115,30 @@ private final class FixtureStore: @unchecked Sendable {
                 return (426, Data())
             case ("POST", "/api/auth/guest"), ("POST", "/api/auth/email/request"), ("POST", "/api/auth/email/verify"):
                 guard request.value(forHTTPHeaderField: "x-user-id") == nil else { return (400, Data()) }
-                let body = try JSONDecoder().decode([String: String].self, from: requestBytes(request))
+                guard let payload = try JSONSerialization.jsonObject(with: requestBytes(request)) as? [String: Any] else {
+                    return (400, Data())
+                }
+                let body = payload.compactMapValues { $0 as? String }
+                func consentChallenge(for email: String) throws -> (Int, Data)? {
+                    guard let supplied = payload["consents"] as? [String: String] else { return (400, Data()) }
+                    guard let required = pendingConsents[email] else { return nil }
+                    guard supplied == required else {
+                        return (200, try encoder.encode(["requiredConsents": required]))
+                    }
+                    pendingConsents.removeValue(forKey: email)
+                    return nil
+                }
                 if body["email"] == "upgrade@example.invalid" { return (426, Data()) }
                 if url.path.hasSuffix("/request") {
-                    guard body.count == 1, body["email"] != nil else { return (400, Data()) }
+                    guard payload.count == 1, body["email"] != nil else { return (400, Data()) }
                     if body["email"] == "limited@example.invalid" {
                         return (429, Data(#"{"error":"retry","retryAfter":27}"#.utf8))
                     }
-                    return (200, Data(#"{"ok":true,"retryAfter":60}"#.utf8))
+                    return (200, Data(#"{"ok":true,"retryAfter":60,"consentFlow":1}"#.utf8))
                 }
                 if body["guestToken"] == nil, url.path.hasSuffix("/verify"), body["code"] == "012345",
                    let email = body["email"], header == nil {
+                    if let response = try consentChallenge(for: email) { return response }
                     return try issue(User(id: "fixture-account", email: email))
                 }
                 guard let token = body["guestToken"], token.count == 64,
@@ -140,6 +157,7 @@ private final class FixtureStore: @unchecked Sendable {
                 if let owner = linkedGuests[token], owner != email { return (409, Data()) }
                 let first = linkedGuests[token] == nil
                 if first && sessions[header ?? ""]?.id != "guest-" + String(token.prefix(12)) { return (401, Data()) }
+                if let response = try consentChallenge(for: email) { return response }
                 sessions.removeValue(forKey: header ?? "")
                 linkedGuests[token] = email
                 if first && email == "lost@example.invalid" { throw URLError(.networkConnectionLost) }

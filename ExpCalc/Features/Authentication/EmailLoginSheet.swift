@@ -3,7 +3,7 @@ import SwiftUI
 
 struct EmailLoginSheet: View {
     let request: @MainActor (String) async throws -> Int
-    let verify: @MainActor (String, String) async throws -> Void
+    let verify: @MainActor (String, String, EmailConsents) async throws -> Void
 
     let initialEmail: String
     let pending: DiarySession.PendingLogin?
@@ -41,7 +41,7 @@ struct EmailLoginSheet: View {
                     }
                     .offset(y: 4)
                     .accessibilityHidden(true)
-                Text(form.expiresAt == nil ? "Вход по почте" : "Введите код")
+                Text(form.expiresAt == nil ? "Вход по почте" : (form.requiredConsents == nil ? "Введите код" : "Завершите вход"))
                     .font(.system(.title, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 12)
@@ -49,6 +49,23 @@ struct EmailLoginSheet: View {
                     Text("Пришлём код для входа в Expotion")
                         .foregroundStyle(.secondary).padding(.top, 6)
                     emailInput.padding(.top, 18)
+                } else if let required = form.requiredConsents {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { destinationLabel }.fixedSize()
+                        VStack(spacing: 4) { destinationLabel }
+                    }.padding(.top, 6)
+                    VStack(spacing: 16) {
+                        if required.terms != nil {
+                            consent($form.termsAccepted, id: "login.terms", prefix: "Я согласен с условиями",
+                                    document: "пользовательского соглашения", path: "terms")
+                        }
+                        if required.personalData != nil {
+                            consent($form.personalDataAccepted, id: "login.personalData", prefix: "Я согласен на",
+                                    document: "обработку персональных данных", path: "privacy")
+                        }
+                    }
+                    .disabled(form.operation != nil)
+                    .padding(.vertical, 20)
                 } else {
                     Text("Отправили 6 цифр на").foregroundStyle(.secondary).padding(.top, 6)
                     ViewThatFits(in: .horizontal) {
@@ -89,7 +106,11 @@ struct EmailLoginSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Color(uiColor: .systemBackground))
-        .presentationDetents([.height(398)])
+        .presentationDetents([.height(form.requiredConsents == nil ? 398 : 440), .large])
+        .onChange(of: form.requiredConsents) { _, value in
+            if value != nil { focus = nil }
+            else if form.expiresAt != nil { focus = .code }
+        }
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(form.verifying)
         .presentationCornerRadius(34)
@@ -129,26 +150,30 @@ struct EmailLoginSheet: View {
             .padding(.horizontal, 14)
             .frame(minHeight: 53)
             .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 16))
-
-            HStack(spacing: 12) {
-                Toggle("Согласие с условиями", isOn: $form.agreed)
-                    .labelsHidden()
-                    .fixedSize()
-                    .accessibilityIdentifier("login.agree")
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Я согласен с условиями")
-                    Link(destination: URL(string: "https://expotion.tech/terms")!) {
-                        Text("пользовательского соглашения \(Image(systemName: "arrow.up.right"))")
-                            .fontWeight(.semibold)
-                    }
-                    .foregroundStyle(ExpCalcStyle.green)
-                }
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
         }
         .disabled(form.operation != nil)
+    }
+
+    private func consent(_ accepted: Binding<Bool>, id: String, prefix: String, document: String, path: String) -> some View {
+        HStack(spacing: 12) {
+            Toggle("\(prefix) \(document)", isOn: accepted)
+                .labelsHidden()
+                .accessibilityLabel("\(prefix) \(document)")
+                .accessibilityIdentifier(id)
+                .tint(ExpCalcStyle.green)
+                .fixedSize()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(prefix)
+                Link(destination: URL(string: "https://expotion.tech/\(path)")!) {
+                    Text("\(document) \(Image(systemName: "arrow.up.right"))")
+                        .fontWeight(.medium)
+                        .foregroundStyle(ExpCalcStyle.green)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
     }
 
     @ViewBuilder private var destinationLabel: some View {
@@ -265,14 +290,20 @@ struct EmailLoginSheet: View {
                 if expiresAt <= now {
                     Text("Срок действия кода истёк. Запросите новый код.")
                         .font(.footnote).foregroundStyle(.red)
+                } else if form.requiredConsents != nil {
+                    ExpPrimaryButton(title: "Войти", diameter: 50) { submit(.code) }
+                        .disabled(!form.canSubmit(.code, at: now))
+                        .accessibilityIdentifier("login.submit")
                 } else if form.completeCode && form.operation == nil {
                     Button("Войти") { submit(.code) }.disabled(!form.canSubmit(.code, at: now))
                 }
-                Button(wait > 0 ? "Отправить ещё раз через \(wait) с" : "Отправить код ещё раз") {
-                    submit(.email)
+                if form.requiredConsents == nil || expiresAt <= now {
+                    Button(wait > 0 ? "Отправить ещё раз через \(wait) с" : "Отправить код ещё раз") {
+                        submit(.email)
+                    }
+                    .disabled(!form.canSubmit(.email, at: now))
+                    .accessibilityIdentifier("login.resend")
                 }
-                .disabled(!form.canSubmit(.email, at: now))
-                .accessibilityIdentifier("login.resend")
             } else {
                 ExpPrimaryButton(title: wait > 0 ? "Отправить через \(wait) с" : "Получить код", diameter: 50) {
                     submit(.email)
