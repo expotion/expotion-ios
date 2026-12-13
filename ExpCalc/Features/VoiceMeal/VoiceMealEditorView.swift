@@ -185,7 +185,7 @@ struct VoiceMealEditorView: View {
                 Button {
                     model.parsing = true
                 } label: {
-                    Text(model.parsing ? "Разбираю…" : "Разобрать текст")
+                    Label(model.parsing ? "Разбираю…" : "Разобрать текст", fixedSymbol: "text.magnifyingglass", size: 13)
                         .frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.glass)
@@ -218,7 +218,7 @@ struct VoiceMealEditorView: View {
             Button {
                 selecting = Selection(id: UUID(), query: "", candidates: [], adding: true)
             } label: {
-                Text("Добавить продукт").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 34)
+                Label("Добавить продукт", fixedSymbol: "plus", size: 13).fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(.glass)
             .tint(.primary)
@@ -235,7 +235,7 @@ struct VoiceMealEditorView: View {
         Button {
             model.supplement()
         } label: {
-            Text("Дополнить").frame(maxWidth: .infinity, minHeight: 34)
+            Label("Дополнить", fixedSymbol: "waveform", size: 13).frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.glass)
         .tint(.primary)
@@ -243,7 +243,7 @@ struct VoiceMealEditorView: View {
         Button {
             Task { await save() }
         } label: {
-            Text(model.saving ? "Сохраняю…" : (onCollect == nil ? "Сохранить" : "В список"))
+            Label(model.saving ? "Сохраняю…" : (onCollect == nil ? "Сохранить" : "В список"), fixedSymbol: "checkmark", size: 13)
                 .fontWeight(.semibold)
                 .frame(maxWidth: .infinity, minHeight: 34)
         }

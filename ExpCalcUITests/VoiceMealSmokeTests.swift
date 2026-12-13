@@ -51,6 +51,6 @@ final class VoiceMealSmokeTests: XCTestCase {
         app.buttons["food.close"].tap()
         app.buttons["Найти продукт"].tap()
         XCTAssertTrue(app.staticTexts["Выбор продукта"].waitForExistence(timeout: 4))
-        XCTAssertEqual(app.textFields["Поиск продукта"].value as? String, "Чебупели")
+        XCTAssertEqual(app.textFields["meal.product.lookup"].value as? String, "Чебупели")
     }
 }

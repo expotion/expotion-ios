@@ -75,7 +75,14 @@ struct VoiceProductCard: View {
     }
 
     private func control(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
-        ExpIconButton(title: title, icon: symbol, size: ExpCalcStyle.dayControlSize, action: action)
+        Button(action: action) {
+            ExpSymbol(symbol, size: 13, weight: .semibold)
+                .frame(width: ExpCalcStyle.dayControlSize, height: ExpCalcStyle.dayControlSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel(title)
     }
 }
 

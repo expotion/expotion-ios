@@ -27,6 +27,7 @@ struct MealProductPicker: View {
                     ExpSymbol("magnifyingglass").foregroundStyle(.secondary)
                     TextField("Поиск продукта", text: $model.query)
                         .submitLabel(.search)
+                        .accessibilityIdentifier("meal.product.lookup")
                 }
                 .expInputSurface()
 
