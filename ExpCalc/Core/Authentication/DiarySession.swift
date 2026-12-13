@@ -135,10 +135,14 @@ final class DiarySession {
         }
     }
 
-    func request(_ email: String) async throws -> Int {
-        let retry = try await api.authRepository.requestCode(email: email)
+    func requiredConsents(_ email: String) async throws -> EmailConsents {
+        try await api.authRepository.requiredConsents(email: email)
+    }
+
+    func request(_ email: String, _ consents: EmailConsents = .init()) async throws -> Int {
+        let retry = try await api.authRepository.requestCode(email: email, consents: consents)
         try Task.checkCancellation()
-        let pending = PendingLogin.issued(to: email, at: .now, retryAfter: retry)
+        let pending = PendingLogin.issued(to: email, at: .now, retryAfter: retry, consents: consents)
         try persistence.saveChallenge(pending)
         pendingLogin = pending
         return retry

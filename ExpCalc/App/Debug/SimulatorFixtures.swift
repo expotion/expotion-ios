@@ -56,6 +56,11 @@ private final class FixtureStore: @unchecked Sendable {
         id: "barcode-short", name: "Короткий штрихкод", barcode: "00123456", caloriesPer100g: 80
     )
     private var sessions: [String: User] = [:]
+    private var consentedChallenges: Set<String> = []
+    private var pendingConsents = [
+        "consent@example.invalid": ["terms": "v1", "personalData": "v2"],
+        "partial@example.invalid": ["personalData": "v2"]
+    ]
     private var linkedGuests: [String: String] = [:]
     private var products: [String: Product] = [:]
     private var added: [Entry] = []
@@ -109,19 +114,38 @@ private final class FixtureStore: @unchecked Sendable {
                 return (200, Data(#"{"ok":true}"#.utf8))
             case ("POST", "/api/auth"):
                 return (426, Data())
-            case ("POST", "/api/auth/guest"), ("POST", "/api/auth/email/request"), ("POST", "/api/auth/email/verify"):
+            case ("POST", "/api/auth/guest"), ("POST", "/api/auth/email/consents"),
+                 ("POST", "/api/auth/email/request"), ("POST", "/api/auth/email/verify"):
                 guard request.value(forHTTPHeaderField: "x-user-id") == nil else { return (400, Data()) }
-                let body = try JSONDecoder().decode([String: String].self, from: requestBytes(request))
+                guard let payload = try JSONSerialization.jsonObject(with: requestBytes(request)) as? [String: Any] else {
+                    return (400, Data())
+                }
+                let body = payload.compactMapValues { $0 as? String }
                 if body["email"] == "upgrade@example.invalid" { return (426, Data()) }
+                if url.path.hasSuffix("/consents") {
+                    guard payload.count == 1, let email = body["email"] else { return (400, Data()) }
+                    return (200, try encoder.encode(["requiredConsents": pendingConsents[email] ?? [:]]))
+                }
                 if url.path.hasSuffix("/request") {
-                    guard body.count == 1, body["email"] != nil else { return (400, Data()) }
-                    if body["email"] == "limited@example.invalid" {
+                    guard payload.count == 2, let email = body["email"],
+                          let supplied = payload["consents"] as? [String: String] else { return (400, Data()) }
+                    if email == "limited@example.invalid" {
                         return (429, Data(#"{"error":"retry","retryAfter":27}"#.utf8))
                     }
-                    return (200, Data(#"{"ok":true,"retryAfter":60}"#.utf8))
+                    let required = pendingConsents[email] ?? [:]
+                    guard supplied == required else {
+                        return (409, try encoder.encode(["requiredConsents": required]))
+                    }
+                    consentedChallenges.insert(email)
+                    return (200, Data(#"{"ok":true,"retryAfter":60,"consentFlow":2}"#.utf8))
+                }
+                guard payload["consents"] == nil else { return (400, Data()) }
+                if let email = body["email"], pendingConsents[email] != nil, !consentedChallenges.contains(email) {
+                    return (400, Data())
                 }
                 if body["guestToken"] == nil, url.path.hasSuffix("/verify"), body["code"] == "012345",
                    let email = body["email"], header == nil {
+                    pendingConsents.removeValue(forKey: email)
                     return try issue(User(id: "fixture-account", email: email))
                 }
                 guard let token = body["guestToken"], token.count == 64,
@@ -140,6 +164,7 @@ private final class FixtureStore: @unchecked Sendable {
                 if let owner = linkedGuests[token], owner != email { return (409, Data()) }
                 let first = linkedGuests[token] == nil
                 if first && sessions[header ?? ""]?.id != "guest-" + String(token.prefix(12)) { return (401, Data()) }
+                pendingConsents.removeValue(forKey: email)
                 sessions.removeValue(forKey: header ?? "")
                 linkedGuests[token] = email
                 if first && email == "lost@example.invalid" { throw URLError(.networkConnectionLost) }

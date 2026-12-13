@@ -22,10 +22,23 @@ struct AuthRepository: Sendable {
         return response
     }
 
-    func requestCode(email: String) async throws -> Int {
-        struct Response: Decodable { let ok: Bool; let retryAfter: Int? }
-        let response: Response = try await http.sendJSON("auth/email/request", method: "POST", body: ["email": email])
+    func requiredConsents(email: String) async throws -> EmailConsents {
+        struct Response: Decodable { let requiredConsents: EmailConsents }
+        let response: Response = try await http.sendJSON("auth/email/consents", method: "POST", body: ["email": email])
+        let required = response.requiredConsents
+        guard required.terms != "", required.personalData != "" else { throw APIError.invalidResponse }
+        return required
+    }
+
+    func requestCode(email: String, consents: EmailConsents) async throws -> Int {
+        struct Request: Encodable { let email: String; let consents: EmailConsents }
+        struct Response: Decodable { let ok: Bool; let retryAfter: Int?; let consentFlow: Int? }
+        let response: Response = try await http.sendJSON("auth/email/request", method: "POST",
+                                                     body: Request(email: email, consents: consents))
         guard response.ok else { throw APIError.invalidResponse }
+        guard response.consentFlow == 2 else {
+            throw APIError.failed(status: 426, message: "Проверка согласий временно недоступна. Попробуйте позже.")
+        }
         return max(1, response.retryAfter ?? HTTPPolicy.defaultResendInterval)
     }
 
@@ -39,6 +52,12 @@ struct AuthRepository: Sendable {
         }
         return response
     }
+}
+
+/// Omitted keys mean the user has made no decision about that document in this request.
+struct EmailConsents: Codable, Equatable, Sendable {
+    var terms: String?
+    var personalData: String?
 }
 
 private struct UserEnvelope: Decodable { let user: User }

@@ -101,7 +101,7 @@ private struct SessionView: View {
             await SessionSync.runWhileActive(session)
         }
         .sheet(isPresented: $login, onDismiss: session.cancelLogin) {
-            EmailLoginSheet(request: session.request, verify: session.verify, initialEmail: session.loginEmail,
+            EmailLoginSheet(lookup: session.requiredConsents, request: session.request, verify: session.verify, initialEmail: session.loginEmail,
                             pending: session.pendingLogin, cancelPending: session.cancelLogin)
         }
     }

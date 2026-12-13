@@ -70,15 +70,50 @@ final class GuestLoginTests: XCTestCase {
         email.tap()
         email.typeText(address)
         let submit = app.buttons["login.submit"]
-        let agreement = app.switches["login.agree"].firstMatch
-        XCTAssertTrue(agreement.waitForExistence(timeout: 5))
-        XCTAssertTrue(submit.exists)
-        XCTAssertFalse(submit.isEnabled)
-        let control = agreement.switches.firstMatch
-        (control.exists ? control : agreement).tap()
-        XCTAssertTrue(submit.isEnabled)
+        XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        XCTAssertFalse(app.switches["login.terms"].firstMatch.exists)
+        XCTAssertFalse(app.switches["login.personalData"].firstMatch.exists)
         submit.tap()
         XCTAssertTrue(app.textFields["login.code"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func toggle(_ agreement: XCUIElement) {
+        let control = agreement.switches.firstMatch
+        (control.exists ? control : agreement).tap()
+    }
+
+    @MainActor
+    func testOnlyMissingPersonalDataConsentIsShown() {
+        let app = openGuestLogin(suite: UUID())
+        let email = app.textFields["login.email"]
+        email.tap()
+        email.typeText("partial@example.invalid")
+        let privacy = app.switches["login.personalData"].firstMatch
+        XCTAssertTrue(privacy.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.switches["login.terms"].firstMatch.exists)
+        let submit = app.buttons["login.submit"]
+        XCTAssertFalse(submit.isEnabled)
+        toggle(privacy)
+        XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+
+        // Changing the address must discard checks made for another account.
+        email.tap()
+        email.typeText("x")
+        XCTAssertTrue(privacy.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        email.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(privacy.waitForExistence(timeout: 8))
+        XCTAssertFalse(submit.isEnabled)
+        toggle(privacy)
+        XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        submit.tap()
+        let code = app.textFields["login.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 8))
+        XCTAssertFalse(privacy.exists)
+        code.tap()
+        code.typeText("012345")
+        XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 8))
     }
 
     @MainActor
@@ -212,7 +247,28 @@ final class GuestLoginTests: XCTestCase {
         XCTAssertFalse(account.exists)
         login.tap()
 
-        requestCode("qa@example.invalid", in: app)
+        XCTAssertTrue(email.waitForExistence(timeout: 8))
+        email.tap()
+        email.typeText("consent@example.invalid")
+        let terms = app.switches["login.terms"].firstMatch
+        let privacy = app.switches["login.personalData"].firstMatch
+        XCTAssertTrue(terms.waitForExistence(timeout: 8))
+        XCTAssertTrue(privacy.waitForExistence(timeout: 8))
+        XCTAssertLessThan(terms.frame.midY, privacy.frame.midY)
+        let submit = app.buttons["login.submit"]
+        XCTAssertTrue(submit.exists)
+        XCTAssertFalse(submit.isEnabled)
+        capture(app, name: "Два согласия перед отправкой кода")
+        toggle(terms)
+        XCTAssertFalse(submit.isEnabled)
+        toggle(privacy)
+        XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        toggle(terms)
+        XCTAssertFalse(submit.isEnabled)
+        toggle(terms)
+        XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        submit.tap()
+        XCTAssertTrue(app.textFields["login.code"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["login.gmail"].exists)
 
         let code = app.textFields["login.code"]
@@ -222,6 +278,8 @@ final class GuestLoginTests: XCTestCase {
         code.tap()
         code.typeText("01234")
         XCTAssertTrue(code.exists)
+        XCTAssertFalse(app.switches["login.terms"].firstMatch.exists)
+        XCTAssertFalse(app.switches["login.personalData"].firstMatch.exists)
         code.typeText("5")
         XCTAssertTrue(code.waitForNonExistence(timeout: 8))
         XCTAssertTrue(app.buttons["diary.calorieGoal"].waitForExistence(timeout: 8))

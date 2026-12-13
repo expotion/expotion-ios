@@ -37,6 +37,31 @@ struct DiarySessionTests {
         }
     }
 
+    @Test func consentsPrecedeGuestTransfer() async throws {
+        try await isolated { make, _ in
+            let session = make()
+            await session.start()
+            let guest = try #require(session.userID)
+            let email = "consent@example.invalid"
+            let required = try await session.requiredConsents(email)
+            #expect(required == EmailConsents(terms: "v1", personalData: "v2"))
+            do {
+                _ = try await session.request(email)
+                Issue.record("Missing consents")
+            } catch APIError.failed(status: 409, message: _) {}
+            #expect(session.pendingLogin == nil)
+            _ = try await session.request(email, required)
+            let resumed = make()
+            await resumed.start()
+            #expect(resumed.userID == guest)
+            #expect(resumed.pendingLogin?.consents == required)
+            try await resumed.verify(email, "012345")
+            #expect(resumed.account?.email == email)
+            #expect(resumed.pendingLogin == nil)
+            #expect(try await resumed.requiredConsents(email) == EmailConsents())
+        }
+    }
+
     @Test func guestRestartAndRepeatLogin() async throws {
         try await isolated { make, defaults in
             let first = make()

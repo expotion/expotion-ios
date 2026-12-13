@@ -2,7 +2,8 @@ import ExpotionDesign
 import SwiftUI
 
 struct EmailLoginSheet: View {
-    let request: @MainActor (String) async throws -> Int
+    let lookup: @MainActor (String) async throws -> EmailConsents
+    let request: @MainActor (String, EmailConsents) async throws -> Int
     let verify: @MainActor (String, String) async throws -> Void
 
     let initialEmail: String
@@ -49,6 +50,20 @@ struct EmailLoginSheet: View {
                     Text("Пришлём код для входа в Expotion")
                         .foregroundStyle(.secondary).padding(.top, 6)
                     emailInput.padding(.top, 18)
+                    if let required = form.requiredConsents, required != EmailConsents() {
+                        VStack(spacing: 16) {
+                            if required.terms != nil {
+                                consent($form.termsAccepted, id: "login.terms", prefix: "Я согласен с условиями",
+                                        document: "пользовательского соглашения", path: "terms")
+                            }
+                            if required.personalData != nil {
+                                consent($form.personalDataAccepted, id: "login.personalData", prefix: "Я согласен на",
+                                        document: "обработку персональных данных", path: "privacy")
+                            }
+                        }
+                        .disabled(form.operation != nil)
+                        .padding(.top, 16)
+                    }
                 } else {
                     Text("Отправили 6 цифр на").foregroundStyle(.secondary).padding(.top, 6)
                     ViewThatFits(in: .horizontal) {
@@ -89,7 +104,12 @@ struct EmailLoginSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Color(uiColor: .systemBackground))
-        .presentationDetents([.height(398)])
+        .presentationDetents([.height(sheetHeight), .large])
+        .task(id: LookupKey(address: form.address, expiry: form.expiresAt, revision: form.revision)) {
+            guard form.expiresAt == nil, form.validEmail else { return }
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            await form.checkConsents(using: lookup)
+        }
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(form.verifying)
         .presentationCornerRadius(34)
@@ -108,6 +128,18 @@ struct EmailLoginSheet: View {
         .onChange(of: phase) { _, value in
             if value == .active { checkCopiedCode() }
         }
+    }
+
+    private struct LookupKey: Equatable {
+        let address: String
+        let expiry: Date?
+        let revision: Int
+    }
+
+    private var sheetHeight: CGFloat {
+        guard let required = form.requiredConsents else { return 398 }
+        let count = [required.terms, required.personalData].compactMap { $0 }.count
+        return 398 + CGFloat(count) * 55
     }
 
     private var emailInput: some View {
@@ -129,26 +161,30 @@ struct EmailLoginSheet: View {
             .padding(.horizontal, 14)
             .frame(minHeight: 53)
             .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 16))
-
-            HStack(spacing: 12) {
-                Toggle("Согласие с условиями", isOn: $form.agreed)
-                    .labelsHidden()
-                    .fixedSize()
-                    .accessibilityIdentifier("login.agree")
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Я согласен с условиями")
-                    Link(destination: URL(string: "https://expotion.tech/terms")!) {
-                        Text("пользовательского соглашения \(Image(systemName: "arrow.up.right"))")
-                            .fontWeight(.semibold)
-                    }
-                    .foregroundStyle(ExpCalcStyle.green)
-                }
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
         }
         .disabled(form.operation != nil)
+    }
+
+    private func consent(_ accepted: Binding<Bool>, id: String, prefix: String, document: String, path: String) -> some View {
+        HStack(spacing: 12) {
+            Toggle("\(prefix) \(document)", isOn: accepted)
+                .labelsHidden()
+                .accessibilityLabel("\(prefix) \(document)")
+                .accessibilityIdentifier(id)
+                .tint(ExpCalcStyle.green)
+                .fixedSize()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(prefix)
+                Link(destination: URL(string: "https://expotion.tech/\(path)")!) {
+                    Text("\(document) \(Image(systemName: "arrow.up.right"))")
+                        .fontWeight(.medium)
+                        .foregroundStyle(ExpCalcStyle.green)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
     }
 
     @ViewBuilder private var destinationLabel: some View {
@@ -273,6 +309,10 @@ struct EmailLoginSheet: View {
                 }
                 .disabled(!form.canSubmit(.email, at: now))
                 .accessibilityIdentifier("login.resend")
+            } else if form.lookupFailed {
+                ExpPrimaryButton(title: wait > 0 ? "Повторить через \(wait) с" : "Повторить проверку", diameter: 50) {
+                    form.retryLookup()
+                }.disabled(wait > 0)
             } else {
                 ExpPrimaryButton(title: wait > 0 ? "Отправить через \(wait) с" : "Получить код", diameter: 50) {
                     submit(.email)
