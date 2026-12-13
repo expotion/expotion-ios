@@ -154,6 +154,13 @@ final class GuestLoginTests: XCTestCase {
         capture(app, name: "Подсказка о синхронизации в дневнике")
         tip.tap()
         XCTAssertTrue(email.waitForExistence(timeout: 8))
+        let cancel = app.buttons["login.cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(cancel.frame.minY, app.frame.height * 0.1)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "CompactLogin"
+        shot.lifetime = .keepAlways
+        add(shot)
         app.buttons["login.cancel"].tap()
         XCTAssertTrue(email.waitForNonExistence(timeout: 5))
         XCTAssertTrue(close.waitForExistence(timeout: 5))

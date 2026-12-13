@@ -3,7 +3,6 @@ import ExpotionDesign
 
 struct GoalPaceView: View {
     let pace: GoalEstimate.Pace
-    let target: Double?
     let change: (Double) -> Void
     private let colors: [Color] = [.secondary, ExpCalcStyle.green, .orange, Color(red: 1, green: 0.35, blue: 0.13), .red]
 
@@ -43,13 +42,6 @@ struct GoalPaceView: View {
                     }.allowsHitTesting(false)
                 }
                 .accessibilityLabel("Темп изменения веса").accessibilityIdentifier("goals.speed")
-            if let days = pace.days(to: target),
-               let end = Calendar.current.date(byAdding: .day, value: days, to: .now) {
-                Text(target.map { "До \(GoalsEditorModel.text($0)) кг · \(days) дн." } ?? "На 1 кг · \(days) дн.")
-                    .expFont(.footnote, weight: .medium)
-                Text("По плану · " + end.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "ru_RU"))))
-                    .expFont(.caption).foregroundStyle(.secondary)
-            }
         }.padding(.vertical, 10)
     }
 }

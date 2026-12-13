@@ -10,6 +10,9 @@ struct TrackerView: View {
     var isLoginPresented = false
 
     @State private var onboardingKey: String?
+    // A one-launch preview never resets the account's existing goals or dismissal flag.
+    @MainActor private static var previewRequested = ProcessInfo.processInfo.arguments.contains("-expotionPreviewWelcome")
+    @State private var previewingWelcome = false
     #if DEBUG
     @MainActor private static var forceGoalSetup = ProcessInfo.processInfo.arguments.contains("-expcalcGoalSetupTest")
     #endif
@@ -96,6 +99,7 @@ struct TrackerView: View {
                 UserDefaults.standard.set(true, forKey: onboardingKey)
                 self.onboardingKey = nil
             }
+            previewingWelcome = false
             showPendingPresentation()
         }) {
             goalsEditor
@@ -233,13 +237,20 @@ struct TrackerView: View {
     }
 
     private var canOfferGoalSetup: Bool {
-        model.needsGoalSetup && onboardingKey == nil && scenePhase == .active &&
+        (model.needsGoalSetup || (Self.previewRequested && model.currentGoals != nil)) &&
+            !previewingWelcome && onboardingKey == nil && scenePhase == .active &&
             !isLoginPresented && !logout.signingOut && !logout.pendingLogout &&
             shortcuts.pending == nil && navigation.canPresentGoalSetup
     }
 
     private func offerGoalSetup() {
         guard canOfferGoalSetup, let userID = api.userID else { return }
+        if Self.previewRequested {
+            Self.previewRequested = false
+            previewingWelcome = true
+            navigation.isGoalsEditorOpen = true
+            return
+        }
         let key = "expcalc.goalSetup.dismissed.\(api.cacheEnvironment).\(userID)"
         let dismissed = UserDefaults.standard.bool(forKey: key)
         #if DEBUG
@@ -290,7 +301,7 @@ struct TrackerView: View {
 
     @ViewBuilder private var goalsEditor: some View {
         if let current = model.currentGoals {
-            GoalsEditorView(api: api, goals: current, onboarding: onboardingKey != nil) { updated in
+            GoalsEditorView(api: api, goals: current, onboarding: previewingWelcome || onboardingKey != nil) { updated in
                 model.apply(updated)
                 navigation.isGoalsEditorOpen = false
             }
