@@ -910,6 +910,28 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testEmptyFoodHistory() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-emptyHistoryFixture", "-expcalc.proMode", "NO"]
+        app.launch()
+        app.buttons["meal.add.breakfast"].tap()
+        let empty = app.staticTexts["food.emptyHistory"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 8))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.lifetime = .keepAlways
+        shot.name = "EmptyHistory"
+        add(shot)
+        app.segmentedControls["food.onlyMine"].buttons["Мои"].tap()
+        XCTAssertTrue(empty.waitForNonExistence(timeout: 3))
+        app.segmentedControls["food.onlyMine"].buttons["Все"].tap()
+        XCTAssertTrue(empty.waitForExistence(timeout: 3))
+        let field = app.textFields["foodSearch"]
+        field.tap()
+        field.typeText("grech")
+        XCTAssertTrue(empty.waitForNonExistence(timeout: 3))
+    }
+
+    @MainActor
     func testStandardModeSearchAndProPreference() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -89,7 +89,7 @@ struct GoalsEditorView: View {
     }
 
     @ViewBuilder private var welcome: some View {
-        GoalWelcomeArt().frame(width: 130, height: 98).padding(.top, -12)
+        IllustrationSprite(art: .welcome).frame(width: 130, height: 98).padding(.top, -12)
         Text("Есть инфа?").expFont(.title2, weight: .bold)
         Text("Знаете свою дневную норму калорий, белков, жиров и углеводов? Введите её или рассчитайте вместе с нами.")
             .expFont(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
