@@ -127,17 +127,12 @@ struct RecipeEditorModelTests {
         #expect(editor.ingredients.isEmpty)
     }
 
-    @Test func pickerHidesStaleResultsAndResolvesOnlyCatalogProducts() async {
+    @Test func resolvesOnlyCatalogProducts() async throws {
         let product = Product(id: "catalog:42", name: "Продукт", barcode: "42")
-        let picker = MealProductPickerModel(products: Lookup(), initialQuery: " Продукт ", initialProducts: [product])
-        #expect(picker.visibleResults == [product])
-        picker.query = "Другая строка"
-        #expect(picker.visibleResults.isEmpty)
-        let resolved = await picker.select(product)
-        #expect(resolved?.id == "42")
+        let resolved = try await materializeMealProduct(product, products: Lookup())
+        #expect(resolved.id == "42")
         let local = Product(id: "own", name: "Мой продукт", barcode: "42")
-        let selected = await picker.select(local)
+        let selected = try await materializeMealProduct(local, products: Lookup())
         #expect(selected == local)
-        #expect(!picker.resolving)
     }
 }
