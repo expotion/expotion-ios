@@ -325,10 +325,11 @@ struct AddFoodView: View {
             HStack(spacing: 6) {
                 ExpSymbol(action.symbol, size: 17, weight: .medium)
                 Text(title)
-                    .expFont(.subheadline, weight: .semibold)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .expFont(.footnote, weight: .semibold)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.9)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.minimumTapSize)
             .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
             .contentShape(Rectangle())
