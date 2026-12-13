@@ -1,7 +1,7 @@
 import Foundation
 
 enum VoiceFoodInput: Sendable {
-    case transcript(String, partial: Bool)
+    case transcript(String, requestID: UUID? = nil)
     case audio(Data)
 }
 
@@ -14,8 +14,8 @@ extension VoiceMealRemote: VoiceFoodExtracting {
 
     func extract(_ input: VoiceFoodInput) async throws -> VoiceMeal {
         switch input {
-        case let .transcript(text, partial):
-            return try await parseVoiceMeal(transcript: text, partial: partial)
+        case let .transcript(text, requestID):
+            return try await parseVoiceMeal(transcript: text, requestID: requestID)
         case let .audio(data):
             return try await parseVoiceMeal(audio: data)
         }

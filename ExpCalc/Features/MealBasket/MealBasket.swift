@@ -8,6 +8,7 @@ final class MealBasket {
         let id = UUID()
         var product: Product
         var grams: Double
+        let sampleID: UUID?
 
         var calories: Double? {
             product.diaryNutrient(\.caloriesPer100g, grams: grams)
@@ -30,9 +31,11 @@ final class MealBasket {
         }
     }
 
-    func add(_ product: Product, grams: Double) {
+    private var savedEntries: [UUID: [String]] = [:]
+
+    func add(_ product: Product, grams: Double, sampleID: UUID? = nil) {
         guard !saving, grams.isFinite, grams > 0 else { return }
-        items.append(Item(product: product, grams: grams))
+        items.append(Item(product: product, grams: grams, sampleID: sampleID))
     }
 
     func update(_ id: UUID, grams: Double) {
@@ -47,22 +50,28 @@ final class MealBasket {
     }
 
     func save(api: APIClient, day: String, meal: MealType) async throws {
-        try await save { item in
+        try await saveEntries { item in
             let product = try await materializeMealProduct(item.product, api: api)
-            _ = try await api.diaryRepository.addEntry(productID: product.id, grams: item.grams, date: day, meal: meal)
+            return try await api.diaryRepository.addEntry(productID: product.id, grams: item.grams, date: day, meal: meal, voiceSampleID: item.sampleID).id
+        } confirm: { sampleID, entryIDs in
+            await api.voiceRemote.confirm(sampleID: sampleID, entryIDs: entryIDs)
         }
     }
 
     // Only confirmed rows leave the draft. A retry starts at the first unconfirmed row.
-    func save(using write: (Item) async throws -> Void) async throws {
+    func saveEntries(using write: (Item) async throws -> String,
+                     confirm: (UUID, [String]) async -> Void) async throws {
         guard !saving else { throw APIError.invalidRequest }
         saving = true
         defer { saving = false }
         while let item = items.first {
             try Task.checkCancellation()
-            try await write(item)
+            let entryID = try await write(item)
+            if let id = item.sampleID { savedEntries[id, default: []].append(entryID) }
             items.removeFirst()
         }
+        for (id, entries) in savedEntries { await confirm(id, entries) }
+        savedEntries.removeAll()
     }
 }
 

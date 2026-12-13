@@ -58,7 +58,7 @@ final class VoiceCaptureModel {
     func sampleLevels() async {
         guard let audio, let id = recordingID else { return }
         for await level in audio.levels {
-            guard !Task.isCancelled, recordingID == id else { return }
+            guard !Task.isCancelled, recordingID == id, self.audio != nil else { return }
             samples.append(CGFloat(level))
         }
     }
@@ -68,7 +68,7 @@ final class VoiceCaptureModel {
         let remaining = VoicePolicy.maximumRecordingDuration - Date().timeIntervalSince(startedAt)
         do { try await Task.sleep(for: .seconds(max(0, remaining))) }
         catch { return }
-        guard !Task.isCancelled, recordingID == id else { return }
+        guard !Task.isCancelled, recordingID == id, self.audio != nil else { return }
         finishRecording()
     }
 

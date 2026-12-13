@@ -24,7 +24,8 @@ final class VoiceMealEditorModel {
     var chosenMeal: MealType?
     var transcript = ""
     var committedText = ""
-    var transcriptChangedAt = ContinuousClock.now
+    @ObservationIgnored private var recordingRevision = 0
+    private var microphoneID: UUID?
     var reviewing = false
     var hasRecording = false
     var isDictating = false
@@ -44,6 +45,8 @@ final class VoiceMealEditorModel {
     }
 
     func supplement() {
+        microphoneID = nil
+        recordingRevision += 1
         previous = rows
         removed = [:]
         editedWeights = [:]
@@ -58,7 +61,7 @@ final class VoiceMealEditorModel {
     }
 
     var showSkeleton: Bool {
-        (isDictating || extracting || parsing) && rows.count == previous.count
+        (extracting || parsing) && rows.count == previous.count
     }
 
     var hasPrevious: Bool { !previous.isEmpty }
@@ -86,6 +89,8 @@ final class VoiceMealEditorModel {
     }
 
     func restart() {
+        microphoneID = nil
+        recordingRevision += 1
         previous = []
         removed = [:]
         editedWeights = [:]
@@ -106,6 +111,7 @@ final class VoiceMealEditorModel {
     }
 
     func parseText() async {
+        microphoneID = nil
         defer { parsing = false }
         error = nil
         let text = typedText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -118,43 +124,22 @@ final class VoiceMealEditorModel {
     }
 
     func updateTranscript(_ text: String, _ stableText: String, _ isFinal: Bool) {
+        if !isDictating && !isFinal {
+            recordingRevision += 1
+            microphoneID = UUID()
+        }
+        if isFinal && text.isEmpty { microphoneID = nil }
         hasRecording = !isFinal || !text.isEmpty
         isDictating = !isFinal
         committedText = stableText
         if transcript != text {
             transcript = text
-            transcriptChangedAt = .now
+            recordingRevision += 1
         }
         if text.isEmpty { rows = previous }
     }
 
-    func previewProducts() async {
-        var lastAttempt = ""
-        var nextRequest = ContinuousClock.now
-        while !Task.isCancelled, isDictating {
-            do { try await Task.sleep(for: VoicePolicy.transcriptCheckInterval) }
-            catch { return }
-
-            // Use the latest phrase after a pause, or the stable prefix if speech continues.
-            let settled = transcriptChangedAt.duration(to: .now) >= VoicePolicy.speechPause
-            let draft = (settled ? transcript : committedText).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard .now >= nextRequest, !draft.isEmpty, draft != lastAttempt else { continue }
-            lastAttempt = draft
-            nextRequest = .now + VoicePolicy.minimumPreviewInterval
-            do {
-                let result = try await extractor.extract(.transcript(draft, partial: true))
-                try Task.checkCancellation()
-                guard isDictating, !transcript.isEmpty else { return }
-                applyItems(result.items)
-            } catch is CancellationError {
-                return
-            } catch {
-                // Keep listening. A new phrase or the final pass can still succeed.
-            }
-        }
-    }
-
-    private func applyItems(_ items: [VoiceMealItem]) {
+    private func applyItems(_ items: [VoiceMealItem], sampleID: UUID? = nil) {
         let kept = Set(previous.map(\.id))
         var counts = removed
         let visible = items.filter { item in
@@ -168,6 +153,7 @@ final class VoiceMealEditorModel {
         let merged = VoiceRow.merge(visible, preserving: rows.filter { !kept.contains($0.id) })
         rows = base + merged.map { item in
             var row = item
+            row.sampleID = sampleID
             if let grams = editedWeights[row.id] { row.grams = grams }
             return row
         }
@@ -175,21 +161,25 @@ final class VoiceMealEditorModel {
     }
 
     func recognize(_ data: Data?) async throws {
+        guard !extracting else { throw CancellationError() }
         extracting = true
         isDictating = false
         defer { extracting = false }
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let revision = recordingRevision
         let response: VoiceMeal
         if !text.isEmpty {
-            response = try await extractor.extract(.transcript(text, partial: false))
+            response = try await extractor.extract(.transcript(text, requestID: microphoneID))
         } else if let data {
             response = try await extractor.extract(.audio(data))
         } else {
             throw MealEntryError.emptyRecording
         }
         try Task.checkCancellation()
+        guard revision == recordingRevision else { throw CancellationError() }
+        let sampleID = microphoneID != nil && !text.isEmpty ? response.sampleId.flatMap(UUID.init(uuidString:)) : nil
         transcript = response.transcript
-        applyItems(response.items)
+        applyItems(response.items, sampleID: sampleID)
         guard !rows.isEmpty else { throw MealEntryError.emptyRecording }
         reviewing = true
     }
@@ -227,7 +217,7 @@ final class VoiceMealEditorModel {
 
     enum SaveResult {
         case pending
-        case collected([(Product, Double)])
+        case collected([(Product, Double, UUID?)])
         case saved
     }
 
@@ -238,7 +228,7 @@ final class VoiceMealEditorModel {
         defer { saving = false }
         let meal = chosenMeal ?? initialMeal ?? MealType.inferred(at: .now)
         chosenMeal = meal
-        var collected: [(Product, Double)] = []
+        var collected: [(Product, Double, UUID?)] = []
         for row in pendingRows {
             guard let index = rows.firstIndex(where: { $0.id == row.id }), let weight = row.weight, let selected = row.product else { continue }
             rows[index].error = nil
@@ -246,11 +236,11 @@ final class VoiceMealEditorModel {
                 let product = try await writer.resolve(product: selected)
                 rows[index].product = product
                 if collecting {
-                    collected.append((product, weight))
+                    collected.append((product, weight, row.sampleID))
                     continue
                 }
-                try await writer.record(product: product, grams: weight, day: day, meal: meal)
-                rows[index].saved = true
+                let entryID = try await writer.record(product: product, grams: weight, day: day, meal: meal, sampleID: row.sampleID)
+                rows[index].entryID = entryID
             } catch {
                 guard !ConnectionRegion.needsCheck(error) else { return .pending }
                 rows[index].error = ConnectionRegion.inlineMessage(for: error)
@@ -261,7 +251,19 @@ final class VoiceMealEditorModel {
             error = "Проверь продукты с ошибками и повтори."
             return .pending
         }
-        if pendingRows.isEmpty { return .saved }
+        if pendingRows.isEmpty {
+            // Each supplement is a separate dictation. Manual additions have no sample.
+            var entries: [UUID: [String]] = [:]
+            for row in rows {
+                if let sample = row.sampleID, let entry = row.entryID {
+                    entries[sample, default: []].append(entry)
+                }
+            }
+            for (sample, ids) in entries {
+                await writer.confirm(sampleID: sample, entryIDs: ids)
+            }
+            return .saved
+        }
         error = "Сохранено \(rows.count - pendingRows.count) из \(rows.count). Проверь ошибки и повтори."
         return .pending
     }

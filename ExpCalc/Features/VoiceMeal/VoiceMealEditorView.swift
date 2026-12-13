@@ -7,7 +7,7 @@ struct VoiceMealEditorView: View {
     let initialMeal: MealType?
     let onSaved: () -> Void
     let pendingItems: [MealBasket.Item]
-    var onCollect: (([(Product, Double)]) -> Void)? = nil
+    var onCollect: (([(Product, Double, UUID?)]) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -16,7 +16,7 @@ struct VoiceMealEditorView: View {
     @State private var selecting: Selection?
 
     init(api: APIClient, day: String, initialMeal: MealType? = nil, onSaved: @escaping () -> Void,
-         pendingItems: [MealBasket.Item] = [], onCollect: (([(Product, Double)]) -> Void)? = nil) {
+         pendingItems: [MealBasket.Item] = [], onCollect: (([(Product, Double, UUID?)]) -> Void)? = nil) {
         self.pendingItems = pendingItems
         self.api = api
         self.day = day
@@ -82,9 +82,6 @@ struct VoiceMealEditorView: View {
         }
         .presentationBackground(ExpCalcStyle.canvas)
         .presentationDetents([.large])
-        .task(id: model.isDictating) {
-            if model.isDictating { await model.previewProducts() }
-        }
         .sheet(item: $selecting) { selection in
             let diary = PortionDiary(api: api, day: day, pending: pendingItems)
             if let product = selection.editing {

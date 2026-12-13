@@ -9,7 +9,9 @@ struct VoiceRow: Identifiable {
     var cookingMethod: String?
     var product: Product?
     var searchedName: String?
-    var saved = false
+    var sampleID: UUID?
+    var entryID: String?
+    var saved: Bool { entryID != nil }
     var error: String?
 
     var amount: Double? { positiveAmount(quantity) }

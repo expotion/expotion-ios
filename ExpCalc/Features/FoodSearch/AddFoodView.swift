@@ -200,7 +200,7 @@ struct AddFoodView: View {
             }
         case .voice:
             VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, pendingItems: basket.items, onCollect: { items in
-                for (product, grams) in items { basket.add(product, grams: grams) }
+                for (product, grams, sampleID) in items { basket.add(product, grams: grams, sampleID: sampleID) }
                 navigation.sheet = nil
                 returnToSearch()
             })

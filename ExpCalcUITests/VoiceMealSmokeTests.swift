@@ -23,11 +23,12 @@ final class VoiceMealSmokeTests: XCTestCase {
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Запись голосом"].exists)
         XCTAssertFalse(app.buttons["Начать запись"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["Определяем продукт"].firstMatch.waitForExistence(timeout: 3))
-        let glow = XCTAttachment(screenshot: app.screenshot())
-        glow.name = "VoiceGlow"
-        glow.lifetime = .keepAlways
-        add(glow)
+        XCTAssertFalse(app.descendants(matching: .any)["Определяем продукт"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Убрать продукт"].exists)
+        let recording = XCTAttachment(screenshot: app.screenshot())
+        recording.name = "VoiceLocalOnly"
+        recording.lifetime = .keepAlways
+        add(recording)
     }
 
     @MainActor
