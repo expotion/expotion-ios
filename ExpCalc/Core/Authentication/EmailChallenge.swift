@@ -8,10 +8,11 @@ struct EmailChallenge: Codable, Equatable, Sendable {
     let email: String
     let expiresAt: Date
     let resendAt: Date
+    let consents: EmailConsents?
 
-    static func issued(to email: String, at date: Date, retryAfter seconds: Int) -> Self {
+    static func issued(to email: String, at date: Date, retryAfter seconds: Int, consents: EmailConsents? = nil) -> Self {
         Self(email: email, expiresAt: date.addingTimeInterval(lifetime),
-             resendAt: date.addingTimeInterval(TimeInterval(seconds)))
+             resendAt: date.addingTimeInterval(TimeInterval(seconds)), consents: consents)
     }
 
     static func isCode(_ value: String) -> Bool {

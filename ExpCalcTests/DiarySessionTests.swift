@@ -43,22 +43,22 @@ struct DiarySessionTests {
             await session.start()
             let guest = try #require(session.userID)
             let email = "consent@example.invalid"
-            _ = try await session.request(email)
+            let required = try await session.requiredConsents(email)
+            #expect(required == EmailConsents(terms: "v1", personalData: "v2"))
             do {
-                try await session.verify(email, "012345")
+                _ = try await session.request(email)
                 Issue.record("Missing consents")
-            } catch let required as EmailConsents {
-                #expect(required == EmailConsents(terms: "v1", personalData: "v2"))
-                #expect(session.userID == guest)
-                #expect(!session.recovery)
-                let resumed = make()
-                await resumed.start()
-                #expect(resumed.userID == guest)
-                #expect(resumed.pendingLogin?.email == email)
-                try await resumed.verify(email, "012345", required)
-                #expect(resumed.account?.email == email)
-                #expect(resumed.pendingLogin == nil)
-            }
+            } catch APIError.failed(status: 409, message: _) {}
+            #expect(session.pendingLogin == nil)
+            _ = try await session.request(email, required)
+            let resumed = make()
+            await resumed.start()
+            #expect(resumed.userID == guest)
+            #expect(resumed.pendingLogin?.consents == required)
+            try await resumed.verify(email, "012345")
+            #expect(resumed.account?.email == email)
+            #expect(resumed.pendingLogin == nil)
+            #expect(try await resumed.requiredConsents(email) == EmailConsents())
         }
     }
 

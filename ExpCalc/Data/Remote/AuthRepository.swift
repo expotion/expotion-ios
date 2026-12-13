@@ -22,46 +22,40 @@ struct AuthRepository: Sendable {
         return response
     }
 
-    func requestCode(email: String) async throws -> Int {
+    func requiredConsents(email: String) async throws -> EmailConsents {
+        struct Response: Decodable { let requiredConsents: EmailConsents }
+        let response: Response = try await http.sendJSON("auth/email/consents", method: "POST", body: ["email": email])
+        let required = response.requiredConsents
+        guard required.terms != "", required.personalData != "" else { throw APIError.invalidResponse }
+        return required
+    }
+
+    func requestCode(email: String, consents: EmailConsents) async throws -> Int {
+        struct Request: Encodable { let email: String; let consents: EmailConsents }
         struct Response: Decodable { let ok: Bool; let retryAfter: Int?; let consentFlow: Int? }
-        let response: Response = try await http.sendJSON("auth/email/request", method: "POST", body: ["email": email])
+        let response: Response = try await http.sendJSON("auth/email/request", method: "POST",
+                                                     body: Request(email: email, consents: consents))
         guard response.ok else { throw APIError.invalidResponse }
-        guard response.consentFlow == 1 else {
+        guard response.consentFlow == 2 else {
             throw APIError.failed(status: 426, message: "Проверка согласий временно недоступна. Попробуйте позже.")
         }
         return max(1, response.retryAfter ?? HTTPPolicy.defaultResendInterval)
     }
 
-    func verify(email: String, code: String, guestToken: String?, consents: EmailConsents) async throws -> AuthSession {
-        struct Request: Encodable {
-            let email: String
-            let code: String
-            let guestToken: String?
-            let consents: EmailConsents
-        }
-        struct Response: Decodable {
-            let requiredConsents: EmailConsents?
-            let user: User?
-            let sessionToken: String?
-        }
+    func verify(email: String, code: String, guestToken: String?) async throws -> AuthSession {
         guard EmailChallenge.isCode(code) else { throw APIError.invalidRequest }
-        let body = Request(email: email, code: code, guestToken: guestToken, consents: consents)
-        let response: Response = try await http.sendJSON("auth/email/verify", method: "POST", body: body)
-        if let required = response.requiredConsents {
-            let versions = [required.terms, required.personalData].compactMap { $0 }
-            guard response.sessionToken == nil, !versions.isEmpty, versions.allSatisfy({ !$0.isEmpty }) else {
-                throw APIError.invalidResponse
-            }
-            throw required
+        var body = ["email": email, "code": code]
+        body["guestToken"] = guestToken
+        let response: AuthSession = try await http.sendJSON("auth/email/verify", method: "POST", body: body)
+        guard !response.user.id.isEmpty, !response.user.email.isEmpty, !response.sessionToken.isEmpty else {
+            throw APIError.invalidResponse
         }
-        guard let user = response.user, !user.id.isEmpty, !user.email.isEmpty,
-              let token = response.sessionToken, !token.isEmpty else { throw APIError.invalidResponse }
-        return AuthSession(user: user, sessionToken: token)
+        return response
     }
 }
 
 /// Omitted keys mean the user has made no decision about that document in this request.
-struct EmailConsents: Codable, Equatable, Sendable, Error {
+struct EmailConsents: Codable, Equatable, Sendable {
     var terms: String?
     var personalData: String?
 }
