@@ -52,7 +52,7 @@ final class VoiceMealEditorModel {
         committedText = ""
         error = nil
         hasRecording = false
-        usingVoice = false
+        usingVoice = true
         reviewing = false
         isDictating = false
     }

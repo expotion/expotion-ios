@@ -242,19 +242,16 @@ struct AddFoodView: View {
         VStack(spacing: 8) {
             if selectingForVoice {
                 FoodPageHeader(title: "Поиск продуктов") {
-                    FoodIconButton(title: "Создать продукт", icon: MealSearchAction.product.symbol) {
-                        perform(.product)
-                    }
-                    .accessibilityIdentifier("voice.createProduct")
-                    .disabled(scanner.resolving)
-                    FoodIconButton(title: "Создать блюдо", icon: MealSearchAction.recipe.symbol) {
-                        perform(.recipe)
-                    }
-                    .accessibilityIdentifier("voice.createRecipe")
-                    .disabled(scanner.resolving)
                     FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
                         .accessibilityIdentifier("voice.close")
                 }
+                .padding(.top, 8)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { voiceCreationActions }
+                    VStack(spacing: 8) { voiceCreationActions }
+                }
+                .padding(.horizontal, 18)
+                .disabled(scanner.resolving)
             } else if collecting {
                 MealSearchHeader(count: basket.items.count, meal: $meal, saving: basket.saving,
                                  showActions: !searching || !navigation.editedSearch || term.isEmpty, review: {
@@ -313,6 +310,30 @@ struct AddFoodView: View {
                 await Task.yield()
                 searching = true
             }
+    }
+
+    @ViewBuilder
+    private var voiceCreationActions: some View {
+        creationButton("Создать продукт", action: .product)
+            .accessibilityIdentifier("voice.createProduct")
+        creationButton("Создать блюдо", action: .recipe)
+            .accessibilityIdentifier("voice.createRecipe")
+    }
+
+    private func creationButton(_ title: String, action: MealSearchAction) -> some View {
+        Button { perform(action) } label: {
+            HStack(spacing: 6) {
+                ExpSymbol(action.symbol, size: 17, weight: .medium)
+                Text(title)
+                    .expFont(.subheadline, weight: .semibold)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.minimumTapSize)
+            .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func perform(_ action: MealSearchAction) {

@@ -71,7 +71,7 @@ struct VoiceMealEditorView: View {
                         onRecording: model.recognize
                     )
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, recordingInset)
                 .padding(.top, 14)
                 .padding(.bottom, 8)
             }
@@ -105,13 +105,19 @@ struct VoiceMealEditorView: View {
         .interactiveDismissDisabled(model.isDictating || model.saving || model.rows.contains { $0.saved })
     }
 
+    private let recordingInset: CGFloat = 16
+
     private var liveRecording: some View {
         VStack(spacing: 10) {
             ScrollView {
                 productList
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: model.recognitionRevision)
-                .padding(.vertical, 2)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: model.recognitionRevision)
+                    .padding(.horizontal, recordingInset)
+                    .padding(.top, 2)
+                    .padding(.bottom, recordingInset)
             }
+            // Leave room inside the scroll viewport for the halo on either side.
+            .padding(.horizontal, -recordingInset)
             .defaultScrollAnchor(.top, for: .alignment)
             .scrollBounceBehavior(.basedOnSize)
 
@@ -171,9 +177,6 @@ struct VoiceMealEditorView: View {
                     model.error = nil
                     model.usingVoice = true
                 }
-                if model.hasPrevious {
-                    Button("Вернуться к продуктам") { model.returnToReview() }
-                }
                 TextField("Например, рис 150 г и два яйца", text: $model.typedText, axis: .vertical)
                     .lineLimit(3...7)
                     .expInputSurface()
@@ -214,13 +217,9 @@ struct VoiceMealEditorView: View {
                 Text("Все строки удалены.").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
             }
-            Button {
+            secondaryAction("Добавить продукт", symbol: "plus") {
                 selecting = Selection(id: UUID(), query: "", adding: true)
-            } label: {
-                Label("Добавить продукт", fixedSymbol: "plus", size: 13).fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 34)
             }
-            .buttonStyle(.glass)
-            .tint(.primary)
             .disabled(model.saving)
             ViewThatFits(in: .horizontal) {
                 HStack { reviewActions }
@@ -231,13 +230,7 @@ struct VoiceMealEditorView: View {
 
     @ViewBuilder
     private var reviewActions: some View {
-        Button {
-            model.supplement()
-        } label: {
-            Label("Дополнить", fixedSymbol: "waveform", size: 13).frame(maxWidth: .infinity, minHeight: 34)
-        }
-        .buttonStyle(.glass)
-        .tint(.primary)
+        secondaryAction("Дополнить", symbol: "waveform", action: model.supplement)
         .disabled(model.saving || model.rows.contains { $0.saved })
         ExpPrimaryButton(
             title: model.saving ? "Сохраняю…" : (onCollect == nil ? "Сохранить" : "В список"),
@@ -246,6 +239,21 @@ struct VoiceMealEditorView: View {
             Task { await save() }
         }
         .disabled(!model.canSave)
+    }
+
+    private func secondaryAction(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                ExpSymbol(symbol, size: ExpCalcStyle.standardIconSize, weight: .semibold)
+                Text(title).expFont(.headline, weight: .semibold)
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.minimumTapSize)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityLabel(title)
     }
 
     private func save() async {

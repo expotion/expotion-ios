@@ -24,6 +24,10 @@ final class VoiceMealSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Запись голосом"].exists)
         XCTAssertFalse(app.buttons["Начать запись"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["Определяем продукт"].firstMatch.waitForExistence(timeout: 3))
+        let glow = XCTAttachment(screenshot: app.screenshot())
+        glow.name = "VoiceGlow"
+        glow.lifetime = .keepAlways
+        add(glow)
     }
 
     @MainActor
@@ -91,5 +95,13 @@ final class VoiceMealSmokeTests: XCTestCase {
         let grams = app.textFields["foodAmount"]
         XCTAssertTrue(grams.waitForExistence(timeout: 4))
         XCTAssertEqual(grams.value as? String, "40")
+        app.buttons["food.close"].tap()
+        let supplement = app.buttons["Дополнить"]
+        XCTAssertTrue(supplement.waitForExistence(timeout: 4))
+        XCTAssertEqual(supplement.frame.height, app.buttons["В список"].frame.height, accuracy: 0.5)
+        supplement.tap()
+        XCTAssertTrue(app.buttons["Остановить запись"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Записать голосом"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "Убрать продукт").count, 2)
     }
 }
