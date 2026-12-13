@@ -1,3 +1,4 @@
+import ExpotionDesign
 import SwiftUI
 import UIKit
 
@@ -10,15 +11,18 @@ struct MyDishSticker: View {
 }
 
 struct MyProductMark: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
+        let capHeight = UIFont.systemFont(ofSize: ExpTextStyle.headline.size(at: typeSize), weight: .semibold).capHeight
         OwnershipSticker(asset: "MyProductFrames")
-            .frame(width: 20, height: 20)
-            .alignmentGuide(.firstTextBaseline) { $0.height - 3 }
+            .frame(width: 14, height: 14)
+            .alignmentGuide(.firstTextBaseline) { ($0.height + capHeight) / 2 }
             .accessibilityLabel("Создано мной")
     }
 }
 
-// moe-motion.svg and ya-glow.svg sampled at 25 fps into 10 × 10 transparent atlases.
+// moe-motion.svg and dot.svg sampled at 25 fps into 10 × 10 transparent atlases.
 // Core Animation changes only the crop, without a display timer or view updates per row.
 private struct OwnershipSticker: UIViewRepresentable {
     let asset: String

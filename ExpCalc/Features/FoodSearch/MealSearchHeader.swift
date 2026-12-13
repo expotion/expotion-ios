@@ -101,14 +101,14 @@ struct MealSearchHeader: View {
         }
         .task(id: addition) {
             guard let addition else { return }
-            withAnimation(.easeOut(duration: 0.12)) { confirming = true }
+            withAnimation(.easeOut(duration: 0.144)) { confirming = true }
             do {
-                if !reduceMotion { try await Task.sleep(for: .milliseconds(45)) }
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.34)) {
+                if !reduceMotion { try await Task.sleep(for: .milliseconds(54)) }
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.408)) {
                     displayedCalories = addition.calories
                 }
-                try await Task.sleep(for: .milliseconds(610))
-                withAnimation(.easeInOut(duration: 0.2)) { confirming = false }
+                try await Task.sleep(for: .milliseconds(732))
+                withAnimation(.easeInOut(duration: 0.24)) { confirming = false }
                 self.addition = nil
                 displayedCalories = nil
             } catch { return } // A new addition takes over both buttons.
@@ -125,7 +125,7 @@ struct MealSearchHeader: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.45)
                         .frame(maxWidth: 32, maxHeight: 32)
-                        .foregroundStyle(ExpCalcStyle.green)
+                        .foregroundStyle(.primary)
                         .opacity(confirming ? 0 : 1)
                         .overlay {
                             ExpSymbol("checkmark", size: 19, weight: .bold)

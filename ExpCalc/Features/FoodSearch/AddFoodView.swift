@@ -279,29 +279,23 @@ struct AddFoodView: View {
                     navigation.sheet = .basket
                 }, finish: finishMeal, perform: perform)
                 HStack(spacing: 8) {
-                    if term.isEmpty {
-                        Text(model.onlyMine ? "Мои продукты и блюда" : "История продуктов")
-                            .expFont(.caption, weight: .medium)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(term.isEmpty ? (model.onlyMine ? "Мои продукты и блюда" : "История продуктов") : "Поиск")
+                        .expFont(.caption, weight: .medium)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("food.resultsHeading")
                     Spacer(minLength: 0)
-                    Menu {
-                        Picker("Автор", selection: $model.onlyMine) {
-                            Text("Все").tag(false)
-                            Text("Мои").tag(true)
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        ExpSymbol("ellipsis", size: 17, weight: .semibold)
-                            .foregroundStyle(model.onlyMine ? ExpCalcStyle.green : Color.primary)
-                            .frame(width: 44, height: 32)
-                            .contentShape(Rectangle())
+                    Picker("Автор", selection: $model.onlyMine) {
+                        Text("Все").tag(false)
+                        Text("Мои").tag(true)
                     }
-                    .accessibilityLabel("Фильтр продуктов")
-                    .accessibilityValue(model.onlyMine ? "Мои" : "Все")
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.mini)
+                    .frame(width: 126)
                     .accessibilityIdentifier("food.onlyMine")
                 }
                 .padding(.horizontal, 24)
+                .padding(.bottom, 3)
             } else {
                 FoodPageHeader(title: navigation.hasScrolledSearch ? nil : "Поиск продуктов") {
                     FoodIconButton(title: "Новый продукт", icon: "plus") {

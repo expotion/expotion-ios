@@ -44,12 +44,8 @@ final class RecipeOwnershipTests: XCTestCase {
         app.buttons["food.quick.add"].tap()
         XCTAssertTrue(app.buttons["food.basket.calories"].waitForExistence(timeout: 5))
 
-        let filter = app.buttons["food.onlyMine"]
-        XCTAssertTrue(filter.waitForExistence(timeout: 5))
-        filter.tap()
-        let mine = app.buttons["Мои"]
+        let mine = app.segmentedControls["food.onlyMine"].buttons["Мои"]
         XCTAssertTrue(mine.waitForExistence(timeout: 5))
-        capture(app, "Меню фильтра")
         mine.tap()
         let dish = app.buttons["food.result.mine"]
         XCTAssertTrue(dish.waitForExistence(timeout: 8))
@@ -88,7 +84,11 @@ final class RecipeOwnershipTests: XCTestCase {
     @MainActor
     func testOtherDishShowsIngredientsWithoutEditing() {
         let app = openSearch()
+        XCTAssertEqual(app.staticTexts["food.resultsHeading"].label, "История продуктов")
         app.textFields["foodSearch"].typeText("milk")
+        XCTAssertEqual(app.staticTexts["food.resultsHeading"].label, "Поиск")
+        XCTAssertTrue(app.segmentedControls["food.onlyMine"].buttons["Все"].isSelected)
+        capture(app, "Поиск с фильтром")
         let dish = app.buttons["food.result.shared"]
         XCTAssertTrue(dish.waitForExistence(timeout: 8))
         dish.tap()
