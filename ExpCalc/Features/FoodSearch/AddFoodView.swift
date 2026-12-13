@@ -25,6 +25,16 @@ struct AddFoodView: View {
     private var searchPrefix: String { productSearch?.rawValue ?? "food" }
     private let trackerSearch: TrackerSearchContext?
     private let diarySnapshot: FoodDiarySnapshot?
+    @State private var editedProducts: [String: Product] = [:]
+    private var currentSnapshot: FoodDiarySnapshot? {
+        guard let diarySnapshot else { return nil }
+        let rows = diarySnapshot.entries?.map { entry in
+            var row = entry
+            if let product = editedProducts[row.product.id] { row.product = product }
+            return row
+        }
+        return FoodDiarySnapshot(entries: rows, goals: diarySnapshot.goals)
+    }
     private let onScannerVisibility: (Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -116,8 +126,10 @@ struct AddFoodView: View {
                     sheetContent
                 }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .recipeUpdated)) { notification in
-            guard let product = notification.object as? Product else { return }
+        .onReceive(NotificationCenter.default.publisher(for: .foodProductUpdated)) { notification in
+            guard notification.object as? DiaryCache === api.diary,
+                  let product = notification.userInfo?["product"] as? Product else { return }
+            editedProducts[product.id] = product
             model.replaceProduct(product)
             basket.replaceProduct(product)
         }
@@ -233,7 +245,7 @@ struct AddFoodView: View {
         onClose: @escaping () -> Void
     ) -> some View {
         @Bindable var navigation = navigation
-        let diary = PortionDiary(api: api, day: day, snapshot: diarySnapshot, pending: basket.items)
+        let diary = PortionDiary(api: api, day: day, snapshot: currentSnapshot, pending: basket.items)
         return FoodAmountForm(
             product: product,
             title: "Порция",

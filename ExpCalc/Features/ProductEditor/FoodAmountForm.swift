@@ -10,6 +10,8 @@ struct FoodAmountForm: View {
     @State private var recipeFailure: String?
     @State private var retry = 0
     @State private var copySource: Product?
+    @State private var editingProduct: Product?
+    @State private var changedProducts: [String: Product] = [:]
     @State private var edited: Product?
     private var product: Product { edited ?? original }
     let title: String
@@ -82,6 +84,17 @@ struct FoodAmountForm: View {
             (product.recipeId == nil && product.isMine == nil && product.brand == "Домашнее блюдо")
     }
 
+    private var ownsProduct: Bool { !isDish && product.isMine == true }
+
+    private func openEditor() {
+        guard !saving else { return }
+        amountFocused = false
+        var source = product
+        source.serving = defaultServing
+        source.servings = servingOptions
+        if ownsProduct { editingProduct = source } else { copySource = source }
+    }
+
     private func editRecipe() {
         guard !saving, let recipe, recipe.product.isMine == true else { return }
         amountFocused = false
@@ -112,14 +125,9 @@ struct FoodAmountForm: View {
                         FoodProductTitle(product: product)
                         Spacer(minLength: 0)
                         if !isDish {
-                            ExpIconButton(title: "Редактировать копию продукта", icon: "pencil", size: ExpCalcStyle.dayControlSize) {
-                                amountFocused = false
-                                var source = product
-                                source.serving = defaultServing
-                                source.servings = servingOptions
-                                copySource = source
-                            }
-                            .accessibilityIdentifier("food.editCopy")
+                            ExpIconButton(title: ownsProduct ? "Редактировать продукт" : "Редактировать копию продукта",
+                                          icon: "pencil", size: ExpCalcStyle.dayControlSize, action: openEditor)
+                            .accessibilityIdentifier(ownsProduct ? "product.editPencil" : "food.editCopy")
                             .disabled(saving)
                         }
                     }
@@ -171,6 +179,15 @@ struct FoodAmountForm: View {
                     )
                 }
                 if isDish { composition }
+                if ownsProduct {
+                    Button(action: openEditor) {
+                        Label("Редактировать продукт", fixedSymbol: "pencil")
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(saving)
+                    .accessibilityIdentifier("product.edit")
+                }
                 if let onDelete {
                     Button(role: .destructive) { confirmingDelete = true } label: {
                         Text("Удалить").frame(maxWidth: .infinity, minHeight: 36)
@@ -187,9 +204,19 @@ struct FoodAmountForm: View {
         }
     }
 
+    private var recipeAction: (() -> Void)? {
+        guard recipe?.product.isMine == true else { return nil }
+        return { editRecipe() }
+    }
+
+    private var productAction: (() -> Void)? {
+        guard ownsProduct else { return nil }
+        return { openEditor() }
+    }
+
     private var page: some View {
         VStack(spacing: 8) {
-            FoodPageHeader(title: title, dish: isDish, editDish: recipe?.product.isMine == true ? { editRecipe() } : nil) {
+            FoodPageHeader(title: title, dish: isDish, editDish: recipeAction, editProduct: productAction) {
                 if let onBack {
                     FoodIconButton(title: backToDraft ? "Назад" : "Заменить", icon: backToDraft ? "chevron.left" : "arrow.left.arrow.right") {
                         draftMeal = chosenMeal
@@ -222,7 +249,6 @@ struct FoodAmountForm: View {
                 edited = updated.product
                 recipe = updated
                 editingRecipe = nil
-                NotificationCenter.default.post(name: .recipeUpdated, object: updated.product)
             }
         }
         .sheet(item: $ingredient) { line in
@@ -254,6 +280,22 @@ struct FoodAmountForm: View {
 
     var body: some View {
         recipePage
+        .sheet(item: $editingProduct) { source in
+            ProductEditorView(api: diary.api, day: diary.day, editing: source) { updated in
+                selection.resetServing()
+                edited = updated
+                editingProduct = nil
+            }
+            .presentationBackground(ExpCalcStyle.canvas)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .foodProductUpdated)) { event in
+            guard event.object as? DiaryCache === diary.api.diary,
+                  let value = event.userInfo?["product"] as? Product else { return }
+            changedProducts[value.id] = value
+            for index in dayEntries.indices where dayEntries[index].product.id == value.id {
+                dayEntries[index].product = value
+            }
+        }
         .sheet(item: $copySource) { source in
             ProductEditorView(api: diary.api, day: diary.day, copyFrom: source) { created in
                 if let onCopy { onCopy(created) } else { edited = created }
@@ -261,6 +303,7 @@ struct FoodAmountForm: View {
             }
             .presentationBackground(ExpCalcStyle.canvas)
         }
+        .onChange(of: original.id) { edited = nil }
         .onChange(of: product.id) { selection.resetServing() }
         .task(id: product.id) {
             guard let hydrated = await diary.details(for: product), !Task.isCancelled else { return }
@@ -280,7 +323,11 @@ struct FoodAmountForm: View {
             async let entries = diary.entries()
             async let goals = diary.goals()
             if let (result, targets) = try? await (entries, goals), !Task.isCancelled {
-                dayEntries = result.filter { $0.id != diary.excludedEntryID }
+                dayEntries = result.filter { $0.id != diary.excludedEntryID }.map { row in
+                    var entry = row
+                    if let updated = changedProducts[row.product.id] { entry.product = updated }
+                    return entry
+                }
                 dayGoals = targets
             }
         }

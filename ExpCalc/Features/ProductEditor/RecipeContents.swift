@@ -1,10 +1,6 @@
 import ExpotionDesign
 import SwiftUI
 
-extension Notification.Name {
-    static let recipeUpdated = Notification.Name("Expotion.recipeUpdated")
-}
-
 struct RecipeContents: View {
     let recipe: Recipe
     let open: (Recipe.Ingredient) -> Void

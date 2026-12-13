@@ -55,7 +55,7 @@ struct RecipeRepository: Sendable {
             recipe = result.recipe
             try? await OfflineRecipes.shared.remember(recipe, api: context)
         }
-        await LocalCatalog.shared.replace(id: recipe.product.id, with: recipe.product, api: context)
+        await context.applyProductEdit(recipe.product)
         return recipe
     }
 

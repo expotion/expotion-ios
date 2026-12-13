@@ -32,7 +32,7 @@ struct ConnectionSheet: View {
 
     var body: some View {
         Group {
-            if ConnectionPresenter.shared.isOffline {
+            if ConnectionPresenter.shared.isOffline && !ConnectionPresenter.shared.checkingSilently {
                 diagnostic
             } else {
                 ConnectionSuccess()
