@@ -231,7 +231,7 @@ struct VoiceMealEditorView: View {
     @ViewBuilder
     private var reviewActions: some View {
         secondaryAction("Дополнить", symbol: "waveform", action: model.supplement)
-        .disabled(model.saving || model.rows.contains { $0.saved })
+            .disabled(model.saving || model.rows.contains { $0.saved })
         ExpPrimaryButton(
             title: model.saving ? "Сохраняю…" : (onCollect == nil ? "Сохранить" : "В список"),
             icon: "checkmark", diameter: ExpCalcStyle.minimumTapSize
@@ -243,13 +243,11 @@ struct VoiceMealEditorView: View {
 
     private func secondaryAction(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                ExpSymbol(symbol, size: ExpCalcStyle.standardIconSize, weight: .semibold)
-                Text(title).expFont(.headline, weight: .semibold)
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.minimumTapSize)
-            .contentShape(Capsule())
+            Label(title, fixedSymbol: symbol, size: 13)
+                .font(.body)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.minimumTapSize)
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .capsule)
