@@ -10,8 +10,8 @@ struct CatalogIndex: Codable {
     var products: [String: Product] = [:]
     var lastUsed: [String: String] = [:]
     var viewed: [String] = []
-    var syncedThrough: String?
-    var includesOwnership: Bool?
+    // A new key invalidates legacy cursors that advanced even without ownership metadata.
+    var ownershipSyncedThrough: String?
 
     var orderedIDs: [String] {
         lastUsed.sorted { a, b in
