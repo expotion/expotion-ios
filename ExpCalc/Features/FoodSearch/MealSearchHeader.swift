@@ -37,6 +37,16 @@ struct MealSearchHeader: View {
     let finish: () -> Void
     let perform: (MealSearchAction) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var confirming = false
+    @State private var displayedCalories: String?
+    @State private var addition: BasketValue?
+
+    private struct BasketValue: Equatable {
+        let count: Int
+        let calories: String
+    }
+
     var body: some View {
         VStack(spacing: 12) {
             ViewThatFits(in: .horizontal) {
@@ -74,6 +84,35 @@ struct MealSearchHeader: View {
             }
         }
         .padding(.top, 8)
+        .onChange(of: BasketValue(count: count, calories: calories)) { old, new in
+            guard new.count > old.count else {
+                addition = nil
+                confirming = false
+                displayedCalories = nil
+                return
+            }
+            displayedCalories = old.calories
+            addition = new
+        }
+        .onDisappear {
+            addition = nil
+            confirming = false
+            displayedCalories = nil
+        }
+        .task(id: addition) {
+            guard let addition else { return }
+            withAnimation(.easeOut(duration: 0.12)) { confirming = true }
+            do {
+                if !reduceMotion { try await Task.sleep(for: .milliseconds(45)) }
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.34)) {
+                    displayedCalories = addition.calories
+                }
+                try await Task.sleep(for: .milliseconds(610))
+                withAnimation(.easeInOut(duration: 0.2)) { confirming = false }
+                self.addition = nil
+                displayedCalories = nil
+            } catch { return } // A new addition takes over both buttons.
+        }
     }
 
     private func headerRow(centered: Bool) -> some View {
@@ -87,7 +126,15 @@ struct MealSearchHeader: View {
                         .minimumScaleFactor(0.45)
                         .frame(maxWidth: 32, maxHeight: 32)
                         .foregroundStyle(ExpCalcStyle.green)
+                        .opacity(confirming ? 0 : 1)
+                        .overlay {
+                            ExpSymbol("checkmark", size: 19, weight: .bold)
+                                .foregroundStyle(.white)
+                                .scaleEffect(reduceMotion || confirming ? 1 : 0.85)
+                                .opacity(confirming ? 1 : 0)
+                        }
                         .frame(width: 44, height: 44)
+                        .background(ExpCalcStyle.green.opacity(confirming ? 1 : 0), in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -97,13 +144,25 @@ struct MealSearchHeader: View {
                 .accessibilityIdentifier("food.basket")
                 if count > 0 {
                     Button(action: review) {
-                        Text(calories)
-                            .expFont(.subheadline, weight: .semibold)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.55)
-                            .padding(.horizontal, 6)
+                        ZStack {
+                            // Move the entire value, including unchanged digits such as 0 → 110.
+                            Text(displayedCalories ?? calories)
+                                .expFont(.subheadline, weight: .semibold)
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.55)
+                                .frame(width: 50, height: 32)
+                                .id(displayedCalories ?? calories)
+                                .transition(reduceMotion ? .identity : .asymmetric(
+                                    insertion: .move(edge: .bottom),
+                                    removal: .move(edge: .top)
+                                ))
+                        }
+                            .clipped()
+                            .foregroundStyle(confirming ? Color.white : Color.primary)
                             .frame(width: 62, height: 44)
+                            .clipShape(Capsule())
+                            .background(ExpCalcStyle.green.opacity(confirming ? 1 : 0), in: Capsule())
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
