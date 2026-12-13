@@ -125,7 +125,22 @@ struct VoiceTranscriptText: View {
         guard isDictating else { return (text[...], "") }
         let count = text.hasPrefix(committed) ? committed.count : 0
         let confirmed = text.index(text.startIndex, offsetBy: count)
-        let start = text[confirmed...].firstIndex { !$0.isWhitespace } ?? text.endIndex
+        // The recognizer can withhold an entire sentence. Only soften its newest words.
+        var start = text.endIndex
+        var inWord = false
+        var wordCount = 0
+        for index in text[confirmed...].indices.reversed() {
+            if text[index].isWhitespace {
+                inWord = false
+            } else {
+                if !inWord {
+                    guard wordCount < 3 else { break }
+                    wordCount += 1
+                    inWord = true
+                }
+                start = index
+            }
+        }
         return (text[..<start], text[start...])
     }
 }
@@ -159,7 +174,7 @@ private struct TranscriptRenderer: TextRenderer {
                 var ink = context
                 ink.opacity *= 0.82 * min(1, age / 0.1)
                 // Never sharpen a guess completely. Only committed text is crisp.
-                ink.addFilter(.blur(radius: 1.65 + 5.35 * remaining * remaining))
+                ink.addFilter(.blur(radius: 0.9 + 2.6 * remaining * remaining))
                 if remaining == 0 {
                     ink.draw(run)
                     continue

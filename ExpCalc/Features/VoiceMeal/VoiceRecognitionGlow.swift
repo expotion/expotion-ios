@@ -56,7 +56,7 @@ struct VoiceRecognitionGlow: View {
                 let field = CGRect(origin: .zero, size: size).insetBy(dx: 14, dy: 14)
                 guard field.width > 0, field.height > 0 else { return }
                 let outline = Path(roundedRect: field, cornerRadius: radius, style: .continuous)
-                let green = ExpCalcStyle.green
+                let green = Color(red: 0.065, green: 0.48, blue: 0.215)
                 let energy = 0.18 + level * 0.28
                 var inside = context
                 inside.clip(to: outline)

@@ -3,7 +3,7 @@ import Testing
 @testable import ExpCalc
 
 struct VoiceMealResponseTests {
-    @Test func highlightsAllUnconfirmedWords() {
+    @Test func highlightsAtMostThreeUnconfirmedWords() {
         let text = "Я съел две порции плова"
         let dictating = VoiceTranscriptText.split(text, committed: "Я съел", isDictating: true)
         #expect(dictating.stable == "Я съел ")
@@ -18,8 +18,11 @@ struct VoiceMealResponseTests {
         #expect(finished.changing.isEmpty)
 
         let firstUpdate = VoiceTranscriptText.split(text, committed: "", isDictating: true)
-        #expect(firstUpdate.stable.isEmpty)
-        #expect(firstUpdate.changing == text)
+        #expect(firstUpdate.stable == "Я съел ")
+        #expect(firstUpdate.changing == "две порции плова")
+
+        let partial = VoiceTranscriptText.split(text, committed: "Я съел две", isDictating: true)
+        #expect(partial.changing == "порции плова")
     }
 
     @Test func transcriptPreservesSpacingAndRecognizerReplacements() {
@@ -29,8 +32,8 @@ struct VoiceMealResponseTests {
         #expect(joined.changing == ", две  груши ")
 
         let replaced = VoiceTranscriptText.split(text, committed: "🍎  киви", isDictating: true)
-        #expect(replaced.stable.isEmpty)
-        #expect(replaced.changing == text)
+        #expect(replaced.stable == "🍎  ")
+        #expect(replaced.changing == "яблоко, две  груши ")
 
         let trailing = VoiceTranscriptText.split("плов  ", committed: "плов", isDictating: true)
         #expect(trailing.stable == "плов  ")
