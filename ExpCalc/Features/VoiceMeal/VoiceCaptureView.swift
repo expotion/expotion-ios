@@ -7,8 +7,11 @@ struct VoiceCaptureView: View {
     @Environment(\.openURL) private var openURL
     @State private var model: VoiceCaptureModel
 
-    init(onTranscript: @escaping @MainActor (String, String, Bool) -> Void,
+    let meter: VoiceLightMeter
+
+    init(meter: VoiceLightMeter, onTranscript: @escaping @MainActor (String, String, Bool) -> Void,
          onRecording: @escaping @MainActor (Data?) async throws -> Void) {
+        self.meter = meter
         _model = State(initialValue: VoiceCaptureModel(onTranscript: onTranscript, onRecording: onRecording))
     }
 
@@ -38,7 +41,7 @@ struct VoiceCaptureView: View {
         .task {
             try? await TinyASRSession.warmUp()
         }
-        .task(id: model.recordingID) { await model.sampleLevels() }
+        .task(id: model.recordingID) { await model.sampleLevels(meter: meter) }
         .task(id: model.startedAt) { await model.enforceTimeLimit() }
     }
 

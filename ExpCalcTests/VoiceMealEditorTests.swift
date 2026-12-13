@@ -227,3 +227,15 @@ struct VoiceMealEditorTests {
         #expect(VoiceProductMatcher.bestMatch(candidates, query: "каша")?.id == "1")
     }
 }
+
+@Test @MainActor func dictationLightsFollowSyllablesAndFadeOnStop() {
+    let meter = VoiceLightMeter()
+    meter.push(0.07, at: 1)
+    #expect(meter.level(at: 1.1) == 0)
+    meter.push(0.9, at: 2)
+    let peak = meter.level(at: 2.1)
+    #expect(peak > 0.7 && peak <= 1)
+    meter.push(0.07, at: 2.1)
+    #expect(meter.level(at: 2.2) > 0.5)
+    #expect(meter.level(at: 4) < 0.01)
+}

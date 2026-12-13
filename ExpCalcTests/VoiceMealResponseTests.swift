@@ -3,11 +3,11 @@ import Testing
 @testable import ExpCalc
 
 struct VoiceMealResponseTests {
-    @Test func highlightsOnlyTheLastUnconfirmedWord() {
+    @Test func highlightsAllUnconfirmedWords() {
         let text = "Я съел две порции плова"
         let dictating = VoiceTranscriptText.split(text, committed: "Я съел", isDictating: true)
-        #expect(dictating.stable == "Я съел две порции ")
-        #expect(dictating.changing == "плова")
+        #expect(dictating.stable == "Я съел ")
+        #expect(dictating.changing == "две порции плова")
 
         let committed = VoiceTranscriptText.split(text, committed: text, isDictating: true)
         #expect(committed.stable == text)
@@ -18,8 +18,23 @@ struct VoiceMealResponseTests {
         #expect(finished.changing.isEmpty)
 
         let firstUpdate = VoiceTranscriptText.split(text, committed: "", isDictating: true)
-        #expect(firstUpdate.stable == dictating.stable)
-        #expect(firstUpdate.changing == dictating.changing)
+        #expect(firstUpdate.stable.isEmpty)
+        #expect(firstUpdate.changing == text)
+    }
+
+    @Test func transcriptPreservesSpacingAndRecognizerReplacements() {
+        let text = "🍎  яблоко, две  груши "
+        let joined = VoiceTranscriptText.split(text, committed: "🍎  яблоко", isDictating: true)
+        #expect(joined.stable == "🍎  яблоко")
+        #expect(joined.changing == ", две  груши ")
+
+        let replaced = VoiceTranscriptText.split(text, committed: "🍎  киви", isDictating: true)
+        #expect(replaced.stable.isEmpty)
+        #expect(replaced.changing == text)
+
+        let trailing = VoiceTranscriptText.split("плов  ", committed: "плов", isDictating: true)
+        #expect(trailing.stable == "плов  ")
+        #expect(trailing.changing.isEmpty)
     }
 
     @Test func decodesRecognizedFoodsWithAndWithoutWeight() throws {
