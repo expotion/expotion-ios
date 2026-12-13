@@ -31,8 +31,7 @@ struct CalorieCatSheet: View {
         }
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Color.white)
-        .preferredColorScheme(.light)
+        .presentationBackground(Color(uiColor: .systemBackground))
         .presentationCornerRadius(34)
     }
 }
