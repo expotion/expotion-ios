@@ -5,7 +5,8 @@ enum SimulatorFixtures {
     static let api: APIClient = {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FixtureProtocol.self]
-        let isolated = ProcessInfo.processInfo.arguments.contains("-slowDiaryFixture")
+        let isolated = ProcessInfo.processInfo.arguments.contains("-emptyHistoryFixture")
+            || ProcessInfo.processInfo.arguments.contains("-slowDiaryFixture")
             || ProcessInfo.processInfo.arguments.contains("-recipeOwnershipFixture")
         let userID = isolated ? UUID().uuidString : "simulator"
         return APIClient(baseURL: URL(string: "https://fixture.invalid")!, userID: userID, session: URLSession(configuration: config))
@@ -116,7 +117,7 @@ private final class FixtureStore: @unchecked Sendable {
             )
             let diary = ProcessInfo.processInfo.arguments.contains("-expcalcLegacyProduct")
                 ? [Entry(id: "legacy-entry", grams: 150, date: today, product: invalid)]
-                : [original]
+                : (ProcessInfo.processInfo.arguments.contains("-emptyHistoryFixture") ? [] : [original])
             let encoder = JSONEncoder()
 
             let header = request.value(forHTTPHeaderField: "Authorization")
