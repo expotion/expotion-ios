@@ -20,6 +20,24 @@ struct RecipeEditorModelTests {
         }
     }
 
+    @Test func inlineServingUpdatesTotalsAndReplacementKeepsMass() throws {
+        let editor = RecipeEditorModel(recipes: Writer())
+        let product = Product(id: "a", name: "Яйцо", caloriesPer100g: 150, proteinPer100g: 12, fatPer100g: 10, carbsPer100g: 1)
+        editor.add(product)
+        let id = try #require(editor.ingredients.first?.id)
+        editor.ingredients[0].portion.select(ProductServing(key: "piece", quantity: 1, grams: 50))
+        #expect(editor.rawWeight == 50)
+        editor.ingredients[0].portion.input = "2,5"
+        #expect(editor.rawWeight == 125)
+        #expect(editor.totals?.calories == 187.5)
+        editor.update(id: id, product: Product(id: "b", name: "Сыр"))
+        #expect(editor.ingredients[0].portion.selected == nil)
+        #expect(editor.rawWeight == 125)
+        editor.ingredients[0].portion.input = ""
+        #expect(editor.ingredients[0].weight == nil)
+        #expect(!editor.canSave)
+    }
+
     @Test func cookedWeightChangesNutritionAndIsStoredInDraft() async throws {
         let writer = Writer()
         let editor = RecipeEditorModel(recipes: writer)
@@ -27,7 +45,7 @@ struct RecipeEditorModelTests {
         editor.add(Product(id: "one", name: "Продукт", caloriesPer100g: 200,
                            proteinPer100g: 10, fatPer100g: 5, carbsPer100g: 20))
         #expect(!editor.canSave)
-        editor.ingredients[0].grams = "150,5"
+        editor.ingredients[0].portion.input = "150,5"
         #expect(editor.cookedWeight == 150.5)
         #expect(editor.totals?.calories == 301)
         editor.finishedWeight = "100"

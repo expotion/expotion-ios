@@ -28,6 +28,7 @@ enum MealSearchAction: String, CaseIterable {
 }
 
 struct MealSearchHeader: View {
+    private let finishWidth: CGFloat = 104
     let count: Int
     @Binding var meal: MealType
     let saving: Bool
@@ -55,7 +56,7 @@ struct MealSearchHeader: View {
                 .accessibilityLabel("Выбранные продукты")
                 .accessibilityValue("\(count)")
                 .accessibilityIdentifier("food.basket")
-                Spacer(minLength: 0)
+                .frame(minWidth: 44, maxWidth: .infinity, alignment: .leading)
                 Menu {
                     Picker("Приём пищи", selection: $meal) {
                         ForEach(MealType.allCases, id: \.self) { value in
@@ -73,14 +74,32 @@ struct MealSearchHeader: View {
                 }
                 .tint(.primary)
                 .accessibilityIdentifier("food.mealMenu")
-                Spacer(minLength: 0)
-                if saving {
-                    ProgressView().frame(width: 44, height: 44)
-                } else {
-                    ExpIconButton(title: count == 0 ? "Завершить" : "Сохранить в дневник",
-                                  icon: "checkmark", action: finish)
+                .layoutPriority(1)
+                Group {
+                    if saving {
+                        ProgressView().frame(width: finishWidth, height: 44)
+                    } else {
+                        Button(action: finish) {
+                            HStack(spacing: 5) {
+                                ExpSymbol("checkmark", size: 15, weight: .semibold)
+                                Text("Готово")
+                                    .expFont(.subheadline, weight: .semibold)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.6)
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .frame(width: finishWidth, height: 44)
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.tint(ExpCalcStyle.green).interactive(), in: .capsule)
+                        .accessibilityLabel("Готово")
+                        .accessibilityHint(count == 0 ? "Завершить" : "Сохранить в дневник")
                         .accessibilityIdentifier("food.finish")
+                    }
                 }
+                .frame(minWidth: finishWidth, maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, 18)
             if showActions {

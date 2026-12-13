@@ -34,8 +34,12 @@ final class RecipeEditorModel {
 
     func update(id: UUID, product: Product, grams: Double? = nil) {
         guard let index = ingredients.firstIndex(where: { $0.id == id }) else { return }
+        let mass = grams ?? ingredients[index].weight
         ingredients[index].product = product
-        if let grams { ingredients[index].grams = String(grams) }
+        // Serving sizes belong to the previous product. Carry only the mass across.
+        ingredients[index].portion = QuickPortionDraft(input: mass.map {
+            $0.formatted(.number.grouping(.never).precision(.fractionLength(0...6)))
+        } ?? "")
         error = nil
     }
 
@@ -46,9 +50,9 @@ final class RecipeEditorModel {
     struct Ingredient: Identifiable {
         let id = UUID()
         var product: Product
-        var grams = ""
+        var portion = QuickPortionDraft()
 
-        var weight: Double? { recipeWeight(grams) }
+        var weight: Double? { portion.grams }
 
         var nutrition: RecipeNutrition? {
             guard let calories = ProductLimits.calories(product.caloriesPer100g),

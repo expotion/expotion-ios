@@ -143,6 +143,13 @@ final class VoiceMealSmokeTests: XCTestCase {
 
         let edit = app.buttons["Редактировать порцию"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        let inline = app.textFields["food.quick.amount"].firstMatch
+        XCTAssertTrue(inline.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Уточнить порцию"].exists)
+        inline.tap()
+        inline.typeText("125")
+        XCTAssertTrue(app.staticTexts["125 г сырья"].waitForExistence(timeout: 4))
+        inline.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
         edit.tap()
         let grams = app.textFields["foodAmount"]
         XCTAssertTrue(grams.waitForExistence(timeout: 5))

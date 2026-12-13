@@ -54,6 +54,7 @@ struct RecipeEditorView: View {
             .submitLabel(.return)
             .onSubmit { Task { await save() } }
         }
+        .background(FoodSurface.canvas.ignoresSafeArea())
         .sheet(item: $selection) { item in
             if item.editing, let ingredient = item.ingredient {
                 FoodAmountForm(product: ingredient.product, title: "Порция", buttonTitle: "Готово",
@@ -86,9 +87,10 @@ struct RecipeEditorView: View {
                 Text("\(diaryNumber(model.rawWeight)) г сырья").expFont(.caption)
             }
             .foregroundStyle(.secondary)
-            ForEach(model.ingredients) { ingredient in
+            ForEach($model.ingredients) { $ingredient in
                 MealProductCard(product: ingredient.product, grams: ingredient.weight,
                                 error: ingredient.nutrition == nil ? "КБЖУ недоступны. Замени ингредиент." : nil,
+                                inlinePortion: QuickPortionField(product: ingredient.product, api: api, draft: $ingredient.portion),
                                 edit: { selection = Selection(ingredient: ingredient, editing: true) },
                                 search: { selection = Selection(ingredient: ingredient) },
                                 remove: { model.remove(id: ingredient.id) })

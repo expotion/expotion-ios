@@ -11,6 +11,7 @@ struct MealProductCard: View {
     var loading = false
     var saved = false
     var error: String?
+    var inlinePortion: QuickPortionField?
     let edit: () -> Void
     let search: () -> Void
     let remove: () -> Void
@@ -50,26 +51,31 @@ struct MealProductCard: View {
                 }
             }
             Divider()
-            Button(action: product == nil ? search : edit) {
-                HStack(spacing: 5) {
-                    if let product, let grams {
-                        FoodProductNutrients(product: product, serving: ProductServing(key: "gram", quantity: grams, grams: grams))
-                    } else {
-                        if let grams {
-                            Text("Порция \(diaryNumber(grams)) г")
-                        } else if let amount, let unit {
-                            Text("\(diaryNumber(amount)) \(unit)")
+            if let inlinePortion {
+                inlinePortion
+            }
+            if inlinePortion == nil || grams != nil {
+                Button(action: product == nil ? search : edit) {
+                    HStack(spacing: 5) {
+                        if let product, let grams {
+                            FoodProductNutrients(product: product, serving: ProductServing(key: "gram", quantity: grams, grams: grams))
+                        } else {
+                            if let grams {
+                                Text("Порция \(diaryNumber(grams)) г")
+                            } else if let amount, let unit {
+                                Text("\(diaryNumber(amount)) \(unit)")
+                            }
+                            if !loading {
+                                Text(product == nil ? "Найти или создать продукт" : "Уточнить порцию")
+                                    .foregroundStyle(.orange)
+                            }
                         }
-                        if !loading {
-                            Text(product == nil ? "Найти или создать продукт" : "Уточнить порцию")
-                                .foregroundStyle(.orange)
-                        }
+                        Spacer(minLength: 0)
+                        if !saved { ExpSymbol("chevron.right", size: 11).foregroundStyle(.secondary) }
                     }
-                    Spacer(minLength: 0)
-                    if !saved { ExpSymbol("chevron.right", size: 11).foregroundStyle(.secondary) }
-                }
-                .expFont(.footnote).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+                    .expFont(.footnote).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
             if let error { Text(error).expFont(.caption).foregroundStyle(.red) }
             if saved { Text("Сохранено").foregroundStyle(.green) }
         }
