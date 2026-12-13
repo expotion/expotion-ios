@@ -15,7 +15,6 @@ struct RecipeEditorModelTests {
     }
 
     private struct Lookup: MealProductLookup {
-        func searchProducts(query: String, limit: Int) async throws -> [Product] { [] }
         func resolveBarcode(_ barcode: String) async throws -> Product? {
             Product(id: barcode, name: "Из каталога")
         }
@@ -45,17 +44,36 @@ struct RecipeEditorModelTests {
         #expect(editor.ingredients.isEmpty)
     }
 
-    @Test func pickerHidesStaleResultsAndResolvesOnlyCatalogProducts() async {
+    @Test func ingredientChangesPreserveWeightAndUpdateSavedRecipe() async throws {
+        let writer = Writer()
+        let editor = RecipeEditorModel(recipes: writer)
+        editor.setName("Суп")
+        let first = Product(id: "a", name: "А", caloriesPer100g: 100, proteinPer100g: 6, fatPer100g: 4, carbsPer100g: 10)
+        let second = Product(id: "b", name: "Б", caloriesPer100g: 200, proteinPer100g: 12, fatPer100g: 8, carbsPer100g: 20)
+        editor.add(first)
+        let id = try #require(editor.ingredients.first?.id)
+        editor.update(id: id, product: first, grams: 125.5)
+        let before = try #require(editor.totals)
+        #expect(abs(before.calories - 125.5) < 0.000001)
+        editor.update(id: id, product: second)
+        #expect(editor.rawWeight == 125.5)
+        let after = try #require(editor.totals)
+        #expect(abs(after.calories - 251) < 0.000001)
+        _ = await editor.save()
+        let draft = await writer.draft
+        #expect(draft?.ingredients.first?.productId == "b")
+        #expect(draft?.ingredients.first?.grams == 125.5)
+        editor.remove(id: id)
+        editor.update(id: id, product: first)
+        #expect(editor.ingredients.isEmpty)
+    }
+
+    @Test func resolvesOnlyCatalogProducts() async throws {
         let product = Product(id: "catalog:42", name: "Продукт", barcode: "42")
-        let picker = MealProductPickerModel(products: Lookup(), initialQuery: " Продукт ", initialProducts: [product])
-        #expect(picker.visibleResults == [product])
-        picker.query = "Другая строка"
-        #expect(picker.visibleResults.isEmpty)
-        let resolved = await picker.select(product)
-        #expect(resolved?.id == "42")
+        let resolved = try await materializeMealProduct(product, products: Lookup())
+        #expect(resolved.id == "42")
         let local = Product(id: "own", name: "Мой продукт", barcode: "42")
-        let selected = await picker.select(local)
+        let selected = try await materializeMealProduct(local, products: Lookup())
         #expect(selected == local)
-        #expect(!picker.resolving)
     }
 }

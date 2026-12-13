@@ -111,4 +111,66 @@ final class VoiceMealSmokeTests: XCTestCase {
         XCTAssertFalse(app.buttons["Записать голосом"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "Убрать продукт").count, 2)
     }
+
+    @MainActor
+    func testRecipeIngredientSearchEditReplaceAndRemove() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "NO"]
+        app.launch()
+        app.buttons["meal.add.breakfast"].tap()
+        let recipe = app.buttons["food.mode.recipe"]
+        XCTAssertTrue(recipe.waitForExistence(timeout: 5))
+        if !recipe.isHittable { app.buttons["food.mode.voice"].swipeLeft() }
+        recipe.tap()
+        let find = app.buttons["Найти продукт"]
+        XCTAssertTrue(find.waitForExistence(timeout: 5))
+        find.tap()
+
+        let search = app.textFields["ingredient.foodSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("grech")
+        app.buttons["ingredient.plus"].tap()
+        let name = app.textFields["newProduct.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "grech")
+        app.buttons["Закрыть"].firstMatch.tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 4))
+        let product = app.buttons["food.result.buckwheat"].firstMatch
+        XCTAssertTrue(product.waitForExistence(timeout: 5))
+        product.tap()
+
+        let edit = app.buttons["Редактировать порцию"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        let grams = app.textFields["foodAmount"]
+        XCTAssertTrue(grams.waitForExistence(timeout: 5))
+        grams.tap()
+        grams.typeText("250")
+        let save = app.buttons["saveFoodAmount"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        let total = app.staticTexts["250 г сырья"]
+        XCTAssertTrue(total.waitForExistence(timeout: 5))
+
+        app.buttons["Заменить продукт"].tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let replacement = app.buttons["food.result.buckwheat-dry"].firstMatch
+        XCTAssertTrue(replacement.waitForExistence(timeout: 6))
+        replacement.tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        let replaced = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Гречка сухая")).firstMatch
+        XCTAssertTrue(replaced.waitForExistence(timeout: 5))
+        XCTAssertTrue(total.exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "RecipeIngredient"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        app.buttons["Убрать продукт"].tap()
+        XCTAssertTrue(find.waitForExistence(timeout: 4))
+        XCTAssertFalse(edit.exists)
+        XCTAssertFalse(total.exists)
+    }
 }

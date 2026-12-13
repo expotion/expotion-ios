@@ -32,13 +32,20 @@ final class RecipeEditorModel {
         ingredients.append(Ingredient(product: product))
     }
 
+    func update(id: UUID, product: Product, grams: Double? = nil) {
+        guard let index = ingredients.firstIndex(where: { $0.id == id }) else { return }
+        ingredients[index].product = product
+        if let grams { ingredients[index].grams = String(grams) }
+        error = nil
+    }
+
     func remove(id: UUID) {
         ingredients.removeAll { $0.id == id }
     }
 
     struct Ingredient: Identifiable {
         let id = UUID()
-        let product: Product
+        var product: Product
         var grams = ""
 
         var weight: Double? { recipeWeight(grams) }

@@ -2,14 +2,22 @@ import ExpotionDesign
 import SwiftUI
 
 struct RecipeEditorView: View {
-    private let products: any MealProductLookup
+    private let api: APIClient
+    private let day: String
     private let onCreated: (Product) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var model: RecipeEditorModel
-    @State private var choosingProduct = false
+    @State private var selection: Selection?
 
-    init(api: APIClient, initialName: String = "", onCreated: @escaping (Product) -> Void) {
-        products = api.productRepository
+    private struct Selection: Identifiable {
+        let id = UUID()
+        var ingredient: RecipeEditorModel.Ingredient?
+        var editing = false
+    }
+
+    init(api: APIClient, day: String, initialName: String = "", onCreated: @escaping (Product) -> Void) {
+        self.api = api
+        self.day = day
         let editor = RecipeEditorModel(recipes: api.recipeRepository)
         editor.setName(initialName)
         _model = State(initialValue: editor)
@@ -46,9 +54,25 @@ struct RecipeEditorView: View {
             .submitLabel(.return)
             .onSubmit { Task { await save() } }
         }
-        .sheet(isPresented: $choosingProduct) {
-            MealProductPicker(products: products) { product in
-                model.add(product)
+        .sheet(item: $selection) { item in
+            if item.editing, let ingredient = item.ingredient {
+                FoodAmountForm(product: ingredient.product, title: "Порция", buttonTitle: "Готово",
+                               initialGrams: ingredient.weight, showsMealPicker: false,
+                               diary: PortionDiary(api: api, day: day), onClose: { selection = nil }) { product, grams, _ in
+                    model.update(id: ingredient.id, product: product, grams: grams)
+                    selection = nil
+                }
+                .presentationBackground(ExpCalcStyle.canvas)
+            } else {
+                AddFoodView(api: api, day: day, productSearch: .ingredient,
+                            initialQuery: item.ingredient?.product.name ?? "", onProductSelected: { product in
+                    if let ingredient = item.ingredient {
+                        model.update(id: ingredient.id, product: product)
+                    } else {
+                        model.add(product)
+                    }
+                }, onSaved: {})
+                .presentationBackground(ExpCalcStyle.canvas)
             }
         }
         .interactiveDismissDisabled(model.saving)
@@ -62,33 +86,14 @@ struct RecipeEditorView: View {
                 Text("\(diaryNumber(model.rawWeight)) г сырья").expFont(.caption)
             }
             .foregroundStyle(.secondary)
-            ForEach($model.ingredients) { $ingredient in
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text(ProductLimits.name(ingredient.product.name)).expFont(.subheadline, weight: .semibold)
-                        Spacer()
-                        Button("Удалить", role: .destructive) {
-                            model.remove(id: ingredient.id)
-                        }
-                        .expFont(.caption)
-                        .buttonStyle(.borderless)
-                    }
-                    HStack {
-                        TextField("Вес", text: $ingredient.grams)
-                            .keyboardType(.decimalPad)
-                            .accessibilityLabel("Вес продукта \(ingredient.product.name)")
-                        Text("г").foregroundStyle(.secondary)
-                    }
-                    .expInputSurface()
-                    if ingredient.nutrition == nil {
-                        Text("КБЖУ недоступны. Замени ингредиент.")
-                            .expFont(.caption)
-                            .foregroundStyle(.red)
-                    }
-                }
-                .mealCard()
+            ForEach(model.ingredients) { ingredient in
+                MealProductCard(product: ingredient.product, grams: ingredient.weight,
+                                error: ingredient.nutrition == nil ? "КБЖУ недоступны. Замени ингредиент." : nil,
+                                edit: { selection = Selection(ingredient: ingredient, editing: true) },
+                                search: { selection = Selection(ingredient: ingredient) },
+                                remove: { model.remove(id: ingredient.id) })
             }
-            Button { choosingProduct = true } label: {
+            Button { selection = Selection() } label: {
                 Label(model.ingredients.isEmpty ? "Найти продукт" : "Добавить ингредиент", fixedSymbol: "plus")
                     .frame(maxWidth: .infinity, minHeight: 35)
             }

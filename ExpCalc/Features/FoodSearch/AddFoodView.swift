@@ -11,12 +11,17 @@ struct FoodDiarySnapshot {
     let goals: Goals?
 }
 
+enum MealProductSearch: String {
+    case voice, ingredient
+}
+
 struct AddFoodView: View {
     let api: APIClient
     let day: String
     let onSaved: () -> Void
     private let onProductSelected: ((Product) -> Void)?
-    private let selectingForVoice: Bool
+    private let productSearch: MealProductSearch?
+    private var searchPrefix: String { productSearch?.rawValue ?? "food" }
     private let trackerSearch: TrackerSearchContext?
     private let diarySnapshot: FoodDiarySnapshot?
     private let onScannerVisibility: (Bool) -> Void
@@ -40,7 +45,8 @@ struct AddFoodView: View {
         initialMeal: MealType? = nil,
         initialProduct: Product? = nil,
         opensScanner: Bool = false,
-        voiceQuery: String? = nil,
+        productSearch: MealProductSearch? = nil,
+        initialQuery: String = "",
         onProductSelected: ((Product) -> Void)? = nil,
         trackerSearch: TrackerSearchContext? = nil,
         diarySnapshot: FoodDiarySnapshot? = nil,
@@ -48,7 +54,7 @@ struct AddFoodView: View {
         onScannerVisibility: @escaping (Bool) -> Void = { _ in },
         onSaved: @escaping () -> Void
     ) {
-        selectingForVoice = voiceQuery != nil
+        self.productSearch = productSearch
         self.api = api
         self.day = day
         self.onProductSelected = onProductSelected
@@ -59,7 +65,7 @@ struct AddFoodView: View {
         self.onScannerVisibility = onScannerVisibility
         let entries = day == DiaryDay.key(.now) ? diarySnapshot?.entries : nil
         let search = FoodSearchModel(entries: entries ?? [])
-        search.query = voiceQuery ?? ""
+        search.query = initialQuery
         _model = State(initialValue: search)
         _navigation = State(initialValue: FoodSearchCoordinator(
             initialProduct: initialProduct,
@@ -177,7 +183,7 @@ struct AddFoodView: View {
             MealBasketView(basket: basket, meal: meal)
                 .presentationBackground(ExpCalcStyle.canvas)
         case .recipe:
-            RecipeEditorView(api: api, initialName: selectingForVoice ? term : "") { product in
+            RecipeEditorView(api: api, day: day, initialName: productSearch == .voice ? term : "") { product in
                 navigation.dismissSheet(then: .select(product))
             }
         case .voice:
@@ -240,15 +246,15 @@ struct AddFoodView: View {
 
     private var searchPage: some View {
         VStack(spacing: 8) {
-            if selectingForVoice {
+            if productSearch != nil {
                 FoodPageHeader(title: "Поиск продуктов") {
                     FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
-                        .accessibilityIdentifier("voice.close")
+                        .accessibilityIdentifier("\(searchPrefix).close")
                 }
                 .padding(.top, 8)
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { voiceCreationActions }
-                    VStack(spacing: 8) { voiceCreationActions }
+                    HStack(spacing: 8) { creationActions }
+                    VStack(spacing: 8) { creationActions }
                 }
                 .padding(.horizontal, 18)
                 .disabled(scanner.resolving)
@@ -291,10 +297,10 @@ struct AddFoodView: View {
             .frame(maxWidth: FoodSearchLayout.maximumWidth)
             .overlay(alignment: .bottom) {
                 TrackerComposer(
-                    identifierPrefix: selectingForVoice ? "voice" : "food",
+                    identifierPrefix: searchPrefix,
                     fadesAtKeyboard: searching,
                     showsQuickActions: trackerSearch != nil,
-                    createProduct: selectingForVoice ? { perform(.product) } : nil,
+                    createProduct: productSearch != nil ? { perform(.product) } : nil,
                     opensMenuOnEntry: trackerSearch?.opensMenu == true,
                     select: selectSearchAction
                 ) {
@@ -313,11 +319,13 @@ struct AddFoodView: View {
     }
 
     @ViewBuilder
-    private var voiceCreationActions: some View {
+    private var creationActions: some View {
         creationButton("Создать продукт", action: .product)
-            .accessibilityIdentifier("voice.createProduct")
-        creationButton("Создать блюдо", action: .recipe)
-            .accessibilityIdentifier("voice.createRecipe")
+            .accessibilityIdentifier("\(searchPrefix).createProduct")
+        if productSearch == .voice {
+            creationButton("Создать блюдо", action: .recipe)
+                .accessibilityIdentifier("voice.createRecipe")
+        }
     }
 
     private func creationButton(_ title: String, action: MealSearchAction) -> some View {
@@ -406,7 +414,7 @@ struct AddFoodView: View {
             .expFont(.body)
             .submitLabel(.search)
             .focused($searching)
-            .accessibilityIdentifier(selectingForVoice ? "voice.foodSearch" : "foodSearch")
+            .accessibilityIdentifier(productSearch != nil ? "\(searchPrefix).foodSearch" : "foodSearch")
     }
 
     private func openScanner() {
@@ -433,7 +441,11 @@ struct AddFoodView: View {
 
     private func choose(_ product: Product) {
         navigation.rememberSelection()
-        if product.catalog == true, let barcode = product.barcode {
+        if product.catalog == true || product.id.hasPrefix("catalog:") {
+            guard let barcode = product.barcode else {
+                scanner.errorMessage = MealEntryError.missingProduct.localizedDescription
+                return
+            }
             searching = false
             resolve(barcode)
         } else {
