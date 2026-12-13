@@ -10,6 +10,7 @@ struct EmailLoginSheet: View {
     let pending: DiarySession.PendingLogin?
     let cancelPending: @MainActor () -> Void
     @State private var initialized = false
+    @State private var sheetHeight: CGFloat = 375
 
     private typealias Field = EmailLoginModel.Field
     @Environment(\.dismiss) private var dismiss
@@ -92,6 +93,7 @@ struct EmailLoginSheet: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(20)
+            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { sheetHeight = $0 }
             .overlay(alignment: .topTrailing) {
                 ExpIconButton(title: "Отмена", icon: "xmark", size: 36) {
                     form.operation?.cancel()
@@ -104,7 +106,7 @@ struct EmailLoginSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Color(uiColor: .systemBackground))
-        .presentationDetents([.height(sheetHeight), .large])
+        .presentationDetents([.height(sheetHeight)])
         .task(id: LookupKey(address: form.address, expiry: form.expiresAt, revision: form.revision)) {
             guard form.expiresAt == nil, form.validEmail else { return }
             do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
@@ -134,12 +136,6 @@ struct EmailLoginSheet: View {
         let address: String
         let expiry: Date?
         let revision: Int
-    }
-
-    private var sheetHeight: CGFloat {
-        guard let required = form.requiredConsents else { return 398 }
-        let count = [required.terms, required.personalData].compactMap { $0 }.count
-        return 398 + CGFloat(count) * 55
     }
 
     private var emailInput: some View {
@@ -302,7 +298,11 @@ struct EmailLoginSheet: View {
                     Text("Срок действия кода истёк. Запросите новый код.")
                         .font(.footnote).foregroundStyle(.red)
                 } else if form.completeCode && form.operation == nil {
-                    Button("Войти") { submit(.code) }.disabled(!form.canSubmit(.code, at: now))
+                    ExpPrimaryButton(title: "Войти", diameter: 50) {
+                        submit(.code)
+                    }
+                    .disabled(!form.canSubmit(.code, at: now))
+                    .accessibilityIdentifier("login.verify")
                 }
                 Button(wait > 0 ? "Отправить ещё раз через \(wait) с" : "Отправить код ещё раз") {
                     submit(.email)

@@ -13,6 +13,7 @@ struct VoiceMealEditorView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model: VoiceMealEditorModel
+    @State private var meter = VoiceLightMeter()
     @State private var selecting: Selection?
 
     init(api: APIClient, day: String, initialMeal: MealType? = nil, onSaved: @escaping () -> Void,
@@ -70,8 +71,9 @@ struct VoiceMealEditorView: View {
                         Button("Вернуться к продуктам") { model.returnToReview() }
                     }
                     liveRecording
+                        .environment(\.voiceLightMeter, meter)
                     VoiceCaptureView(
-                        onTranscript: model.updateTranscript,
+                        meter: meter, onTranscript: model.updateTranscript,
                         onRecording: model.recognize
                     )
                 }
@@ -122,26 +124,32 @@ struct VoiceMealEditorView: View {
             .defaultScrollAnchor(.top, for: .alignment)
             .scrollBounceBehavior(.basedOnSize)
 
-            if !model.transcript.isEmpty {
-                VoiceTranscriptText(
-                    text: model.transcript,
-                    committed: model.committedText,
-                    isDictating: model.isDictating,
-                    maxHeight: typeSize.isAccessibilitySize ? 184 : 104
-                )
+            if model.isDictating || !model.transcript.isEmpty {
+                Group {
+                    if model.transcript.isEmpty {
+                        Text("Слушаю…")
+                            .expFont(.body)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        VoiceTranscriptText(
+                            text: model.transcript,
+                            committed: model.committedText,
+                            isDictating: model.isDictating,
+                            maxHeight: typeSize.isAccessibilitySize ? 184 : 104
+                        )
+                        .accessibilityLabel("Расшифровка")
+                        .accessibilityValue(model.isDictating ? model.committedText : model.transcript)
+                    }
+                }
                 .padding(.vertical, 12)
                 .padding(.horizontal, 15)
+                .background {
+                    if model.isDictating || model.extracting {
+                        VoiceRecognitionGlow(radius: 20, processing: model.extracting)
+                    }
+                }
                 .glassEffect(.regular, in: .rect(cornerRadius: 20))
-                .accessibilityLabel("Расшифровка")
-                .accessibilityValue(model.transcript)
-            } else if model.isDictating {
-                Text("Слушаю…")
-                    .expFont(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 15)
-                    .padding(.vertical, 12)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 20))
             }
         }
     }
@@ -182,8 +190,10 @@ struct VoiceMealEditorView: View {
                     model.usingVoice = true
                 }
                 TextField("Например, рис 150 г и два яйца", text: $model.typedText, axis: .vertical)
-                    .lineLimit(3...7)
+                    .lineLimit(1...4)
                     .expInputSurface()
+                    .voiceRecognitionGlow(active: model.parsing || !model.typedText.isEmpty,
+                                          cornerRadius: ExpCalcStyle.smallCardRadius)
                     .accessibilityLabel("Описание приёма пищи")
                 if let error = model.error {
                     Text(error).expFont(.footnote).foregroundStyle(.red)

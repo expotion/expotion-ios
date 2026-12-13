@@ -12,6 +12,8 @@ struct DiaryMealsView: View {
     @Binding var openMealSwipe: String?
     @Binding var mealRowFrames: [String: CGRect]
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var taps = Dictionary(uniqueKeysWithValues: MealType.allCases.map { ($0, MealArtwork.Tap(rare: false)) })
     @State private var collapsedMeals: Set<MealType> = []
     @Environment(RecordDeletionUndo.self) private var deletionUndo
 
@@ -31,21 +33,31 @@ struct DiaryMealsView: View {
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Button {
-                    if rows.isEmpty { openSearch(meal) }
-                    else if expanded { collapsedMeals.insert(meal) }
-                    else { collapsedMeals.remove(meal) }
+                    guard !rows.isEmpty else { openSearch(meal); return }
+                    if !reduceMotion { taps[meal] = .roll() }
+                    let motion = expanded ? Animation.easeInOut(duration: 0.215) : .easeOut(duration: 0.33)
+                    withAnimation(reduceMotion ? nil : motion) {
+                        if expanded { collapsedMeals.insert(meal) }
+                        else { collapsedMeals.remove(meal) }
+                    }
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text(meal.title).expFont(.headline)
-                            if !rows.isEmpty {
-                                ExpSymbol(expanded ? "chevron.down" : "chevron.right", size: 12, weight: .semibold).foregroundStyle(.secondary)
-                            }
+                    HStack(spacing: 12) {
+                        if let tap = taps[meal] {
+                            MealArtwork(meal: meal, tap: tap)
                         }
-                        if !rows.isEmpty {
-                            Text(mealSummary(rows)).expFont(.caption).foregroundStyle(.secondary)
-                        } else if model.loadedDay == key {
-                            Text("Нет записей").expFont(.caption).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text(meal.title).expFont(.headline)
+                                if !rows.isEmpty {
+                                    ExpSymbol("chevron.down", size: 12, weight: .semibold)
+                                        .foregroundStyle(.secondary).rotationEffect(.degrees(expanded ? 180 : 0))
+                                }
+                            }
+                            if !rows.isEmpty {
+                                Text(mealSummary(rows)).expFont(.caption).foregroundStyle(.secondary)
+                            } else if model.loadedDay == key {
+                                Text("Нет записей").expFont(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -61,14 +73,18 @@ struct DiaryMealsView: View {
             }
             .padding(.horizontal, inset).padding(.vertical, 12)
             if expanded {
-                ForEach(rows) { entry in
-                    Divider().padding(.horizontal, inset)
-                    entryCard(entry, meal: meal)
+                VStack(spacing: 0) {
+                    ForEach(rows) { entry in
+                        Divider().padding(.horizontal, inset)
+                        entryCard(entry, meal: meal)
+                    }
                 }
+                .clipShape(.rect(bottomLeadingRadius: ExpCalcStyle.largeCardRadius,
+                                 bottomTrailingRadius: ExpCalcStyle.largeCardRadius))
+                .transition(.opacity)
             }
         }
         .expCard(padding: 0)
-        .clipShape(.rect(cornerRadius: ExpCalcStyle.largeCardRadius))
     }
 
     private func mealSummary(_ rows: [Entry]) -> String {

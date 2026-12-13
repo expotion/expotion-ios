@@ -47,6 +47,12 @@ private struct SpriteView: UIViewRepresentable {
                 return NSValue(cgRect: CGRect(x: x, y: y, width: width, height: 0.1))
             }
             animation.duration = Double(columns * 10) / 30
+            if art == .welcome {
+                // Hold the resting pose until the SVG’s four-second cycle restarts.
+                animation.values = (animation.values ?? []) + Array(repeating: NSValue(cgRect: view.layer.contentsRect), count: 20)
+                animation.duration = 4
+                animation.repeatCount = .infinity
+            }
             view.layer.add(animation, forKey: "illustration")
         }
         return view
