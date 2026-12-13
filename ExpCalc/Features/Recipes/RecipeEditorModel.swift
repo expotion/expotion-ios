@@ -1,24 +1,36 @@
 import Foundation
 import Observation
 
-protocol RecipeCreating: Sendable {
+protocol RecipeWriting: Sendable {
     func createRecipe(_ draft: RecipeDraft) async throws -> Recipe
+    func updateRecipe(id: String, draft: RecipeDraft) async throws -> Recipe
 }
 
-extension RecipeRepository: RecipeCreating {}
+extension RecipeRepository: RecipeWriting {}
 
 @MainActor @Observable
 final class RecipeEditorModel {
     static let maximumIngredients = 50
-    private let recipes: any RecipeCreating
+    private let recipes: any RecipeWriting
+    private let recipeID: String?
+    let editingProductID: String?
+    var isEditing: Bool { recipeID != nil }
     private(set) var name = ""
     var ingredients: [Ingredient] = []
     var finishedWeight = ""
     private(set) var saving = false
     private(set) var error: String?
 
-    init(recipes: any RecipeCreating) {
+    init(recipes: any RecipeWriting, recipe: Recipe? = nil) {
         self.recipes = recipes
+        recipeID = recipe?.id
+        editingProductID = recipe?.product.id
+        guard let recipe else { return }
+        setName(recipe.name)
+        finishedWeight = recipe.finishedWeight.formatted(.number.grouping(.never))
+        ingredients = recipe.ingredients.map {
+            Ingredient(product: $0.product, portion: QuickPortionDraft(input: $0.grams.formatted(.number.grouping(.never))))
+        }
     }
 
     var canAddIngredient: Bool { ingredients.count < Self.maximumIngredients }
@@ -28,8 +40,19 @@ final class RecipeEditorModel {
     }
 
     func add(_ product: Product) {
-        guard canAddIngredient else { return }
+        guard canAddIngredient, product.id != editingProductID else { return }
         ingredients.append(Ingredient(product: product))
+    }
+
+    func update(id: UUID, product: Product, grams: Double? = nil) {
+        guard product.id != editingProductID, let index = ingredients.firstIndex(where: { $0.id == id }) else { return }
+        let mass = grams ?? ingredients[index].weight
+        ingredients[index].product = product
+        // Serving sizes belong to the previous product. Carry only the mass across.
+        ingredients[index].portion = QuickPortionDraft(input: mass.map {
+            $0.formatted(.number.grouping(.never).precision(.fractionLength(0...6)))
+        } ?? "")
+        error = nil
     }
 
     func remove(id: UUID) {
@@ -38,10 +61,10 @@ final class RecipeEditorModel {
 
     struct Ingredient: Identifiable {
         let id = UUID()
-        let product: Product
-        var grams = ""
+        var product: Product
+        var portion = QuickPortionDraft()
 
-        var weight: Double? { recipeWeight(grams) }
+        var weight: Double? { portion.grams }
 
         var nutrition: RecipeNutrition? {
             guard let calories = ProductLimits.calories(product.caloriesPer100g),
@@ -63,7 +86,8 @@ final class RecipeEditorModel {
 
     var canSave: Bool {
         ProductLimits.name(name).count >= 2
-            && !ingredients.isEmpty && ingredients.allSatisfy { $0.weight != nil && $0.nutrition != nil }
+            && !ingredients.isEmpty && ingredients.count <= Self.maximumIngredients
+            && ingredients.allSatisfy { $0.product.id != editingProductID && $0.weight != nil && $0.nutrition != nil }
             && nutritionPer100g?.isValidPer100g == true && !saving
     }
 
@@ -78,7 +102,7 @@ final class RecipeEditorModel {
         return totals.scaled(by: 100 / cookedWeight)
     }
 
-    func save() async -> Product? {
+    func save() async -> Recipe? {
         guard canSave, let cookedWeight else { return nil }
         saving = true
         defer { saving = false }
@@ -87,12 +111,15 @@ final class RecipeEditorModel {
             let selected = ingredients.compactMap { ingredient in
                 ingredient.weight.map { RecipeDraft.Ingredient(productId: ingredient.product.id, grams: $0) }
             }
-            let recipe = try await recipes.createRecipe(RecipeDraft(
+            let draft = RecipeDraft(
                 name: ProductLimits.name(name),
                 ingredients: selected,
                 finishedWeight: cookedWeight
-            ))
-            return recipe.product
+            )
+            if let recipeID {
+                return try await recipes.updateRecipe(id: recipeID, draft: draft)
+            }
+            return try await recipes.createRecipe(draft)
         } catch {
             self.error = ConnectionRegion.inlineMessage(for: error)
             return nil

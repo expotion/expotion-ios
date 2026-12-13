@@ -11,11 +11,18 @@ struct FoodDiarySnapshot {
     let goals: Goals?
 }
 
+enum MealProductSearch: String {
+    case voice, ingredient
+}
+
 struct AddFoodView: View {
     let api: APIClient
     let day: String
     let onSaved: () -> Void
     private let onProductSelected: ((Product) -> Void)?
+    private let excludingProductID: String?
+    private let productSearch: MealProductSearch?
+    private var searchPrefix: String { productSearch?.rawValue ?? "food" }
     private let trackerSearch: TrackerSearchContext?
     private let diarySnapshot: FoodDiarySnapshot?
     private let onScannerVisibility: (Bool) -> Void
@@ -39,6 +46,9 @@ struct AddFoodView: View {
         initialMeal: MealType? = nil,
         initialProduct: Product? = nil,
         opensScanner: Bool = false,
+        productSearch: MealProductSearch? = nil,
+        initialQuery: String = "",
+        excludingProductID: String? = nil,
         onProductSelected: ((Product) -> Void)? = nil,
         trackerSearch: TrackerSearchContext? = nil,
         diarySnapshot: FoodDiarySnapshot? = nil,
@@ -46,6 +56,8 @@ struct AddFoodView: View {
         onScannerVisibility: @escaping (Bool) -> Void = { _ in },
         onSaved: @escaping () -> Void
     ) {
+        self.productSearch = productSearch
+        self.excludingProductID = excludingProductID
         self.api = api
         self.day = day
         self.onProductSelected = onProductSelected
@@ -55,7 +67,9 @@ struct AddFoodView: View {
         self.onSaved = onSaved
         self.onScannerVisibility = onScannerVisibility
         let entries = day == DiaryDay.key(.now) ? diarySnapshot?.entries : nil
-        _model = State(initialValue: FoodSearchModel(entries: entries ?? []))
+        let search = FoodSearchModel(entries: entries ?? [])
+        search.query = initialQuery
+        _model = State(initialValue: search)
         _navigation = State(initialValue: FoodSearchCoordinator(
             initialProduct: initialProduct,
             focusOnEntry: focusesSearchOnEntry && initialProduct == nil && !opensScanner
@@ -82,7 +96,11 @@ struct AddFoodView: View {
                     model.retry += 1
                 }
                 .task(id: model.retry) { await model.loadRecent(from: source) }
-                .task(id: SearchRequest(query: term, retry: model.retry)) { await model.search(term, in: source) }
+                .task(id: SearchRequest(query: term, retry: model.retry, onlyMine: model.onlyMine)) { await model.search(term, in: source) }
+                .onChange(of: model.onlyMine) { _, _ in
+                    navigation.quickID = nil
+                    navigation.resultScroll.scrollTo(edge: .top)
+                }
                 .onChange(of: term) { _, _ in
                     navigation.hasScrolledSearch = false
                     navigation.quickID = nil
@@ -97,6 +115,11 @@ struct AddFoodView: View {
                 ), onDismiss: applySheetResult) {
                     sheetContent
                 }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .recipeUpdated)) { notification in
+            guard let product = notification.object as? Product else { return }
+            model.replaceProduct(product)
+            basket.replaceProduct(product)
         }
         .disabled(basket.saving)
         .alert("Не удалось сохранить приём", isPresented: Binding(
@@ -172,7 +195,7 @@ struct AddFoodView: View {
             MealBasketView(basket: basket, meal: meal)
                 .presentationBackground(ExpCalcStyle.canvas)
         case .recipe:
-            RecipeEditorView(api: api) { product in
+            RecipeEditorView(api: api, day: day) { product in
                 navigation.dismissSheet(then: .select(product))
             }
         case let .voice(recordImmediately):
@@ -234,14 +257,45 @@ struct AddFoodView: View {
     }
 
     private var searchPage: some View {
-        VStack(spacing: 8) {
-            if collecting {
-                MealSearchHeader(count: basket.items.count, meal: $meal, saving: basket.saving,
+        @Bindable var model = model
+        return VStack(spacing: 8) {
+            if productSearch != nil {
+                FoodPageHeader(title: "Поиск продуктов") {
+                    FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
+                        .accessibilityIdentifier("\(searchPrefix).close")
+                }
+                .padding(.top, 8)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { creationActions }
+                    VStack(spacing: 8) { creationActions }
+                }
+                .padding(.horizontal, 18)
+                .disabled(scanner.resolving)
+            } else if collecting {
+                MealSearchHeader(count: basket.items.count, calories: basket.calorieTotal, meal: $meal, saving: basket.saving,
                                  showActions: !searching || !navigation.editedSearch || term.isEmpty, review: {
                     searching = false
                     navigation.quickID = nil
                     navigation.sheet = .basket
                 }, finish: finishMeal, perform: perform)
+                HStack(spacing: 8) {
+                    if term.isEmpty {
+                        Text(model.onlyMine ? "Мои продукты и блюда" : "История продуктов")
+                            .expFont(.caption, weight: .medium)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Picker("Автор", selection: $model.onlyMine) {
+                        Text("Все").tag(false)
+                        Text("Мои").tag(true)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.mini)
+                    .frame(width: 126)
+                    .accessibilityIdentifier("food.onlyMine")
+                }
+                .padding(.horizontal, 24)
             } else {
                 FoodPageHeader(title: navigation.hasScrolledSearch ? nil : "Поиск продуктов") {
                     FoodIconButton(title: "Новый продукт", icon: "plus") {
@@ -261,6 +315,7 @@ struct AddFoodView: View {
                 navigation: navigation,
                 searching: $searching,
                 collecting: collecting,
+                excludingProductID: excludingProductID,
                 resolving: scanner.resolving,
                 choose: choose,
                 onQuickAdd: { product, grams in
@@ -274,9 +329,10 @@ struct AddFoodView: View {
             .frame(maxWidth: FoodSearchLayout.maximumWidth)
             .overlay(alignment: .bottom) {
                 TrackerComposer(
-                    identifierPrefix: "food",
+                    identifierPrefix: searchPrefix,
                     fadesAtKeyboard: searching,
                     showsQuickActions: trackerSearch != nil,
+                    createProduct: productSearch != nil ? { perform(.product) } : nil,
                     opensMenuOnEntry: trackerSearch?.opensMenu == true,
                     select: selectSearchAction
                 ) {
@@ -292,6 +348,33 @@ struct AddFoodView: View {
                 await Task.yield()
                 searching = true
             }
+    }
+
+    @ViewBuilder
+    private var creationActions: some View {
+        creationButton("Создать продукт", action: .product)
+            .accessibilityIdentifier("\(searchPrefix).createProduct")
+        if productSearch == .voice {
+            creationButton("Создать блюдо", action: .recipe)
+                .accessibilityIdentifier("voice.createRecipe")
+        }
+    }
+
+    private func creationButton(_ title: String, action: MealSearchAction) -> some View {
+        Button { perform(action) } label: {
+            HStack(spacing: 6) {
+                ExpSymbol(action.symbol, size: 17, weight: .medium)
+                Text(title)
+                    .expFont(.footnote)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.9)
+            }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.minimumTapSize)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
     }
 
     private func perform(_ action: MealSearchAction) {
@@ -366,7 +449,7 @@ struct AddFoodView: View {
             .expFont(.body)
             .submitLabel(.search)
             .focused($searching)
-            .accessibilityIdentifier("foodSearch")
+            .accessibilityIdentifier(productSearch != nil ? "\(searchPrefix).foodSearch" : "foodSearch")
     }
 
     private func openScanner() {
@@ -393,7 +476,11 @@ struct AddFoodView: View {
 
     private func choose(_ product: Product) {
         navigation.rememberSelection()
-        if product.catalog == true, let barcode = product.barcode {
+        if product.catalog == true || product.id.hasPrefix("catalog:") {
+            guard let barcode = product.barcode else {
+                scanner.errorMessage = MealEntryError.missingProduct.localizedDescription
+                return
+            }
             searching = false
             resolve(barcode)
         } else {
@@ -402,6 +489,10 @@ struct AddFoodView: View {
     }
 
     private func select(_ product: Product) {
+        guard product.id != excludingProductID else {
+            scanner.errorMessage = "Блюдо нельзя добавить в собственный состав."
+            return
+        }
         if let onProductSelected {
             onProductSelected(product)
             close()
@@ -423,7 +514,9 @@ struct AddFoodView: View {
     private func applySheetResult() {
         switch navigation.takeSheetResult() {
         case .close: close()
-        case .select(let product): select(product)
+        case .select(let product):
+            if model.onlyMine { model.retry += 1 }
+            select(product)
         case nil: break
         }
     }
@@ -432,6 +525,7 @@ struct AddFoodView: View {
 private struct SearchRequest: Hashable {
     let query: String
     let retry: Int
+    let onlyMine: Bool
 }
 
 private enum FoodSearchLayout {

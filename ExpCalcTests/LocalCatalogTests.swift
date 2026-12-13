@@ -11,6 +11,18 @@ struct LocalCatalogTests {
         let cacheEnvironment = "fixture"
     }
 
+    @Test func mineIncludesUnusedCreationsAndIsAccountScoped() async {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let api = Owner(userID: "one")
+        let cache = LocalCatalog(directory: directory)
+        let dish = Product(id: "dish", name: "Каша", isMine: true, recipeId: "recipe")
+        await cache.store([dish, milk], api: api)
+        #expect(await cache.mine("", api: api) == [dish])
+        #expect(await cache.mine("каШ", api: api) == [dish])
+        #expect(await cache.mine("", api: Owner(userID: "two")).isEmpty)
+        #expect(await cache.mine("молоко", api: api).isEmpty)
+    }
+
     @Test func durableHistoryIsIndependentOfTransientLimit() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let api = Owner(userID: "one")
