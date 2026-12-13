@@ -137,7 +137,7 @@ final class VoiceMealSmokeTests: XCTestCase {
         XCTAssertEqual(name.value as? String, "grech")
         app.buttons["Закрыть"].firstMatch.tap()
         XCTAssertTrue(name.waitForNonExistence(timeout: 4))
-        let product = app.buttons["food.result.buckwheat"]
+        let product = app.buttons["food.result.buckwheat"].firstMatch
         XCTAssertTrue(product.waitForExistence(timeout: 5))
         product.tap()
 
@@ -156,7 +156,7 @@ final class VoiceMealSmokeTests: XCTestCase {
 
         app.buttons["Заменить продукт"].tap()
         XCTAssertTrue(search.waitForExistence(timeout: 5))
-        let replacement = app.buttons["food.result.buckwheat-dry"]
+        let replacement = app.buttons["food.result.buckwheat-dry"].firstMatch
         XCTAssertTrue(replacement.waitForExistence(timeout: 6))
         replacement.tap()
         XCTAssertTrue(search.waitForNonExistence(timeout: 5))
