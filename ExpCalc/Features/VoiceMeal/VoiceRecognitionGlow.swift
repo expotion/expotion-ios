@@ -56,8 +56,7 @@ struct VoiceRecognitionGlow: View {
                 let field = CGRect(origin: .zero, size: size).insetBy(dx: 14, dy: 14)
                 guard field.width > 0, field.height > 0 else { return }
                 let outline = Path(roundedRect: field, cornerRadius: radius, style: .continuous)
-                let green = Color(red: 0.03, green: 0.85, blue: 0.39)
-                let mint = Color(red: 0.18, green: 0.98, blue: 0.75)
+                let green = ExpCalcStyle.green
                 let energy = 0.18 + level * 0.28
                 var inside = context
                 inside.clip(to: outline)
@@ -72,7 +71,6 @@ struct VoiceRecognitionGlow: View {
                     let y = field.midY + side * field.height * 0.5
                     let pulse = 0.5 + 0.5 * cos(2.4 * wave + phase)
                     let depth = 11 + 9 * pulse + level * (11 + 17 * pulse)
-                    let tint = i.isMultiple(of: 3) ? mint : green
                     func pool(_ layer: inout GraphicsContext, _ color: Color, _ alpha: Double,
                               _ width: Double, _ height: Double, _ offset: Double) {
                         var light = layer
@@ -82,8 +80,8 @@ struct VoiceRecognitionGlow: View {
                         light.fill(Path(CGRect(x: -1, y: -1, width: 2, height: 2)),
                                    with: .radialGradient(gradient, center: .zero, startRadius: 0, endRadius: 1))
                     }
-                    pool(&context, tint, energy * 0.4, 58, 12, 0)
-                    pool(&inside, tint, energy * (dark ? 0.6 : 1), 70 + 42 * pulse, depth, 0)
+                    pool(&context, green, energy * 0.4, 58, 12, 0)
+                    pool(&inside, green, energy * (dark ? 0.6 : 1), 70 + 42 * pulse, depth, 0)
                     pool(&rim, .white, 0.25 + 0.72 * pulse, 42, 18, 0)
                     let flash = max(0, level - 0.32) * pulse
                     if flash > 0.01 {
