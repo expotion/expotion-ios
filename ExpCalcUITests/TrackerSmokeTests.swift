@@ -489,6 +489,17 @@ final class TrackerSmokeTests: XCTestCase {
 
     @MainActor
     func testCalorieCatAfterSavingMeal() {
+        // 165 kcal already logged + 5,705 g at 110 kcal/100 g = 6,440.5 kcal.
+        checkCalorieCat(gramsToAdd: "5705")
+    }
+
+    @MainActor
+    func testCalorieCatAfterLargeJump() {
+        checkCalorieCat(gramsToAdd: "12000")
+    }
+
+    @MainActor
+    private func checkCalorieCat(gramsToAdd: String) {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
@@ -504,8 +515,7 @@ final class TrackerSmokeTests: XCTestCase {
         result.tap()
         let grams = app.textFields["foodAmount"]
         XCTAssertTrue(grams.waitForExistence(timeout: 5))
-        // 165 kcal already logged + 5,705 g at 110 kcal/100 g = 6,440.5 kcal.
-        grams.typeText("5705")
+        grams.typeText(gramsToAdd)
         saveFromNumberPad(app.buttons["saveFoodAmount"], in: app)
         let caption = app.staticTexts["diary.cat.caption"]
         XCTAssertFalse(caption.exists)
