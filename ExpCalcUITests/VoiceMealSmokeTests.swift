@@ -50,7 +50,46 @@ final class VoiceMealSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Порция"].waitForExistence(timeout: 4))
         app.buttons["food.close"].tap()
         app.buttons["Найти продукт"].tap()
-        XCTAssertTrue(app.staticTexts["Выбор продукта"].waitForExistence(timeout: 4))
-        XCTAssertEqual(app.textFields["meal.product.lookup"].value as? String, "Чебупели")
+        let search = app.textFields["voice.foodSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertEqual(search.value as? String, "Чебупели")
+        XCTAssertTrue(app.buttons["voice.createProduct"].exists)
+        XCTAssertTrue(app.buttons["voice.createRecipe"].exists)
+        XCTAssertTrue(app.buttons["voice.close"].exists)
+        let replacement = app.buttons["food.result.buckwheat-dry"]
+        XCTAssertTrue(replacement.waitForExistence(timeout: 6))
+        let lookup = XCTAttachment(screenshot: app.screenshot())
+        lookup.name = "VoiceReplacement"
+        lookup.lifetime = .keepAlways
+        add(lookup)
+
+        app.buttons["voice.plus"].tap()
+        let name = app.textFields["newProduct.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Чебупели")
+        app.buttons["Закрыть"].firstMatch.tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 4))
+
+        app.buttons["voice.createRecipe"].tap()
+        let recipe = app.staticTexts["Новое блюдо"]
+        XCTAssertTrue(recipe.waitForExistence(timeout: 5))
+        app.buttons["Закрыть"].firstMatch.tap()
+        XCTAssertTrue(recipe.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(search.value as? String, "Чебупели")
+
+        replacement.tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Гречка сухая")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Найти продукт"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "Редактировать порцию").count, 2)
+        XCTAssertTrue(app.buttons["В список"].isEnabled)
+        let ready = XCTAttachment(screenshot: app.screenshot())
+        ready.name = "VoiceReady"
+        ready.lifetime = .keepAlways
+        add(ready)
+        app.buttons.matching(identifier: "Редактировать порцию").element(boundBy: 1).tap()
+        let grams = app.textFields["foodAmount"]
+        XCTAssertTrue(grams.waitForExistence(timeout: 4))
+        XCTAssertEqual(grams.value as? String, "40")
     }
 }

@@ -239,16 +239,12 @@ struct VoiceMealEditorView: View {
         .buttonStyle(.glass)
         .tint(.primary)
         .disabled(model.saving || model.rows.contains { $0.saved })
-        Button {
+        ExpPrimaryButton(
+            title: model.saving ? "Сохраняю…" : (onCollect == nil ? "Сохранить" : "В список"),
+            icon: "checkmark", diameter: ExpCalcStyle.minimumTapSize
+        ) {
             Task { await save() }
-        } label: {
-            Label(model.saving ? "Сохраняю…" : (onCollect == nil ? "Сохранить" : "В список"), fixedSymbol: "checkmark", size: 13)
-                .fontWeight(.semibold)
-                .frame(maxWidth: .infinity, minHeight: 34)
         }
-        .buttonStyle(.glassProminent)
-        .tint(ExpCalcStyle.green)
-        .foregroundStyle(.white)
         .disabled(!model.canSave)
     }
 
