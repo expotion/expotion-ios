@@ -43,8 +43,8 @@ struct VoiceMealEditorTests {
             Product(id: id, name: id, serving: ProductServing(key: "portion", quantity: 1, grams: 150))
         }
 
-        func resolve(product: Product?, query: String) async throws -> Product {
-            product ?? Product(id: query, name: query)
+        func resolve(product: Product) async throws -> Product {
+            product
         }
 
         func record(product: Product, grams: Double, day: String, meal: MealType) async throws -> String {
@@ -69,12 +69,12 @@ struct VoiceMealEditorTests {
         try await model.recognize(Data([1]))
         #expect(await fixture.requests == ["final"])
         #expect(model.reviewing)
-        #expect(!model.canSave(offline: true))
+        #expect(!model.canSave)
         let row = try #require(model.rows.first)
         await model.loadCandidates(id: row.id, query: row.query, debounce: .zero)
         await model.loadServingDetails(id: row.id)
-        #expect(model.canSave(offline: true))
-        guard case .collected(let items) = await model.save(day: "2026-12-12", collecting: true, offline: true) else {
+        #expect(model.canSave)
+        guard case .collected(let items) = await model.save(day: "2026-12-12", collecting: true) else {
             Issue.record("Expected basket items")
             return
         }
@@ -114,11 +114,14 @@ struct VoiceMealEditorTests {
         model.updateTranscript("", "", false)
         model.updateTranscript("плов 150 г и рис 200 г", "", true)
         try await model.recognize(nil)
+        for row in model.rows {
+            await model.loadCandidates(id: row.id, query: row.query, debounce: .zero)
+        }
         let first = try #require(await fixture.requestIDs.first ?? nil)
         #expect(await fixture.confirmations.isEmpty)
-        _ = await model.save(day: "2026-12-12", collecting: false, offline: false)
+        _ = await model.save(day: "2026-12-12", collecting: false)
         #expect(await fixture.confirmations.isEmpty)
-        _ = await model.save(day: "2026-12-12", collecting: false, offline: false)
+        _ = await model.save(day: "2026-12-12", collecting: false)
         #expect(await fixture.confirmations == [["entry-плов", "entry-рис"]])
         model.restart()
         model.updateTranscript("", "", false)
@@ -126,6 +129,27 @@ struct VoiceMealEditorTests {
         try await model.recognize(nil)
         let second = try #require(await fixture.requestIDs.last ?? nil)
         #expect(first != second)
+    }
+
+    @Test func manualSupplementDoesNotJoinMicrophoneSample() async throws {
+        let fixture = Fixture()
+        let model = editor(fixture)
+        model.updateTranscript("", "", false)
+        model.updateTranscript("плов 150 г", "", true)
+        try await model.recognize(nil)
+        model.supplement()
+        model.typedText = "сыр 100 г"
+        await model.parseText()
+        for row in model.rows {
+            await model.loadCandidates(id: row.id, query: row.query, debounce: .zero)
+        }
+        guard case .collected(let items) = await model.save(day: "2026-12-12", collecting: true) else {
+            Issue.record("Expected mixed basket")
+            return
+        }
+        #expect(items.map { $0.2 } == [fixture.sampleID, nil])
+        _ = await model.save(day: "2026-12-12", collecting: false)
+        #expect(await fixture.confirmations == [["entry-плов"]])
     }
 
     @Test func audioFallbackAndRestart() async throws {
@@ -140,22 +164,42 @@ struct VoiceMealEditorTests {
         #expect(model.transcript.isEmpty)
     }
 
+    @Test func supplementKeepsEditedPortionAndRemovedRowsStayRemoved() async throws {
+        let model = editor(Fixture())
+        model.typedText = "плов 150 г и рис 200 г"
+        await model.parseText()
+        let first = try #require(model.rows.first)
+        model.setPortion(Product(id: "1", name: "Плов"), grams: 125, id: first.id, meal: .lunch)
+        model.reviewing = false
+        model.remove(try #require(model.rows.last))
+        try await model.recognize(nil)
+        #expect(model.rows.map(\.weight) == [125])
+        model.supplement()
+        model.typedText = "рис 100 г"
+        await model.parseText()
+        #expect(model.rows.map(\.weight) == [125, 100])
+        #expect(model.rows.first?.product?.id == "1")
+    }
+
     @Test func retrySkipsAlreadySavedProductsAndKeepsMeal() async {
         let fixture = Fixture()
         let model = editor(fixture)
         model.typedText = "плов 150 г и рис 200 г"
         await model.parseText()
-        #expect(!model.canSave(offline: true))
-        _ = await model.save(day: "2026-12-12", collecting: false, offline: false)
+        #expect(!model.canSave)
+        for row in model.rows {
+            await model.loadCandidates(id: row.id, query: row.query, debounce: .zero)
+        }
+        _ = await model.save(day: "2026-12-12", collecting: false)
         #expect(model.rows.map(\.saved) == [true, false])
         #expect(model.error != nil)
-        _ = await model.save(day: "2026-12-12", collecting: false, offline: false)
+        _ = await model.save(day: "2026-12-12", collecting: false)
         #expect(await fixture.savedIDs == ["плов", "рис"])
         #expect(await fixture.requestIDs == [nil])
         #expect(await fixture.confirmations.isEmpty)
         #expect(await fixture.meals == [.lunch, .lunch])
         #expect(model.error == nil)
-        #expect(!model.canSave(offline: false))
+        #expect(!model.canSave)
     }
 
     @Test func ambiguousOrUnrelatedCandidatesRequireExplicitChoice() {

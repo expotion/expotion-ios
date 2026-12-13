@@ -8,9 +8,11 @@ struct RecipeEditorView: View {
     @State private var model: RecipeEditorModel
     @State private var choosingProduct = false
 
-    init(api: APIClient, onCreated: @escaping (Product) -> Void) {
+    init(api: APIClient, initialName: String = "", onCreated: @escaping (Product) -> Void) {
         products = api.productRepository
-        _model = State(initialValue: RecipeEditorModel(recipes: api.recipeRepository))
+        let editor = RecipeEditorModel(recipes: api.recipeRepository)
+        editor.setName(initialName)
+        _model = State(initialValue: editor)
         self.onCreated = onCreated
     }
 

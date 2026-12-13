@@ -16,6 +16,7 @@ struct AddFoodView: View {
     let day: String
     let onSaved: () -> Void
     private let onProductSelected: ((Product) -> Void)?
+    private let selectingForVoice: Bool
     private let trackerSearch: TrackerSearchContext?
     private let diarySnapshot: FoodDiarySnapshot?
     private let onScannerVisibility: (Bool) -> Void
@@ -39,6 +40,7 @@ struct AddFoodView: View {
         initialMeal: MealType? = nil,
         initialProduct: Product? = nil,
         opensScanner: Bool = false,
+        voiceQuery: String? = nil,
         onProductSelected: ((Product) -> Void)? = nil,
         trackerSearch: TrackerSearchContext? = nil,
         diarySnapshot: FoodDiarySnapshot? = nil,
@@ -46,6 +48,7 @@ struct AddFoodView: View {
         onScannerVisibility: @escaping (Bool) -> Void = { _ in },
         onSaved: @escaping () -> Void
     ) {
+        selectingForVoice = voiceQuery != nil
         self.api = api
         self.day = day
         self.onProductSelected = onProductSelected
@@ -55,7 +58,9 @@ struct AddFoodView: View {
         self.onSaved = onSaved
         self.onScannerVisibility = onScannerVisibility
         let entries = day == DiaryDay.key(.now) ? diarySnapshot?.entries : nil
-        _model = State(initialValue: FoodSearchModel(entries: entries ?? []))
+        let search = FoodSearchModel(entries: entries ?? [])
+        search.query = voiceQuery ?? ""
+        _model = State(initialValue: search)
         _navigation = State(initialValue: FoodSearchCoordinator(
             initialProduct: initialProduct,
             focusOnEntry: focusesSearchOnEntry && initialProduct == nil && !opensScanner
@@ -172,12 +177,12 @@ struct AddFoodView: View {
             MealBasketView(basket: basket, meal: meal)
                 .presentationBackground(ExpCalcStyle.canvas)
         case .recipe:
-            RecipeEditorView(api: api) { product in
+            RecipeEditorView(api: api, initialName: selectingForVoice ? term : "") { product in
                 navigation.dismissSheet(then: .select(product))
             }
-        case let .voice(recordImmediately):
-            VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, recordImmediately: recordImmediately, onCollect: { items, sampleID in
-                for (product, grams) in items { basket.add(product, grams: grams, sampleID: sampleID) }
+        case .voice:
+            VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, pendingItems: basket.items, onCollect: { items in
+                for (product, grams, sampleID) in items { basket.add(product, grams: grams, sampleID: sampleID) }
                 navigation.sheet = nil
                 returnToSearch()
             })
@@ -235,7 +240,19 @@ struct AddFoodView: View {
 
     private var searchPage: some View {
         VStack(spacing: 8) {
-            if collecting {
+            if selectingForVoice {
+                FoodPageHeader(title: "Поиск продуктов") {
+                    FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
+                        .accessibilityIdentifier("voice.close")
+                }
+                .padding(.top, 8)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { voiceCreationActions }
+                    VStack(spacing: 8) { voiceCreationActions }
+                }
+                .padding(.horizontal, 18)
+                .disabled(scanner.resolving)
+            } else if collecting {
                 MealSearchHeader(count: basket.items.count, meal: $meal, saving: basket.saving,
                                  showActions: !searching || !navigation.editedSearch || term.isEmpty, review: {
                     searching = false
@@ -274,9 +291,10 @@ struct AddFoodView: View {
             .frame(maxWidth: FoodSearchLayout.maximumWidth)
             .overlay(alignment: .bottom) {
                 TrackerComposer(
-                    identifierPrefix: "food",
+                    identifierPrefix: selectingForVoice ? "voice" : "food",
                     fadesAtKeyboard: searching,
                     showsQuickActions: trackerSearch != nil,
+                    createProduct: selectingForVoice ? { perform(.product) } : nil,
                     opensMenuOnEntry: trackerSearch?.opensMenu == true,
                     select: selectSearchAction
                 ) {
@@ -294,13 +312,38 @@ struct AddFoodView: View {
             }
     }
 
+    @ViewBuilder
+    private var voiceCreationActions: some View {
+        creationButton("Создать продукт", action: .product)
+            .accessibilityIdentifier("voice.createProduct")
+        creationButton("Создать блюдо", action: .recipe)
+            .accessibilityIdentifier("voice.createRecipe")
+    }
+
+    private func creationButton(_ title: String, action: MealSearchAction) -> some View {
+        Button { perform(action) } label: {
+            HStack(spacing: 6) {
+                ExpSymbol(action.symbol, size: 17, weight: .medium)
+                Text(title)
+                    .expFont(.footnote)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.9)
+            }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.minimumTapSize)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
     private func perform(_ action: MealSearchAction) {
         navigation.quickID = nil
         searching = action == .search
         switch action {
         case .search: break
         case .camera, .barcode: openScanner()
-        case .voice: navigation.sheet = .voice(recordImmediately: false)
+        case .voice: navigation.sheet = .voice
         case .product:
             let code = BarcodeQuery.exactCode(term)
             navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
@@ -338,10 +381,7 @@ struct AddFoodView: View {
     private func selectSearchAction(_ action: TrackerQuickAction) {
         if collecting {
             switch action {
-            case .voice:
-                navigation.quickID = nil
-                searching = false
-                navigation.sheet = .voice(recordImmediately: true)
+            case .voice: perform(.voice)
             case .barcode: perform(.barcode)
             case .weight:
                 navigation.quickID = nil
@@ -366,7 +406,7 @@ struct AddFoodView: View {
             .expFont(.body)
             .submitLabel(.search)
             .focused($searching)
-            .accessibilityIdentifier("foodSearch")
+            .accessibilityIdentifier(selectingForVoice ? "voice.foodSearch" : "foodSearch")
     }
 
     private func openScanner() {

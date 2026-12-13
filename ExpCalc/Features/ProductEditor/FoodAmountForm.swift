@@ -16,6 +16,7 @@ struct FoodAmountForm: View {
     let onDelete: (() async throws -> Void)?
     let onSubmit: (Product, Double, MealType) async throws -> Void
     let onCopy: ((Product) -> Void)?
+    let showsMealPicker: Bool
     let initialMeal: MealType?
     @State private var chosenMeal: MealType?
     @Binding private var draftMeal: MealType?
@@ -35,6 +36,7 @@ struct FoodAmountForm: View {
         buttonTitle: String,
         initialGrams: Double? = nil,
         initialMeal: MealType? = nil,
+        showsMealPicker: Bool = true,
         onCopy: ((Product) -> Void)? = nil,
         diary: PortionDiary,
         onBack: (() -> Void)? = nil,
@@ -55,6 +57,7 @@ struct FoodAmountForm: View {
         self.onDelete = onDelete
         self.onSubmit = onSubmit
         self.initialMeal = initialMeal
+        self.showsMealPicker = showsMealPicker
         self.onCopy = onCopy
         _draftMeal = draftMeal
         _chosenMeal = State(initialValue: draftMeal.wrappedValue)
@@ -92,8 +95,10 @@ struct FoodAmountForm: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
 
-                MealPicker(selection: $chosenMeal, initial: initialMeal)
-                    .disabled(saving)
+                if showsMealPicker {
+                    MealPicker(selection: $chosenMeal, initial: initialMeal)
+                        .disabled(saving)
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(onDelete == nil ? "Граммовка" : "Граммы")

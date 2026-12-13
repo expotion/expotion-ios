@@ -193,6 +193,8 @@ private final class FixtureStore: @unchecked Sendable {
                 )
                 products[created.id] = created
                 return (201, try encoder.encode(["product": created]))
+            case ("POST", "/api/voice-meal") where ProcessInfo.processInfo.arguments.contains("-voiceReviewFixture"):
+                return (200, Data(#"{"transcript":"гречка и чебупели","items":[{"name":"Гречка","grams":150},{"name":"Чебупели","grams":40}]}"#.utf8))
             case ("GET", "/api/products"):
                 return (200, try encoder.encode(["products": [product, catalog]]))
             case ("POST", "/api/products/barcode"):
