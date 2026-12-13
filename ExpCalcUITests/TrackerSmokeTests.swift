@@ -675,13 +675,17 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(cal.waitForExistence(timeout: 5))
         XCTAssertEqual(cal.value as? String, "2171")
         let modes = app.segmentedControls["goals.mode"]
-        for title in ["Похудение", "Набор"] {
+        let slider = app.sliders["goals.speed"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 3))
+        for (title, position) in [("Похудение", 0.375), ("Набор", 0.625), ("Поддержание", 0.5)] {
             modes.buttons[title].tap()
-            XCTAssertTrue(app.sliders["goals.speed"].waitForExistence(timeout: 3))
+            XCTAssertTrue(modes.buttons[title].isSelected)
+            XCTAssertEqual(Double(slider.normalizedSliderPosition), position, accuracy: 0.02)
             XCTAssertEqual(cal.value as? String, "2171")
         }
-        modes.buttons["Поддержание"].tap()
-        XCTAssertFalse(app.sliders["goals.speed"].exists)
+        slider.adjust(toNormalizedSliderPosition: 0.32)
+        XCTAssertTrue(modes.buttons["Похудение"].isSelected)
+        XCTAssertEqual(cal.value as? String, "2171")
     }
 
     @MainActor
@@ -699,11 +703,42 @@ final class TrackerSmokeTests: XCTestCase {
         app.switches["goals.knowsMaintenance"].coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
         enterGoal("2669", in: app.textFields["goals.known"], app: app)
         app.buttons["goals.next"].tap()
-        enterGoal("1", in: app.textFields["goals.calories"], app: app)
+        let cal = app.textFields["goals.calories"]
+        let modes = app.segmentedControls["goals.mode"]
         let slider = app.sliders["goals.speed"]
         XCTAssertTrue(slider.waitForExistence(timeout: 4))
-        XCTAssertEqual(slider.normalizedSliderPosition, 1, accuracy: 0.01)
+        enterGoal("1", in: cal, app: app)
+        XCTAssertEqual(slider.normalizedSliderPosition, 0, accuracy: 0.01)
+        XCTAssertTrue(modes.buttons["Похудение"].isSelected)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '2.43' OR label CONTAINS '2,43'")).firstMatch.exists)
+        enterGoal("2669", in: cal, app: app)
+        XCTAssertTrue(modes.buttons["Поддержание"].isSelected)
+        XCTAssertEqual(slider.normalizedSliderPosition, 0.5, accuracy: 0.01)
+        enterGoal("2834", in: cal, app: app)
+        XCTAssertTrue(modes.buttons["Набор"].isSelected)
+        XCTAssertGreaterThan(slider.normalizedSliderPosition, 0.5)
+        XCTAssertLessThan(slider.normalizedSliderPosition, 1)
+
+        for (title, position) in [("Похудение", 0.375), ("Набор", 0.625), ("Поддержание", 0.5)] {
+            modes.buttons[title].tap()
+            XCTAssertTrue(modes.buttons[title].isSelected)
+            XCTAssertEqual(Double(slider.normalizedSliderPosition), position, accuracy: 0.02)
+        }
+        XCTAssertEqual(cal.value as? String, "2669")
+        slider.adjust(toNormalizedSliderPosition: 0.67)
+        XCTAssertTrue(modes.buttons["Набор"].isSelected)
+        XCTAssertGreaterThan(Int(cal.value as? String ?? "") ?? 0, 2669)
+        slider.adjust(toNormalizedSliderPosition: 0.32)
+        XCTAssertTrue(modes.buttons["Похудение"].isSelected)
+        XCTAssertLessThan(Int(cal.value as? String ?? "") ?? Int.max, 2669)
+        let edit = app.buttons["goals.parameters"]
+        XCTAssertEqual(edit.label, "Изменить рост и вес")
+        if !edit.isHittable { app.swipeUp() }
+        edit.tap()
+        let height = app.textFields["goals.height"]
+        XCTAssertTrue(height.waitForExistence(timeout: 3))
+        XCTAssertEqual(height.value as? String, "180")
+        XCTAssertEqual(app.textFields["goals.weight"].value as? String, "75")
     }
 
     @MainActor
@@ -724,14 +759,15 @@ final class TrackerSmokeTests: XCTestCase {
         next.tap()
         let cal = app.textFields["goals.calories"]
         XCTAssertTrue(cal.waitForExistence(timeout: 5))
-        XCTAssertEqual(cal.value as? String, "2049")
+        XCTAssertEqual(cal.value as? String, "2192")
         enterGoal("95", in: app.textFields["goals.target"], app: app)
         let slider = app.sliders["goals.speed"]
         if !slider.isHittable { app.swipeUp() }
-        slider.adjust(toNormalizedSliderPosition: 0.46)
-        XCTAssertNotEqual(cal.value as? String, "2049")
+        slider.adjust(toNormalizedSliderPosition: 0.19)
+        XCTAssertLessThan(Int(cal.value as? String ?? "") ?? Int.max, 2192)
+        XCTAssertTrue(app.segmentedControls["goals.mode"].buttons["Похудение"].isSelected)
         let result = XCTAttachment(screenshot: app.screenshot())
-        result.name = "Темп и цель"
+        result.name = "PaceTwoWay"
         result.lifetime = .keepAlways
         add(result)
         let save = app.buttons["goals.save"]

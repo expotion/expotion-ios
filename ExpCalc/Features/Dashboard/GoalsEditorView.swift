@@ -231,37 +231,22 @@ struct GoalsEditorView: View {
             }
         }
         nutrients
-        if model.calculated && model.params.growing, let pace = model.pace {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Плановый темп")
-                    Spacer()
-                    Text(GoalsEditorModel.text(pace.weekly) + " кг/нед.")
-                }.expFont(.subheadline, weight: .semibold)
-                Slider(value: Binding(get: { pace.sliderValue }, set: { model.adjustRate($0) }),
-                       in: 0...pace.maximum, step: 0.05)
-                    .tint(green)
-                    .accessibilityLabel("Темп изменения веса").accessibilityIdentifier("goals.speed")
-                Text("В 10–18 лет темп записывается отдельно и не меняет норму калорий. Обсудите его с педиатром.")
-                    .expFont(.caption).foregroundStyle(.secondary)
-            }.expCard(padding: 12, radius: 17)
-        }
-        if model.calculated && !model.params.growing {
-            if let message = model.proteinMessage {
-                Text(message).expFont(.footnote).foregroundStyle(.secondary)
-            }
+        if let pace = model.pace {
             VStack(spacing: 0) {
-                row("Цель по весу", "кг", "target", $model.target, "Необязательно")
-                if let pace = model.pace {
+                if !model.params.growing {
+                    row("Цель по весу", "кг", "target", $model.target, "Необязательно")
                     Divider()
-                    GoalPaceView(pace: pace) { model.adjustRate($0) }
+                }
+                GoalPaceView(pace: pace, growing: model.params.growing) { position in
+                    model.moveSlider(to: position)
                 }
             }.expCard(padding: 2, horizontalPadding: 14, radius: 17)
-            if let message = model.targetIssue { Text(message).foregroundStyle(.red).expFont(.footnote) }
+            if let message = model.targetIssue { advisory(message) }
+            if !model.params.growing, let message = model.proteinMessage {
+                Text(message).expFont(.footnote).foregroundStyle(.secondary)
+            }
         }
-        if let warning = model.warning {
-            Text(warning).expFont(.footnote).foregroundStyle(.red)
-        }
+        if let warning = model.warning { advisory(warning) }
         ExpPrimaryButton(title: model.onboarding ? "Установить цель" : "Сохранить") {
             focus = nil
             Task {
@@ -271,10 +256,20 @@ struct GoalsEditorView: View {
                 }
             }
         }.disabled(!model.canSave).accessibilityIdentifier("goals.save")
-        if !model.calculated {
-            secondaryButton("Рассчитать цель") { model.openParameters() }
-                .accessibilityIdentifier("goals.parameters")
+        secondaryButton(model.calculated ? "Изменить рост и вес" : "Рассчитать цель") {
+            model.openParameters()
+        }.accessibilityIdentifier("goals.parameters")
+    }
+
+    private func advisory(_ message: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red).accessibilityHidden(true)
+            Text(message).expFont(.footnote).fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.red.opacity(0.08), in: .rect(cornerRadius: 15))
     }
 
     private func amount(_ field: GoalsEditorModel.Field) -> some View {

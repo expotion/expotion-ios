@@ -55,8 +55,6 @@ final class GoalsEditorModel {
     var estimateUnavailable = false
     private(set) var saving = false
     private var weekly: Double?
-    private var lastLoss = 0.4
-    private var lastGain = 0.2
     private let initial: Goals
     let onboarding: Bool
 
@@ -71,8 +69,6 @@ final class GoalsEditorModel {
         mode = goals.goalMode
         target = goals.targetWeightKg.map(Self.text) ?? ""
         weekly = goals.weeklyChangeKg
-        if let weekly, weekly < 0 { lastLoss = -weekly }
-        if let weekly, weekly > 0 { lastGain = weekly }
         // Older targets can disagree with their calorie budget. Resolve this
         // before the first frame, keeping protein and fat when they fit.
         if !onboarding, willBalance, let result = allocation(keeping: .protein) {
@@ -137,10 +133,10 @@ final class GoalsEditorModel {
                 : Self.text(Double(-total / empty.factor) / 100)
         }
         estimateUnavailable = false
-        if calculated, !params.growing, field == .calories || derived == .calories, let base = maintenance, let n = Int(calories), (1...99999).contains(n), mode != .maintain {
-            // The slider bounds only constrain dragging, not a typed calorie target.
-            let change = (Double(n - base) * 100 / GoalEstimate.dailyPerWeeklyKg).rounded() / 100
-            weekly = (mode == .gain ? change >= 0 : change <= 0) ? change : nil
+        if calculated, !params.growing, field == .calories || derived == .calories,
+           let base = maintenance, let n = Int(calories), (1...99999).contains(n) {
+            let delta = Double(n - base) / GoalEstimate.dailyPerWeeklyKg
+            setRate((delta * 100).rounded() / 100)
         }
     }
 
@@ -160,28 +156,38 @@ final class GoalsEditorModel {
     }
 
     var pace: GoalEstimate.Pace? {
-        guard calculated, mode != .maintain, let w = params.kg else { return nil }
+        guard calculated, let w = params.kg else { return nil }
         return .init(kg: w, weekly: weekly ?? 0, gain: mode == .gain)
     }
     var savedRate: Double? { weekly }
-    func selectMode(_ new: NutritionGoalMode) {
-        guard new != mode else { return }
-        mode = new
-        weekly = nil
-        if calculated {
-            if params.growing { weekly = 0 }
-            else { calculate() }
-        }
+
+    private func setRate(_ rate: Double) {
+        weekly = rate
+        mode = rate == 0 ? .maintain : (rate < 0 ? .lose : .gain)
     }
 
-    func adjustRate(_ rate: Double) {
+    private func preset(_ choice: NutritionGoalMode, kg: Double) -> Double {
+        GoalEstimate.Pace.rate(at: choice == .maintain ? 0.5 : (choice == .gain ? 0.625 : 0.375), kg: kg)
+    }
+
+    func selectMode(_ new: NutritionGoalMode) {
+        guard calculated, let kg = params.kg else {
+            if mode != new { weekly = nil }
+            mode = new
+            return
+        }
+        updatePlan(preset(new, kg: kg))
+    }
+
+    func moveSlider(to position: Double) {
         guard let pace else { return }
-        let value = (min(pace.maximum, rate) * 100).rounded() / 100
-        weekly = mode == .gain ? value : -value
-        if params.growing { return }
-        if mode == .gain { lastGain = value } else { lastLoss = value }
+        updatePlan(GoalEstimate.Pace.rate(at: position, kg: pace.kg))
+    }
+
+    private func updatePlan(_ rate: Double) {
         guard let base = maintenance else { return }
-        applyRate(base: base, reset: false)
+        setRate(rate)
+        if !params.growing { applyRate(base: base, reset: false) }
     }
 
     func calculate(rate: Double? = nil) {
@@ -189,17 +195,13 @@ final class GoalsEditorModel {
         customProtein = false
         customMacros = false
         calculated = true
-        if params.growing {
-            target = ""
-            weekly = mode == initial.goalMode ? (initial.weeklyChangeKg ?? 0) : 0
-            applyRate(base: base, reset: true)
-            return
+        if params.growing { target = "" }
+        let previous = weekly.flatMap { value -> Double? in
+            guard value.isFinite, mode == .gain ? value > 0 : value < 0 else { return nil }
+            return value
         }
-        let gain = mode == .gain
-        let cap = GoalEstimate.Pace(kg: w, weekly: 0, gain: gain).maximum
-        let value = (min(cap, rate ?? (gain ? lastGain : lastLoss)) * 100).rounded() / 100
-        if gain { lastGain = value } else if mode == .lose { lastLoss = value }
-        weekly = mode == .maintain ? 0 : (gain ? value : -value)
+        let chosen = rate.map { mode == .gain ? $0 : -$0 }
+        setRate(mode == .maintain ? 0 : chosen ?? previous ?? preset(mode, kg: w))
         applyRate(base: base, reset: true)
     }
 

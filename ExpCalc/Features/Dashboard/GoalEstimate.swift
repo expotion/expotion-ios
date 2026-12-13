@@ -88,7 +88,31 @@ struct GoalEstimate {
         var percent: Double { abs(weekly) * 100 / kg }
         var unit: Double { gain ? 0.25 : 0.5 }
         var maximum: Double { max(gain ? 0.5 : 1, ceil(kg * unit * 0.8) / 20) }
-        var sliderValue: Double { min(abs(weekly), maximum) }
+        // Distances from maintenance. The wide green bands give finer control.
+        static let stops = [0.02, 0.23, 0.35, 0.44, 0.50]
+        private var rates: [Double] { [0] + thresholds + [maximum] }
+        private func interpolate(_ value: Double, from: [Double], to: [Double]) -> Double {
+            guard value > from[0] else { return to[0] }
+            for i in 1..<from.count where value <= from[i] {
+                let fraction = (value - from[i-1]) / (from[i] - from[i-1])
+                return to[i-1] + fraction * (to[i] - to[i-1])
+            }
+            return to[to.count - 1]
+        }
+
+        var sliderValue: Double {
+            guard weekly != 0 else { return 0.5 }
+            let distance = interpolate(abs(weekly), from: rates, to: Self.stops)
+            return 0.5 + (gain ? distance : -distance)
+        }
+
+        static func rate(at position: Double, kg: Double) -> Double {
+            let side = Pace(kg: kg, weekly: 0, gain: position > 0.5)
+            let distance = abs(position - 0.5)
+            guard distance > stops[0] + 1e-7 else { return 0 }
+            let speed = side.interpolate(distance, from: stops, to: side.rates)
+            return (side.gain ? 1 : -1) * max(0.01, (speed * 100).rounded() / 100)
+        }
         var thresholds: [Double] { [1.0, 2, 3].map { kg * unit * $0 / 100 } }
         // Editorial intensity bands, not clinical thresholds.
         var band: Int {
@@ -96,7 +120,7 @@ struct GoalEstimate {
             return 1 + thresholds.filter { abs(weekly) > $0 + 1e-8 }.count
         }
         var title: String {
-            [gain ? "Без набора" : "Без снижения", "Комфортный темп", "Тяжёлый темп",
+            ["Поддержание", "Комфортный темп", "Тяжёлый темп",
              "Безумный темп", "Вред для здоровья"][band]
         }
         var note: String {

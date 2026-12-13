@@ -10,14 +10,14 @@ struct GoalEstimateTests {
         model.selectMode(.lose)
         model.calculate(rate: 1)
         #expect(model.calories == "2300" && model.difference == 0)
-        #expect(model.mode == .lose && model.pace != nil && model.savedRate == 0)
-        model.adjustRate(0.1)
+        #expect(model.mode == .lose && model.pace != nil && model.savedRate == -1)
+        model.moveSlider(to: GoalEstimate.Pace(kg: 45, weekly: -0.1, gain: false).sliderValue)
         #expect(model.savedRate == -0.1 && model.calories == "2300")
         model.selectMode(.gain)
-        model.adjustRate(0.1)
+        model.moveSlider(to: GoalEstimate.Pace(kg: 45, weekly: 0.1, gain: true).sliderValue)
         #expect(model.savedRate == 0.1 && model.calories == "2300")
         model.selectMode(.maintain)
-        #expect(model.pace == nil && model.savedRate == 0)
+        #expect(model.pace?.sliderValue == 0.5 && model.savedRate == 0)
         model.params = GoalEstimate(female: true, height: "130", age: "10", weight: "27")
         #expect(model.params.maintenance == 1420)
         model.params.age = "9"
@@ -148,14 +148,14 @@ struct GoalEstimateTests {
         model.openParameters()
         model.calculate()
         #expect(model.pace?.weekly == -0.5)
-        model.adjustRate(1)
+        model.moveSlider(to: GoalEstimate.Pace(kg: 80, weekly: -1, gain: false).sliderValue)
         #expect(model.calories == "1400" && model.difference == 0)
         #expect(model.protein == "120" && model.fat == "72" && model.carbs == "68")
         model.selectMode(.gain)
-        model.adjustRate(0.25)
+        model.moveSlider(to: GoalEstimate.Pace(kg: 80, weekly: 0.25, gain: true).sliderValue)
         #expect(model.calories == "2775" && model.savedRate == 0.25)
         model.selectMode(.maintain)
-        #expect(model.pace == nil)
+        #expect(model.pace?.sliderValue == 0.5)
     }
 
     @Test func typedEnergyBeyondScaleKeepsRate() {
@@ -166,15 +166,43 @@ struct GoalEstimateTests {
         model.edit(.calories, "1")
         model.settleEdits()
         #expect(model.savedRate == -2.43 && model.calories == "1")
-        #expect(model.pace?.sliderValue == 1.5 && model.pace?.band == 4)
+        #expect(model.pace?.sliderValue == 0 && model.pace?.band == 4)
         #expect(model.difference == 0 && model.warning != nil)
         model.edit(.calories, "2119")
-        #expect(model.savedRate == -0.5 && model.pace?.sliderValue == 0.5)
+        #expect(model.savedRate == -0.5 && (model.pace?.sliderValue ?? 1) < 0.5)
         model.edit(.calories, "2669")
-        #expect(model.pace?.sliderValue == 0)
+        #expect(model.pace?.sliderValue == 0.5)
         model.selectMode(.gain)
         model.edit(.calories, "3769")
-        #expect(model.savedRate == 1 && model.pace?.sliderValue == 0.75)
+        #expect(model.savedRate == 1 && model.pace?.sliderValue == 1)
+    }
+
+    @Test func bidirectionalScaleTracksAllInputs() {
+        let model = GoalsEditorModel(goals: .standard)
+        model.params = GoalEstimate(height: "183", age: "29", weight: "107")
+        model.calculate()
+        model.selectMode(.lose)
+        #expect(model.calories == "2192")
+        model.moveSlider(to: 0.5)
+        #expect(model.mode == .maintain && model.calories == "2489")
+        model.moveSlider(to: 0.625)
+        #expect(model.mode == .gain && model.pace?.band == 1)
+        model.edit(.calories, "1224")
+        #expect(model.mode == .lose && model.savedRate == -1.15 && model.pace?.band == 3)
+        model.edit(.calories, "2489")
+        #expect(model.mode == .maintain && model.pace?.sliderValue == 0.5)
+        model.edit(.calories, "2599")
+        #expect(model.mode == .gain && model.savedRate == 0.1)
+        for kg in [30.0, 75, 107, 300] {
+            var last = -100.0
+            for i in 0...200 {
+                let rate = GoalEstimate.Pace.rate(at: Double(i)/200, kg: kg)
+                #expect(rate >= last)
+                last = rate
+                let pos = GoalEstimate.Pace(kg: kg, weekly: rate, gain: rate > 0).sliderValue
+                #expect(GoalEstimate.Pace.rate(at: pos, kg: kg) == rate)
+            }
+        }
     }
 
     @Test func roundingNeverExceedsBudget() {
