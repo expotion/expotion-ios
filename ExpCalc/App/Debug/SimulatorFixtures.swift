@@ -301,7 +301,15 @@ private final class FixtureStore: @unchecked Sendable {
                     goalHistory.keys.filter { $0 <= date }.max().flatMap { goalHistory[$0] }
                         ?? (date < fixtureGoalDay ? historicalGoals : Goals.standard)
                 } ?? currentGoals
-                return (200, try encoder.encode(["goals": daily, "currentGoals": currentGoals]))
+                struct GoalResponse: Encodable {
+                    let goals: Goals
+                    let currentGoals: Goals
+                    let hasCustomGoals: Bool
+                }
+                let setup = ProcessInfo.processInfo.arguments.contains("-expcalcGoalSetupTest")
+                return (200, try encoder.encode(GoalResponse(
+                    goals: daily, currentGoals: currentGoals, hasCustomGoals: !setup || !goalHistory.isEmpty
+                )))
             case ("PUT", "/api/goals"):
                 currentGoals = try JSONDecoder().decode(Goals.self, from: requestBytes(request))
                 goalHistory[DiaryDay.key(.now)] = currentGoals
