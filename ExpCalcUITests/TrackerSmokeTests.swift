@@ -541,11 +541,15 @@ final class TrackerSmokeTests: XCTestCase {
     func testMealSections() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launchArguments = ["-expcalcSmokeTest", "-expotionPreviewMealXP", "-expcalc.proMode", "YES"]
         app.launch()
         let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
         XCTAssertTrue(meal.waitForExistence(timeout: 8))
         let breakfast = app.buttons["meal.breakfast"]
+        let diary = XCTAttachment(screenshot: app.screenshot())
+        diary.name = "MealIcons"
+        diary.lifetime = .keepAlways
+        add(diary)
         breakfast.tap()
         XCTAssertFalse(meal.exists)
         breakfast.tap()

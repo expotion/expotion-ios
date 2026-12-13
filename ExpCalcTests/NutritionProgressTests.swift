@@ -3,6 +3,12 @@ import Testing
 @testable import ExpCalc
 
 struct NutritionProgressTests {
+    @MainActor @Test func oneRareMealAnimationPerHundredPossibleRolls() {
+        let outcomes = (0..<100).filter { MealArtwork.Tap.roll($0).rare }
+        #expect(outcomes == [0])
+        #expect(MealArtwork.Tap.roll(1) != MealArtwork.Tap.roll(1))
+    }
+
     @Test(arguments: [
         (calories: 1_500.0, ratio: 0.75, base: 0.75, overflow: 0.0),
         (calories: 2_000.0, ratio: 1.0, base: 1.0, overflow: 0.0),
