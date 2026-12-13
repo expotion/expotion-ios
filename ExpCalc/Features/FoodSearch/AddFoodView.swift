@@ -325,16 +325,16 @@ struct AddFoodView: View {
             HStack(spacing: 6) {
                 ExpSymbol(action.symbol, size: 17, weight: .medium)
                 Text(title)
-                    .expFont(.footnote, weight: .semibold)
+                    .expFont(.footnote)
                     .lineLimit(1)
                     .minimumScaleFactor(0.9)
             }
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.minimumTapSize)
-            .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
-            .contentShape(Rectangle())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
     }
 
     private func perform(_ action: MealSearchAction) {
