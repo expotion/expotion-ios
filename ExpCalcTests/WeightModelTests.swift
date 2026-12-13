@@ -127,6 +127,16 @@ struct WeightModelTests {
         #expect(saved.goalMode == .lose && saved.cal == 2100)
     }
 
+    @Test func manualModeOnlyKeepsMacrosAndDropsOppositePlan() async throws {
+        let goals = Goals(cal: 2200, prot: 130, fat: 80, carb: 240, mode: .lose, targetWeightKg: 77, weeklyChangeKg: -0.4)
+        let model = GoalsEditorModel(goals: goals)
+        model.selectMode(.gain)
+        let saved = try #require(await model.save(to: WeightFixture()))
+        #expect(saved.goalMode == .gain && saved.cal == 2200)
+        #expect(saved.prot == 130 && saved.fat == 80 && saved.carb == 240)
+        #expect(saved.weeklyChangeKg == nil && saved.targetWeightKg == nil)
+    }
+
     @Test func legacyTargetsFitBeforeAnyEdits() {
         let model = GoalsEditorModel(goals: Goals(cal: 2000, prot: 150, fat: 67, carb: 250))
         #expect(model.calories == "2000" && model.difference == 0)

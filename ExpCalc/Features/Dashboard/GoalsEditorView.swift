@@ -209,7 +209,7 @@ struct GoalsEditorView: View {
 
     @ViewBuilder private var editor: some View {
         @Bindable var model = model
-        if model.calculated && !model.params.growing { modePicker }
+        modePicker
         ZStack(alignment: .bottomTrailing) {
             VStack(spacing: 2) {
                 amount(.calories)
@@ -231,6 +231,21 @@ struct GoalsEditorView: View {
             }
         }
         nutrients
+        if model.calculated && model.params.growing, let pace = model.pace {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Плановый темп")
+                    Spacer()
+                    Text(GoalsEditorModel.text(pace.weekly) + " кг/нед.")
+                }.expFont(.subheadline, weight: .semibold)
+                Slider(value: Binding(get: { pace.sliderValue }, set: { model.adjustRate($0) }),
+                       in: 0...pace.maximum, step: 0.05)
+                    .tint(green)
+                    .accessibilityLabel("Темп изменения веса").accessibilityIdentifier("goals.speed")
+                Text("В 10–18 лет темп записывается отдельно и не меняет норму калорий. Обсудите его с педиатром.")
+                    .expFont(.caption).foregroundStyle(.secondary)
+            }.expCard(padding: 12, radius: 17)
+        }
         if model.calculated && !model.params.growing {
             if let message = model.proteinMessage {
                 Text(message).expFont(.footnote).foregroundStyle(.secondary)

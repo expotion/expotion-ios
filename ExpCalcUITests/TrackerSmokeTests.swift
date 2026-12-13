@@ -670,6 +670,13 @@ final class TrackerSmokeTests: XCTestCase {
         let cal = app.textFields["goals.calories"]
         XCTAssertTrue(cal.waitForExistence(timeout: 5))
         XCTAssertEqual(cal.value as? String, "2171")
+        let modes = app.segmentedControls["goals.mode"]
+        for title in ["Похудение", "Набор"] {
+            modes.buttons[title].tap()
+            XCTAssertTrue(app.sliders["goals.speed"].waitForExistence(timeout: 3))
+            XCTAssertEqual(cal.value as? String, "2171")
+        }
+        modes.buttons["Поддержание"].tap()
         XCTAssertFalse(app.sliders["goals.speed"].exists)
     }
 
@@ -823,7 +830,10 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertFalse(app.buttons["goals.standard"].exists)
         XCTAssertFalse(app.textFields["goals.target"].exists)
         XCTAssertFalse(app.textFields["goals.weight"].exists)
-        XCTAssertFalse(app.segmentedControls["goals.mode"].exists)
+        let gain = app.segmentedControls["goals.mode"].buttons["Набор"]
+        XCTAssertTrue(gain.exists)
+        gain.tap()
+        XCTAssertTrue(gain.isSelected)
         XCTAssertFalse(app.sliders["goals.speed"].exists)
         XCTAssertEqual(app.buttons["goals.parameters"].label, "Рассчитать цель")
         enterGoal("2345", in: calories, app: app)
@@ -854,6 +864,7 @@ final class TrackerSmokeTests: XCTestCase {
         goals.tap()
         XCTAssertTrue(calories.waitForExistence(timeout: 5))
         XCTAssertEqual(calories.value as? String, "2345")
+        XCTAssertTrue(gain.isSelected)
         app.buttons["goals.parameters"].tap()
         XCTAssertTrue(app.textFields["goals.height"].waitForExistence(timeout: 5))
         app.buttons["Назад"].firstMatch.tap()

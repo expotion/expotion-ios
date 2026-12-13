@@ -137,7 +137,7 @@ final class GoalsEditorModel {
                 : Self.text(Double(-total / empty.factor) / 100)
         }
         estimateUnavailable = false
-        if calculated, field == .calories || derived == .calories, let base = maintenance, let n = Int(calories), (1...99999).contains(n), mode != .maintain {
+        if calculated, !params.growing, field == .calories || derived == .calories, let base = maintenance, let n = Int(calories), (1...99999).contains(n), mode != .maintain {
             // The slider bounds only constrain dragging, not a typed calorie target.
             let change = (Double(n - base) * 100 / GoalEstimate.dailyPerWeeklyKg).rounded() / 100
             weekly = (mode == .gain ? change >= 0 : change <= 0) ? change : nil
@@ -168,13 +168,17 @@ final class GoalsEditorModel {
         guard new != mode else { return }
         mode = new
         weekly = nil
-        if calculated { calculate() }
+        if calculated {
+            if params.growing { weekly = 0 }
+            else { calculate() }
+        }
     }
 
     func adjustRate(_ rate: Double) {
         guard let pace else { return }
         let value = (min(pace.maximum, rate) * 100).rounded() / 100
         weekly = mode == .gain ? value : -value
+        if params.growing { return }
         if mode == .gain { lastGain = value } else { lastLoss = value }
         guard let base = maintenance else { return }
         applyRate(base: base, reset: false)
@@ -186,9 +190,8 @@ final class GoalsEditorModel {
         customMacros = false
         calculated = true
         if params.growing {
-            mode = .maintain
             target = ""
-            weekly = 0
+            weekly = mode == initial.goalMode ? (initial.weeklyChangeKg ?? 0) : 0
             applyRate(base: base, reset: true)
             return
         }
@@ -202,7 +205,7 @@ final class GoalsEditorModel {
 
     private func applyRate(base: Int, reset: Bool) {
         lastEdit = nil
-        let n = base + Int(((weekly ?? 0) * GoalEstimate.dailyPerWeeklyKg).rounded())
+        let n = params.growing ? base : base + Int(((weekly ?? 0) * GoalEstimate.dailyPerWeeklyKg).rounded())
         estimateUnavailable = n < 1000
         derived = nil
         calories = String(max(1, n))
@@ -289,9 +292,12 @@ final class GoalsEditorModel {
               let fat = fat.isEmpty ? 0 : hundredths(.fat),
               let carb = carbs.isEmpty ? 0 : hundredths(.carbs) else { return nil }
         let cal = max(100, input)
+        let keepPlan = mode == initial.goalMode
+        let savedTarget = calculated ? targetKg : (keepPlan ? initial.targetWeightKg : nil)
+        let savedWeekly = calculated ? weekly : (keepPlan ? initial.weeklyChangeKg : nil)
         return Goals(cal: Double(cal)/100, prot: Double(prot)/100, fat: Double(fat)/100, carb: Double(carb)/100,
-                     mode: mode, targetWeightKg: calculated ? targetKg : initial.targetWeightKg,
-                     weeklyChangeKg: calculated ? (mode == .maintain ? 0 : weekly) : initial.weeklyChangeKg)
+                     mode: mode, targetWeightKg: savedTarget,
+                     weeklyChangeKg: mode == .maintain && (calculated || !keepPlan) ? 0 : savedWeekly)
     }
 
     var willBalance: Bool {
@@ -357,7 +363,7 @@ extension GoalsEditorModel {
         }
         if let n = Int(calories), n > 0, n <= 1200 { return "Низкая калорийность. Обсудите план с врачом." }
         if hundredths(.fat) == 0 { return "Организму необходимы жиры. Проверьте цель по жирам." }
-        if calculated, pace?.band == 4 || (weekly ?? 0) < -1 { return "Зоны условны. Обсудите такой темп с врачом." }
+        if calculated, !params.growing, pace?.band == 4 || (weekly ?? 0) < -1 { return "Зоны условны. Обсудите такой темп с врачом." }
         return nil
     }
 
