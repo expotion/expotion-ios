@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum FoodSheet: Equatable {
-    case basket, voice(recordImmediately: Bool), recipe, weight
+    case basket, voice, recipe, weight
     case editor(name: String, barcode: String, label: LabelNutrition = LabelNutrition())
 }
 
