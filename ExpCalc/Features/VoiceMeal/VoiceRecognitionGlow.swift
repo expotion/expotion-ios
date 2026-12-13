@@ -56,13 +56,13 @@ struct VoiceRecognitionGlow: View {
                 let field = CGRect(origin: .zero, size: size).insetBy(dx: 14, dy: 14)
                 guard field.width > 0, field.height > 0 else { return }
                 let outline = Path(roundedRect: field, cornerRadius: radius, style: .continuous)
-                let green = Color(red: 0.035, green: 0.37, blue: 0.105)
+                let green = ExpCalcStyle.green
                 let energy = 0.18 + level * 0.28
                 var inside = context
                 inside.clip(to: outline)
                 var rim = context
                 rim.clip(to: outline.strokedPath(.init(lineWidth: 1.25)))
-                context.stroke(outline, with: .color(green.opacity(0.35 + energy)), lineWidth: 1.15)
+                context.stroke(outline, with: .color(green.opacity(0.46 + energy)), lineWidth: 1.15)
                 for i in 0..<6 {
                     let phase = Double(i) * 2.4
                     let wave = t * (0.82 + 0.05 * Double(i)) + phase
