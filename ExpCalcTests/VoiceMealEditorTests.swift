@@ -47,7 +47,7 @@ struct VoiceMealEditorTests {
             product
         }
 
-        func record(product: Product, grams: Double, day: String, meal: MealType) async throws -> String {
+        func record(product: Product, grams: Double, day: String, meal: MealType, sampleID: UUID?) async throws -> String {
             if product.id == "рис", !failedOnce {
                 failedOnce = true
                 throw MealEntryError.missingProduct

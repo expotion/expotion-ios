@@ -38,6 +38,10 @@ struct DiaryRepository: Sendable {
     }
 
     func addEntry(productID: String, grams: Double, date: String, meal: MealType) async throws -> Entry {
+        try await addEntry(productID: productID, grams: grams, date: date, meal: meal, voiceSampleID: nil)
+    }
+
+    func addEntry(productID: String, grams: Double, date: String, meal: MealType, voiceSampleID: UUID?) async throws -> Entry {
         guard grams.isFinite, grams > 0, !productID.hasPrefix("catalog:") else {
             throw APIError.invalidRequest
         }
@@ -45,7 +49,8 @@ struct DiaryRepository: Sendable {
         return try await context.localFallback {
             let result: EntryEnvelope = try await context.http.sendJSON(
                 "entries", method: "POST",
-                body: NewEntry(productId: productID, grams: grams, date: date, mealType: meal)
+                body: NewEntry(productId: productID, grams: grams, date: date, mealType: meal,
+                               voiceSampleId: voiceSampleID?.uuidString.lowercased())
             )
             let entry = await context.diary.record(result.entry, assigned: meal)
             await LocalCatalog.shared.storeEntries([entry], api: context)
@@ -107,7 +112,13 @@ struct DiaryRepository: Sendable {
     }
 }
 
-private struct NewEntry: Encodable { let productId: String; let grams: Double; let date: String; let mealType: MealType }
+private struct NewEntry: Encodable {
+    let productId: String
+    let grams: Double
+    let date: String
+    let mealType: MealType
+    let voiceSampleId: String?
+}
 private struct EntryEdit: Encodable { let id: String; let grams: Double; let productId: String?; let mealType: MealType? }
 private struct EntriesEnvelope: Decodable { let entries: [Entry]; let supportsMealTypes: Bool? }
 private struct EntryEnvelope: Decodable { let entry: Entry }

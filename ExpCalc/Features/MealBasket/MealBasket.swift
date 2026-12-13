@@ -39,7 +39,7 @@ final class MealBasket {
     func save(api: APIClient, day: String, meal: MealType) async throws {
         try await saveEntries { item in
             let product = try await materializeMealProduct(item.product, api: api)
-            return try await api.diaryRepository.addEntry(productID: product.id, grams: item.grams, date: day, meal: meal).id
+            return try await api.diaryRepository.addEntry(productID: product.id, grams: item.grams, date: day, meal: meal, voiceSampleID: item.sampleID).id
         } confirm: { sampleID, entryIDs in
             await api.voiceRemote.confirm(sampleID: sampleID, entryIDs: entryIDs)
         }

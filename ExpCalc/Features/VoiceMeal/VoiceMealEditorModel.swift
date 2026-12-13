@@ -263,7 +263,7 @@ final class VoiceMealEditorModel {
                     collected.append((product, weight, row.sampleID))
                     continue
                 }
-                let entryID = try await writer.record(product: product, grams: weight, day: day, meal: meal)
+                let entryID = try await writer.record(product: product, grams: weight, day: day, meal: meal, sampleID: row.sampleID)
                 rows[index].entryID = entryID
             } catch {
                 guard !ConnectionRegion.needsCheck(error) else { return .pending }
