@@ -64,6 +64,7 @@ struct VoiceMealEditorView: View {
                         Spacer(minLength: 0)
                     }
                     VoiceCaptureView(
+                        onLevel: { model.updateLevel($0) },
                         onTranscript: model.updateTranscript,
                         onRecording: model.recognize
                     )

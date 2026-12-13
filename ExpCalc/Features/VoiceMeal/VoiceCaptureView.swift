@@ -7,9 +7,10 @@ struct VoiceCaptureView: View {
     @Environment(\.openURL) private var openURL
     @State private var model: VoiceCaptureModel
 
-    init(onTranscript: @escaping @MainActor (String, String, Bool) -> Void,
+    init(onLevel: @escaping @MainActor (Float?) -> Void,
+         onTranscript: @escaping @MainActor (String, String, Bool) -> Void,
          onRecording: @escaping @MainActor (Data?) async throws -> Void) {
-        _model = State(initialValue: VoiceCaptureModel(onTranscript: onTranscript, onRecording: onRecording))
+        _model = State(initialValue: VoiceCaptureModel(onLevel: onLevel, onTranscript: onTranscript, onRecording: onRecording))
     }
 
     var body: some View {

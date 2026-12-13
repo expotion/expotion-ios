@@ -6,6 +6,9 @@ import Testing
 struct VoiceMealEditorTests {
     private actor Fixture: VoiceFoodExtracting, VoiceCatalogReading, VoiceMealWriting {
         var requests: [String] = []
+        private var blocked: CheckedContinuation<Void, Never>?
+        func release() { blocked?.resume() }
+        var isBlocked: Bool { blocked != nil }
         var savedIDs: [String] = []
         var meals: [MealType] = []
         private var failedOnce = false
@@ -14,6 +17,7 @@ struct VoiceMealEditorTests {
             switch input {
             case let .transcript(text, partial):
                 requests.append(partial ? "preview" : "final")
+                if partial { await withCheckedContinuation { blocked = $0 } }
                 return VoiceMeal.local(text)
             case .audio:
                 requests.append("audio")
@@ -67,6 +71,28 @@ struct VoiceMealEditorTests {
         #expect(items.first?.0.name == "плов")
         #expect(items.first?.1 == 300)
         #expect(await fixture.savedIDs.isEmpty)
+    }
+
+    @Test func latePreviewCannotReplaceFinal() async throws {
+        let fixture = Fixture()
+        let model = editor(fixture)
+        model.updateTranscript("рис 100 г", "", false)
+        #expect(model.transcript == "рис 100 г")
+        let start = ContinuousClock.now
+        for i in 0...10 { model.updateLevel(0.1, now: start + .milliseconds(i * 100)) }
+        let preview = Task { await model.previewIfReady(now: start + .seconds(1)) }
+        for _ in 0..<1000 {
+            if await fixture.isBlocked { break }
+            await Task.yield()
+        }
+        try #require(await fixture.isBlocked)
+        model.updateTranscript("плов 150 г", "", true)
+        try await model.recognize(nil)
+        await fixture.release()
+        await preview.value
+        #expect(await fixture.requests == ["preview", "final"])
+        #expect(model.rows.first?.query == "плов")
+        #expect(model.recognitionRevision == 1)
     }
 
     @Test func audioFallbackAndRestart() async throws {

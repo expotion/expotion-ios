@@ -24,7 +24,7 @@ final class VoiceMealEditorModel {
     var chosenMeal: MealType?
     var transcript = ""
     var committedText = ""
-    var transcriptChangedAt = ContinuousClock.now
+    @ObservationIgnored private var preview = VoicePreviewGate()
     var reviewing = false
     var hasRecording = false
     var isDictating = false
@@ -40,6 +40,7 @@ final class VoiceMealEditorModel {
     }
 
     func restart() {
+        preview = VoicePreviewGate()
         rows = []
         transcript = ""
         committedText = ""
@@ -70,39 +71,39 @@ final class VoiceMealEditorModel {
     }
 
     func updateTranscript(_ text: String, _ stableText: String, _ isFinal: Bool) {
+        if !isDictating && !isFinal { preview = VoicePreviewGate() }
+        if isFinal { preview.level(nil) }
         hasRecording = !isFinal || !text.isEmpty
         isDictating = !isFinal
         committedText = stableText
         if transcript != text {
             transcript = text
-            transcriptChangedAt = .now
+            preview.textChanged()
         }
         if text.isEmpty { rows = [] }
     }
 
+    func updateLevel(_ level: Float?, now: ContinuousClock.Instant = .now) {
+        preview.level(level, now: now)
+    }
+
     func previewProducts() async {
-        var lastAttempt = ""
-        var nextRequest = ContinuousClock.now
         while !Task.isCancelled, isDictating {
             do { try await Task.sleep(for: VoicePolicy.transcriptCheckInterval) }
             catch { return }
+            await previewIfReady()
+        }
+    }
 
-            // Use the latest phrase after a pause, or the stable prefix if speech continues.
-            let settled = transcriptChangedAt.duration(to: .now) >= VoicePolicy.speechPause
-            let draft = (settled ? transcript : committedText).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard .now >= nextRequest, !draft.isEmpty, draft != lastAttempt else { continue }
-            lastAttempt = draft
-            nextRequest = .now + VoicePolicy.minimumPreviewInterval
-            do {
-                let result = try await extractor.extract(.transcript(draft, partial: true))
-                try Task.checkCancellation()
-                guard isDictating, !transcript.isEmpty else { return }
-                applyItems(result.items)
-            } catch is CancellationError {
-                return
-            } catch {
-                // Keep listening. A new phrase or the final pass can still succeed.
-            }
+    func previewIfReady(now: ContinuousClock.Instant = .now) async {
+        guard isDictating, !Task.isCancelled, let draft = preview.take(transcript, now: now) else { return }
+        let revision = preview.revision
+        do {
+            let result = try await extractor.extract(.transcript(draft, partial: true))
+            guard !Task.isCancelled, isDictating, revision == preview.revision else { return }
+            applyItems(result.items)
+        } catch {
+            // A failed preview still counts. The final pass is independent.
         }
     }
 
@@ -113,6 +114,7 @@ final class VoiceMealEditorModel {
 
     func recognize(_ data: Data?) async throws {
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let revision = preview.revision
         let response: VoiceMeal
         if !text.isEmpty {
             response = try await extractor.extract(.transcript(text, partial: false))
@@ -122,6 +124,7 @@ final class VoiceMealEditorModel {
             throw MealEntryError.emptyRecording
         }
         try Task.checkCancellation()
+        guard revision == preview.revision else { throw CancellationError() }
         transcript = response.transcript
         applyItems(response.items)
         guard !rows.isEmpty else { throw MealEntryError.emptyRecording }
