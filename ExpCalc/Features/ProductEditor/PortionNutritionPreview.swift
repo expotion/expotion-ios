@@ -31,14 +31,16 @@ struct PortionNutritionPreview: View {
                         progress: progress, color: ExpCalcStyle.greenGradient,
                         track: Color.primary.opacity(0.06), height: 6.8
                     )
-                    Text(progress.ratio, format: .percent.precision(.fractionLength(0)))
+                    Text(diaryPercent(progress.ratio))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .fontWeight(.semibold)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.bottom, 8)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Дневная цель по калориям с этой порцией")
-                .accessibilityValue(progress.ratio.formatted(.percent.precision(.fractionLength(0))))
+                .accessibilityValue(diaryPercent(progress.ratio))
             }
             HStack(spacing: 6) {
                 Color.clear.frame(width: 18, height: 1).accessibilityHidden(true)

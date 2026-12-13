@@ -59,7 +59,7 @@ struct RecipeEditorView: View {
             HStack {
                 Text("Ингредиенты").expFont(.subheadline)
                 Spacer()
-                Text("\(model.rawWeight.formatted(.number.precision(.fractionLength(0...1)))) г сырья").expFont(.caption)
+                Text("\(diaryNumber(model.rawWeight)) г сырья").expFont(.caption)
             }
             .foregroundStyle(.secondary)
             ForEach($model.ingredients) { $ingredient in
@@ -111,7 +111,7 @@ struct RecipeEditorView: View {
                 }
             }
             HStack {
-                TextField(model.rawWeight > 0 ? model.rawWeight.formatted(.number.precision(.fractionLength(0...1))) : "0", text: $model.finishedWeight)
+                TextField(model.rawWeight > 0 ? diaryNumber(model.rawWeight) : "0", text: $model.finishedWeight)
                     .keyboardType(.decimalPad)
                     .accessibilityLabel("Вес готового блюда")
                 Text("г").foregroundStyle(.secondary)
@@ -138,10 +138,9 @@ struct RecipeEditorView: View {
     private func nutritionBlock(_ title: String, values: RecipeNutrition) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).expFont(.caption, weight: .semibold).foregroundStyle(.secondary)
-            Text("\(values.calories.formatted(.number.precision(.fractionLength(0)))) ккал")
+            Text("\(diaryNumber(values.calories, digits: 0...0)) ккал")
                 .expFont(.title3, weight: .semibold).monospacedDigit()
-            let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
-            Text("Б \(values.protein.formatted(format)) · Ж \(values.fat.formatted(format)) · У \(values.carbs.formatted(format))")
+            Text("Б \(diaryNumber(values.protein, digits: 1...1)) · Ж \(diaryNumber(values.fat, digits: 1...1)) · У \(diaryNumber(values.carbs, digits: 1...1))")
                 .expFont(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

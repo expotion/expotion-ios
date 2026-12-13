@@ -488,6 +488,39 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testCalorieCatAfterSavingMeal() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+        let add = app.buttons["meal.add.breakfast"]
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.tap()
+        let search = app.textFields["foodSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.typeText("grech")
+        let result = app.buttons["food.result.buckwheat"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        result.tap()
+        let grams = app.textFields["foodAmount"]
+        XCTAssertTrue(grams.waitForExistence(timeout: 5))
+        grams.typeText("12000")
+        saveFromNumberPad(app.buttons["saveFoodAmount"], in: app)
+        let caption = app.staticTexts["diary.cat.caption"]
+        XCTAssertFalse(caption.exists)
+        app.buttons["food.finish"].tap()
+        XCTAssertTrue(caption.waitForExistence(timeout: 8))
+        XCTAssertEqual(caption.label, "найс хаваешь")
+        let close = app.buttons["diary.cat.close"]
+        XCTAssertGreaterThan(close.frame.minY, app.frame.height / 2)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.lifetime = .keepAlways
+        self.add(screenshot)
+        close.tap()
+        XCTAssertTrue(caption.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testMealSections() {
         continueAfterFailure = false
         let app = XCUIApplication()
