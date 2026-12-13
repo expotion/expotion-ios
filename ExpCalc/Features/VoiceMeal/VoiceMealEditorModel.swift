@@ -29,17 +29,66 @@ final class VoiceMealEditorModel {
     var hasRecording = false
     var isDictating = false
     var rows: [VoiceRow] = []
+    private var previous: [VoiceRow] = []
+    private var removed: [String: Int] = [:]
+    private var editedWeights: [UUID: String] = [:]
+    var extracting = false
     var saving = false
     var error: String?
 
     private var pendingRows: [VoiceRow] { rows.filter { !$0.saved } }
-    func canSave(offline: Bool) -> Bool {
+    var canSave: Bool {
         !pendingRows.isEmpty && pendingRows.allSatisfy {
-            $0.weight != nil && !$0.query.isEmpty && (!offline || $0.product != nil)
+            $0.weight != nil && !$0.query.isEmpty && $0.product != nil
         } && !saving
     }
 
+    func supplement() {
+        previous = rows
+        removed = [:]
+        editedWeights = [:]
+        typedText = ""
+        transcript = ""
+        committedText = ""
+        error = nil
+        hasRecording = false
+        usingVoice = false
+        reviewing = false
+        isDictating = false
+    }
+
+    var showSkeleton: Bool {
+        (isDictating || extracting || parsing) && rows.count == previous.count
+    }
+
+    var hasPrevious: Bool { !previous.isEmpty }
+
+    func returnToReview() {
+        rows = previous
+        error = nil
+        reviewing = true
+    }
+
+    func remove(_ row: VoiceRow) {
+        if !reviewing && !previous.contains(where: { $0.id == row.id }) {
+            removed[row.query.lowercased(), default: 0] += 1
+        }
+        previous.removeAll { $0.id == row.id }
+        rows.removeAll { $0.id == row.id }
+    }
+
+    func setPortion(_ product: Product, grams: Double, id: UUID, meal: MealType) {
+        select(product, id: id)
+        guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
+        rows[i].grams = VoiceRow.formatAmount(grams)
+        editedWeights[id] = rows[i].grams
+        chosenMeal = meal
+    }
+
     func restart() {
+        previous = []
+        removed = [:]
+        editedWeights = [:]
         rows = []
         transcript = ""
         committedText = ""
@@ -53,7 +102,6 @@ final class VoiceMealEditorModel {
     func select(_ product: Product, id: UUID) {
         guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
         rows[index].product = product
-        rows[index].useEstimate = false
         rows[index].error = nil
     }
 
@@ -77,7 +125,7 @@ final class VoiceMealEditorModel {
             transcript = text
             transcriptChangedAt = .now
         }
-        if text.isEmpty { rows = [] }
+        if text.isEmpty { rows = previous }
     }
 
     func previewProducts() async {
@@ -107,11 +155,29 @@ final class VoiceMealEditorModel {
     }
 
     private func applyItems(_ items: [VoiceMealItem]) {
-        rows = VoiceRow.merge(items, preserving: rows)
+        let kept = Set(previous.map(\.id))
+        var counts = removed
+        let visible = items.filter { item in
+            let key = item.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard counts[key, default: 0] > 0 else { return true }
+            counts[key, default: 0] -= 1
+            return false
+        }
+        let base = rows.filter { kept.contains($0.id) }
+        previous = base
+        let merged = VoiceRow.merge(visible, preserving: rows.filter { !kept.contains($0.id) })
+        rows = base + merged.map { item in
+            var row = item
+            if let grams = editedWeights[row.id] { row.grams = grams }
+            return row
+        }
         recognitionRevision += 1
     }
 
     func recognize(_ data: Data?) async throws {
+        extracting = true
+        isDictating = false
+        defer { extracting = false }
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         let response: VoiceMeal
         if !text.isEmpty {
@@ -138,11 +204,12 @@ final class VoiceMealEditorModel {
             guard let index = rows.firstIndex(where: { $0.id == id }), rows[index].query == query else { return }
             rows[index].candidates = products
             rows[index].searchedName = query
-            if rows[index].product == nil && !rows[index].useEstimate {
+            if rows[index].product == nil {
                 rows[index].product = VoiceProductMatcher.bestMatch(products, query: query)
             }
         } catch {
-            // Review remains available if the automatic catalog lookup fails.
+            guard !Task.isCancelled, let index = rows.firstIndex(where: { $0.id == id && $0.query == query }) else { return }
+            rows[index].searchedName = query
         }
     }
 
@@ -165,8 +232,8 @@ final class VoiceMealEditorModel {
         case saved
     }
 
-    func save(day: String, collecting: Bool, offline: Bool) async -> SaveResult {
-        guard canSave(offline: offline) else { return .pending }
+    func save(day: String, collecting: Bool) async -> SaveResult {
+        guard canSave else { return .pending }
         saving = true
         error = nil
         defer { saving = false }
@@ -174,10 +241,10 @@ final class VoiceMealEditorModel {
         chosenMeal = meal
         var collected: [(Product, Double)] = []
         for row in pendingRows {
-            guard let index = rows.firstIndex(where: { $0.id == row.id }), let weight = row.weight else { continue }
+            guard let index = rows.firstIndex(where: { $0.id == row.id }), let weight = row.weight, let selected = row.product else { continue }
             rows[index].error = nil
             do {
-                let product = try await writer.resolve(product: rows[index].product, query: row.query)
+                let product = try await writer.resolve(product: selected)
                 rows[index].product = product
                 if collecting {
                     collected.append((product, weight))

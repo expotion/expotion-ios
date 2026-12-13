@@ -10,7 +10,6 @@ struct VoiceRow: Identifiable {
     var product: Product?
     var candidates: [Product] = []
     var searchedName: String?
-    var useEstimate = false
     var saved = false
     var error: String?
 
@@ -35,7 +34,6 @@ struct VoiceRow: Identifiable {
 
     mutating func clearMatch() {
         product = nil
-        useEstimate = false
         candidates = []
         searchedName = nil
         error = nil
