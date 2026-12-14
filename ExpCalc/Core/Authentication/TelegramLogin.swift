@@ -61,5 +61,5 @@ extension AuthRepository {
 }
 
 extension Notification.Name {
-    static let telegramLoginEnabled = Notification.Name("expotion.telegramLoginEnabled")
+    static let telegramAccountLinked = Notification.Name("expotion.telegramAccountLinked")
 }

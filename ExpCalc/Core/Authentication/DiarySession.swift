@@ -261,8 +261,8 @@ final class DiarySession {
             var linked = state
             linked.telegramCode = nil
             try persist(linked)
-            telegramNotice = "Вход через Telegram разрешён."
-            NotificationCenter.default.post(name: .telegramLoginEnabled, object: nil)
+            telegramNotice = "Telegram привязан."
+            NotificationCenter.default.post(name: .telegramAccountLinked, object: nil)
         case let .signedIn(auth, token):
             guard state.guestToken != nil, auth.user.id != original.user.id else { throw APIError.invalidResponse }
             try persist(StoredDiarySession(guestToken: token, auth: auth, waterSource: original.user.id))

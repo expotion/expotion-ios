@@ -13,10 +13,11 @@ extension XCUIApplication {
 
 final class FeatureProfileTests: XCTestCase {
     @MainActor
-    private func profile(expired: Bool = false) -> XCUIApplication {
+    private func profile(expired: Bool = false, verified: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "NO", "-featureFixture"]
+        if verified { app.launchArguments.append("-verifiedMemberFixture") }
         if expired { app.launchArguments.append("-expiredFeatureFixture") }
         app.launch()
         let tab = app.tabBars.buttons["Профиль"]
@@ -105,6 +106,16 @@ final class FeatureProfileTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["profile.account"].waitForExistence(timeout: 5))
         XCTAssertFalse(dismiss.exists)
         XCTAssertFalse(verify.exists)
+    }
+
+    @MainActor
+    func testVerifiedMemberHasNoLoginSetting() {
+        let app = profile(verified: true)
+        app.openSettingsRow("profile.proSettings")
+        XCTAssertTrue(app.buttons["feature.search"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["membership.enableLogin"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["membership.loginEnabled"].exists)
+        XCTAssertFalse(app.buttons["membership.verify"].exists)
     }
 
     @MainActor

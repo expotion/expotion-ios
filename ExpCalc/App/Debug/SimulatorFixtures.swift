@@ -147,7 +147,8 @@ private final class FixtureStore: @unchecked Sendable {
                 var values: [String: Any] = accounts[id] ?? [
                     "nickname": "Expotion юнит", "telegramUsername": NSNull(),
                     "trialEndsAt": limited ? "2025-01-01T00:00:00.000Z" : "2030-01-01T00:00:00.000Z",
-                    "telegramVerified": false, "fullAccess": !limited,
+                    "telegramVerified": ProcessInfo.processInfo.arguments.contains("-verifiedMemberFixture"),
+                    "telegramLoginEnabled": false, "fullAccess": !limited,
                     "termsAccepted": true, "personalDataAccepted": true
                 ]
                 if request.httpMethod == "PATCH" {

@@ -65,7 +65,6 @@ struct AccountInfo: Decodable, Sendable {
     let telegramUsername: String?
     let trialEndsAt: String
     let telegramVerified: Bool
-    var telegramLoginEnabled: Bool?
     var telegramCheckPending: Bool?
     let termsAccepted: Bool
     let personalDataAccepted: Bool
@@ -243,7 +242,7 @@ private struct ScopedFeatures<Content: View>: View {
             .disabled(settings.deleting)
             .environment(settings)
             .environment(\.featureAccess, settings.preferences.effective(at: now))
-            .onReceive(NotificationCenter.default.publisher(for: .telegramLoginEnabled)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: .telegramAccountLinked)) { _ in
                 Task { await settings.refresh() }
             }
             .task(id: phase) {
