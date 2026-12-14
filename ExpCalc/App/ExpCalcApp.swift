@@ -33,6 +33,7 @@ struct ExpCalcApp: App {
         WindowGroup {
             ExpCalcRootView()
                 .environment(NutritionShortcutRouter.shared)
+                .modifier(StartupBannerModifier())
 
         }
     }
