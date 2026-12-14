@@ -86,6 +86,7 @@ private struct NoticeCard: View {
     let enable: () -> Void
     let close: () -> Void
     @State private var ready = false
+    @State private var contentHeight: CGFloat = 110
 
     var body: some View {
         GeometryReader { proxy in
@@ -103,8 +104,11 @@ private struct NoticeCard: View {
                         .accessibilityIdentifier("startup.close")
                     }
                     .padding(.leading, 22).padding(.trailing, 12).padding(.vertical, 10)
-                    NoticeHTML(html: html, ready: { ready = true; enable() }, failed: close)
-                        .frame(height: min(390, proxy.size.height * 0.48))
+                    NoticeHTML(html: html, height: $contentHeight, ready: {
+                        ready = true
+                        enable()
+                    }, failed: close)
+                    .frame(height: min(contentHeight, proxy.size.height * 0.6))
                 }
                 .frame(maxWidth: 430)
                 .background(.background, in: RoundedRectangle(cornerRadius: 28))
@@ -123,6 +127,7 @@ private struct NoticeCard: View {
 
 private struct NoticeHTML: UIViewRepresentable {
     let html: String
+    @Binding var height: CGFloat
     let ready: () -> Void
     let failed: () -> Void
 
@@ -134,6 +139,7 @@ private struct NoticeHTML: UIViewRepresentable {
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
+        context.coordinator.observeSize(of: view)
         view.isOpaque = false
         view.backgroundColor = .clear
         view.allowsLinkPreview = false
@@ -154,6 +160,18 @@ private struct NoticeHTML: UIViewRepresentable {
     final class Delegate: NSObject, WKNavigationDelegate {
         let parent: NoticeHTML
         private var initial = true
+        private var observation: NSKeyValueObservation?
+
+        func observeSize(of view: WKWebView) {
+            observation = view.scrollView.observe(\.contentSize, options: [.new]) { [weak self] _, change in
+                guard let height = change.newValue?.height, height.isFinite else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, height > parent.height else { return }
+                    parent.height = ceil(height)
+                }
+            }
+        }
+
         init(parent: NoticeHTML) { self.parent = parent }
 
         func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,
