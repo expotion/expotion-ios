@@ -122,8 +122,6 @@ struct EmailLoginSheet: View {
             if pending != nil {
                 pasteboardVersion = UIPasteboard.general.changeCount
                 focus = .code
-            } else {
-                focus = .email
             }
         }
         .onDisappear { form.operation?.cancel(); pasteboardVersion = nil }
@@ -142,17 +140,7 @@ struct EmailLoginSheet: View {
         VStack(spacing: 16) {
             HStack(spacing: 10) {
                 Image(systemName: "envelope").foregroundStyle(.secondary)
-                TextField("Электронная почта", text: $form.address)
-                    .font(.body)
-                    .multilineTextAlignment(.leading)
-                    .keyboardType(.emailAddress)
-                    .textContentType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(form.address.contains("@"))
-                    .submitLabel(.send)
-                    .focused($focus, equals: .email)
-                    .onSubmit { submit(.email) }
-                    .accessibilityIdentifier("login.email")
+                LoginAddressField(address: $form.address) { submit(.email) }
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 53)
@@ -190,7 +178,7 @@ struct EmailLoginSheet: View {
             showGmailError = false
             cancelPending()
             pasteboardVersion = nil
-            focus = .email
+            focus = nil
         }
         .fontWeight(.semibold)
         .foregroundStyle(ExpCalcStyle.green)
@@ -337,5 +325,53 @@ struct EmailLoginSheet: View {
                 dismiss()
             }
         }
+    }
+}
+
+// Keep email suggestions available while excluding addresses from spelling replacements.
+private struct LoginAddressField: UIViewRepresentable {
+    @Binding var address: String
+    let submit: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    final class Field: UITextField {
+        private var initialFocus = true
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, initialFocus else { return }
+            initialFocus = false
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil else { return }
+                self.becomeFirstResponder()
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> Field {
+        let field = Field()
+        field.placeholder = "Электронная почта"
+        field.accessibilityIdentifier = "login.email"
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.textContentType = .emailAddress
+        field.keyboardType = .emailAddress
+        field.autocapitalizationType = .none
+        field.spellCheckingType = .no
+        field.smartQuotesType = .no
+        field.smartDashesType = .no
+        field.returnKeyType = .send
+        field.addAction(UIAction { [weak field] _ in
+            address = field?.text ?? ""
+        }, for: .editingChanged)
+        field.addAction(UIAction { _ in submit() }, for: .editingDidEndOnExit)
+        return field
+    }
+
+    func updateUIView(_ field: Field, context: Context) {
+        field.isEnabled = enabled
+        if field.text != address { field.text = address }
     }
 }
