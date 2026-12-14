@@ -43,23 +43,17 @@ struct MembershipSection: View {
     private static let telegramBlue = Color(red: 0, green: 136 / 255, blue: 204 / 255)
 
     var body: some View {
-        if !dismissible, let info = account.info, info.telegramVerified,
-           let enabled = info.telegramLoginEnabled {
+        if !dismissible, account.info?.telegramVerified == true,
+           account.info?.telegramLoginEnabled == false {
             Section {
-                if enabled {
-                    telegramRow("Вход через Telegram", status: "Вкл.")
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("membership.loginEnabled")
-                } else {
-                    Button(action: openBot) {
-                        telegramRow(account.linking ? "Открываем бота…" : "Разрешить вход через Telegram")
-                    }
-                    .disabled(account.linking)
-                    .accessibilityHint("Открывает бота Expotion для подтверждения входа")
-                    .accessibilityIdentifier("membership.enableLogin")
+                Button(action: openBot) {
+                    Label(account.linking ? "Открываем бота…" : "Проверить подписку в Telegram",
+                          systemImage: "paperplane.fill")
                 }
+                .disabled(account.linking)
+                .accessibilityIdentifier("membership.recheck")
             } footer: {
-                if !enabled, let failure { Text(failure).foregroundStyle(.red) }
+                if let failure { Text(failure).foregroundStyle(.red) }
             }
         } else if let end = account.preferences.expiresAt {
             let reminder = TrialReminder(end: end, now: account.reminderDate)
@@ -146,21 +140,6 @@ struct MembershipSection: View {
         }
         .expFont(.subheadline)
         .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func telegramRow(_ title: String, status: String? = nil) -> some View {
-        HStack(spacing: 13) {
-            Image("TelegramMark")
-                .resizable().scaledToFit().frame(width: 18, height: 18)
-                .frame(width: 30, height: 30)
-                .background(Self.telegramBlue.gradient, in: .rect(cornerRadius: 7))
-                .accessibilityHidden(true)
-            Text(title).foregroundStyle(.primary)
-            Spacer(minLength: 0)
-            if let status { Text(status).foregroundStyle(.secondary) }
-        }
-        .frame(minHeight: 33)
-        .contentShape(Rectangle())
     }
 
     private func openBot() {

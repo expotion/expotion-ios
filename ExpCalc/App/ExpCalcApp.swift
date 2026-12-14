@@ -124,7 +124,10 @@ private struct SessionView: View {
         .alert("Telegram", isPresented: Binding(get: { session.telegramNotice != nil }, set: {
             if !$0 { session.telegramNotice = nil }
         })) {
-            Button("Закрыть", role: .cancel) {}
+            if session.telegramEmailRequired {
+                Button("Войти по почте") { login = true }
+            }
+            Button("Закрыть", role: .cancel) { session.dismissTelegramRecovery() }
         } message: { Text(session.telegramNotice ?? "") }
         .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
             Task { await SessionSync.connectionRestored(session) }
@@ -133,7 +136,7 @@ private struct SessionView: View {
             guard phase == .active else { return }
             await SessionSync.runWhileActive(session)
         }
-        .sheet(isPresented: $login, onDismiss: session.cancelLogin) {
+        .sheet(isPresented: $login, onDismiss: { session.dismissTelegramRecovery(); session.cancelLogin() }) {
             EmailLoginSheet(lookup: session.requiredConsents, request: session.request, verify: session.verify, initialEmail: session.loginEmail,
                             pending: session.pendingLogin, cancelPending: session.cancelLogin)
         }
