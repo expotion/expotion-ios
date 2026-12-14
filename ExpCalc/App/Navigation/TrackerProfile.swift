@@ -127,7 +127,7 @@ struct TrackerProfile<Header: View>: View {
                     NavigationLink(value: ProfileRoute.account) {
                         ProfileSettingRow(title: "Профиль гостя", icon: "person.fill", color: .gray)
                     }
-                    .accessibilityIdentifier("profile.account")
+                    .accessibilityIdentifier("profile.guestAccount")
                 }
                 NavigationLink(value: ProfileRoute.consents) {
                     ProfileSettingRow(title: "Документы и согласия", icon: "hand.raised.fill", color: .teal)
@@ -323,6 +323,7 @@ private struct ConsentSettings: View {
                 }
                 .buttonStyle(.borderless)
             }
+            .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
         }
     }
