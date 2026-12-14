@@ -132,6 +132,7 @@ final class JournalModel {
         do {
             if duplicate {
                 try await writer.duplicate(entry, in: meal)
+                RemoteFeatures.shared.reportFoodInput(.manual)
             } else {
                 _ = try await writer.moveEntry(entry, to: meal)
             }

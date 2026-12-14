@@ -55,6 +55,9 @@ struct HTTPSession: Sendable {
     func execute(_ input: APIRequest, at origin: URL) async throws -> Data {
         let request = try buildRequest(input, at: origin)
         try Task.checkCancellation()
+        if input.path == "voice-meal", input.method == "POST" {
+            try await VoiceDailyQuota.consume()
+        }
         let delegate = routes == nil && !input.isAuthentication && bearer == nil ? nil : APIRequestRedirectDelegate.shared
         let (data, response) = try await session.data(for: request, delegate: delegate)
         return try await HTTPResponseValidator.validate(

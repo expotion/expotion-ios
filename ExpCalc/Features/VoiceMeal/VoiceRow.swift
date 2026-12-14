@@ -10,6 +10,8 @@ struct VoiceRow: Identifiable {
     var product: Product?
     var searchedName: String?
     var sampleID: UUID?
+    // Local to the draft. A single dictation may produce several products.
+    var voiceInputID: UUID?
     var entryID: String?
     var saved: Bool { entryID != nil }
     var error: String?
