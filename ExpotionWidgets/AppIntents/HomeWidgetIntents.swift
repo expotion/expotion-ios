@@ -19,7 +19,7 @@ struct HomeTaskIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        guard let inbox = RoutineInbox.shared else { throw CancellationError() }
+        guard NutritionSurfaceStore.widgetsEnabled, let inbox = RoutineInbox.shared else { throw CancellationError() }
         try inbox.toggle(day: day, session: session, id: taskID)
         notify_post(RoutineInbox.identifier)
         RoutineInbox.schedule()
@@ -42,7 +42,8 @@ struct ChooseHomePage: AppIntent {
 
     func perform() async throws -> some IntentResult {
         let data = HomeData.load()?.rolled(to: .now)
-        guard page != .weight || data?.allowsWeight == true,
+        guard NutritionSurfaceStore.widgetsEnabled, data?.features?.fullAccess != false,
+              page != .weight || data?.allowsWeight == true,
               page != .routine || data?.allowsRoutine == true else { throw CancellationError() }
         HomeSelectionStore(key: key).choose(page)
         WidgetCenter.shared.reloadTimelines(ofKind: HomeDiaryWidget.kind)
@@ -63,7 +64,8 @@ struct ChooseWeightPeriod: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        guard HomeData.load()?.rolled(to: .now).allowsWeight == true else { throw CancellationError() }
+        guard NutritionSurfaceStore.widgetsEnabled,
+              HomeData.load()?.rolled(to: .now).allowsWeight == true else { throw CancellationError() }
         HomeSelectionStore(key: key).choosePeriod(selection)
         WidgetCenter.shared.reloadTimelines(ofKind: HomeDiaryWidget.kind)
         return .result()

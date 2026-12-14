@@ -2,21 +2,43 @@ import ExpotionDesign
 import SwiftUI
 
 struct TrackerActivitySettings: View {
+    @Environment(\.featureAccess) private var features
     @Binding var isEnabled: Bool
     let showsRoutine: Bool
-    let error: String?
+    let surfaces: NutritionSurfaces
 
     var body: some View {
         List {
             Section {
-                Toggle("Включить эфир активности", isOn: $isEnabled)
-                    .tint(ExpCalcStyle.green)
-                    .accessibilityIdentifier("profile.nutritionActivity")
-            } footer: {
-                if isEnabled, let error {
-                    Text(error)
+                Toggle(isOn: $isEnabled) {
+                    ProfileSettingRow(title: "Постоянный эфир", icon: "waveform.path", color: .pink)
                 }
+                .tint(ExpCalcStyle.green)
+                .accessibilityIdentifier("profile.nutritionActivity")
+                if !isEnabled {
+                    Button(action: surfaces.activateNow) {
+                        HStack {
+                            Text("Активировать сейчас")
+                            Spacer()
+                            if surfaces.starting {
+                                ProgressView()
+                            } else if surfaces.activityID != nil {
+                                Image(systemName: "checkmark.circle.fill")
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .tint(ExpCalcStyle.green)
+                    .disabled(surfaces.starting || surfaces.activityID != nil)
+                    .accessibilityIdentifier("profile.activateActivity")
+                }
+            } footer: {
+                Text(isEnabled
+                     ? "Если эфир закроется, приложение восстановит его автоматически, как только станет активным."
+                     : "Запустите эфир один раз, чтобы видеть дневную цель на экране блокировки и в Dynamic Island.")
+                if let error = surfaces.error { Text(error) }
             }
+            .disabled(!features.fullAccess)
 
             Section("Отображение") {
                 NavigationLink {

@@ -16,3 +16,23 @@ struct ExpotionWidgets: WidgetBundle {
         NutritionLiveActivity()
     }
 }
+
+struct DisabledWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "pause.circle")
+                .font(.system(size: family == .accessoryRectangular ? 16 : 24))
+            if family != .accessoryCircular {
+                Text("Виджеты выключены")
+                    .font(.caption.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 6)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Виджеты выключены")
+    }
+}

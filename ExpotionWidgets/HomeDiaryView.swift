@@ -7,11 +7,15 @@ struct HomeDiaryView: View {
     private var tall: Bool { entry.tall }
     private var nutrition: NutritionSnapshot { entry.nutrition }
     var body: some View {
-        switch entry.family {
-        case .systemSmall: HomeSmallView(entry: entry)
-        case .systemMedium: HomeMediumView(entry: entry)
-        case .systemExtraLarge: wide
-        default: diary
+        if entry.widgetsEnabled {
+            switch entry.family {
+            case .systemSmall: HomeSmallView(entry: entry)
+            case .systemMedium: HomeMediumView(entry: entry)
+            case .systemExtraLarge: wide
+            default: diary
+            }
+        } else {
+            DisabledWidgetView()
         }
     }
 

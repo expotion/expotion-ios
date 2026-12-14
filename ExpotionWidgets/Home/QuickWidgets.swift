@@ -45,7 +45,7 @@ private extension QuickContent {
         return StaticConfiguration(kind: "expotion.home." + content.rawValue, provider: QuickHomeProvider(content: content)) { entry in
             HomeDiaryView(entry: entry)
                 .containerBackground(.background, for: .widget)
-                .widgetURL(entry.destination.url)
+                .widgetURL(entry.widgetsEnabled ? entry.destination.url : nil)
         }
         .configurationDisplayName(content == .calories ? "Калории" : "Вес")
         .description(content == .calories

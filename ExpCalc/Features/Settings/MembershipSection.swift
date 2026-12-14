@@ -1,0 +1,132 @@
+import SwiftUI
+import ExpotionDesign
+
+struct TelegramLink: Decodable {
+    let deepLink: URL
+    let url: URL
+
+    var isValid: Bool {
+        guard let app = URLComponents(url: deepLink, resolvingAgainstBaseURL: false),
+              let web = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              app.scheme == "tg", app.host == "resolve", app.path.isEmpty,
+              web.scheme == "https", web.host == "t.me", web.path == "/expotion_bot",
+              app.queryItems?.count == 2, web.queryItems?.count == 1,
+              app.queryItems?.contains(URLQueryItem(name: "domain", value: "expotion_bot")) == true,
+              let start = web.queryItems?.first, start.name == "start", start.value?.isEmpty == false,
+              app.queryItems?.contains(start) == true else { return false }
+        for component in [app, web] {
+            if component.user != nil || component.password != nil { return false }
+            if component.port != nil || component.fragment != nil { return false }
+        }
+        return true
+    }
+}
+
+struct TrialReminder {
+    let days: Int
+    let marker: String
+    let stage: Int
+
+    init(end: Date, now: Date) {
+        let remaining = max(0, Int(ceil(end.timeIntervalSince(now) / 86400)))
+        days = min(30, remaining)
+        stage = [1, 3, 7, 15].first { remaining <= $0 } ?? 30
+        marker = "\(Int(end.timeIntervalSince1970)).\(stage)"
+    }
+}
+
+struct MembershipSection: View {
+    let dismissible: Bool
+    @Environment(AccountSettings.self) private var account
+    @Environment(\.openURL) private var openURL
+    @State private var failure: String?
+
+    var body: some View {
+        if let end = account.preferences.expiresAt {
+            let reminder = TrialReminder(end: end, now: account.reminderDate)
+            if !dismissible || reminder.marker != account.preferences.dismissedTrial {
+                Section {
+                    card(reminder, end: end)
+                        .padding(.vertical, 8)
+                        .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func card(_ reminder: TrialReminder, end: Date) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                MembershipHeart().frame(width: 40, height: 40).accessibilityHidden(true)
+                Text(reminder.days > 0 ? "Месяц полного доступа" : "Базовый доступ")
+                    .expFont(.headline).foregroundStyle(ExpCalcStyle.green)
+                Spacer(minLength: 0)
+                if dismissible {
+                    Button {
+                        account.dismissTrial(reminder.marker)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 23)).foregroundStyle(.secondary, Color(uiColor: .tertiarySystemFill))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .padding(.trailing, -10)
+                    .accessibilityLabel("Скрыть напоминание")
+                    .accessibilityIdentifier("membership.dismiss")
+                }
+            }
+            Text("Чтобы пользоваться всеми функциями, бесплатно вступите в группу Expotion в Telegram.")
+            if reminder.days > 0 {
+                Text("Без подтверждения участия с \(end.formatted(date: .long, time: .omitted)) останутся только дневник и обычный поиск.")
+                HStack(spacing: 10) {
+                    let bar = MembershipDays(days: reminder.days, progress: Double(reminder.days) / 30)
+                    bar
+                    Text(verbatim: String(reminder.days)).expFont(.headline).monospacedDigit()
+                        .foregroundStyle(bar.active).accessibilityHidden(true)
+                }
+            } else {
+                Text("Сейчас доступны дневник и обычный поиск.")
+            }
+            Button {
+                open(URL(string: "tg://resolve?domain=expotion")!, fallback: URL(string: "https://t.me/expotion")!)
+            } label: {
+                Label("Вступить в группу", systemImage: "arrow.up.right")
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
+            .foregroundStyle(ExpCalcStyle.green)
+            .accessibilityIdentifier("membership.join")
+            Button {
+                failure = nil
+                Task {
+                    do {
+                        let link = try await account.telegramLink()
+                        guard !Task.isCancelled else { return }
+                        account.waitingForTelegram = true
+                        open(link.deepLink, fallback: link.url)
+                    } catch {
+                        failure = "Не удалось получить ссылку. Попробуйте ещё раз."
+                    }
+                }
+            } label: {
+                Text(account.linking ? "Открываем бота…" : "Проверить")
+                    .expFont(.headline).frame(maxWidth: .infinity, minHeight: 48).contentShape(Capsule())
+            }
+            .buttonStyle(.plain).foregroundStyle(ExpCalcStyle.green)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .disabled(account.linking)
+            .accessibilityIdentifier("membership.verify")
+            if let failure { Text(failure).foregroundStyle(.red).expFont(.footnote) }
+        }
+        .expFont(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func open(_ url: URL, fallback: URL) {
+        openURL(url) { success in
+            if !success {
+                openURL(fallback) { opened in
+                    if !opened { failure = "Не удалось открыть Telegram." }
+                }
+            }
+        }
+    }
+}
