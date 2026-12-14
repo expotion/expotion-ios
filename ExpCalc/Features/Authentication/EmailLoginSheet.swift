@@ -55,11 +55,11 @@ struct EmailLoginSheet: View {
                         VStack(spacing: 16) {
                             if required.terms != nil {
                                 consent($form.termsAccepted, id: "login.terms", prefix: "Я согласен с условиями",
-                                        document: "пользовательского соглашения", path: "terms")
+                                        document: "пользовательского соглашения", page: .terms)
                             }
                             if required.personalData != nil {
                                 consent($form.personalDataAccepted, id: "login.personalData", prefix: "Я согласен на",
-                                        document: "обработку персональных данных", path: "privacy")
+                                        document: "обработку персональных данных", page: .consent)
                             }
                         }
                         .disabled(form.operation != nil)
@@ -161,7 +161,7 @@ struct EmailLoginSheet: View {
         .disabled(form.operation != nil)
     }
 
-    private func consent(_ accepted: Binding<Bool>, id: String, prefix: String, document: String, path: String) -> some View {
+    private func consent(_ accepted: Binding<Bool>, id: String, prefix: String, document: String, page: LegalDocument) -> some View {
         HStack(spacing: 12) {
             Toggle("\(prefix) \(document)", isOn: accepted)
                 .labelsHidden()
@@ -171,10 +171,12 @@ struct EmailLoginSheet: View {
                 .fixedSize()
             VStack(alignment: .leading, spacing: 2) {
                 Text(prefix)
-                Link(destination: URL(string: "https://expotion.tech/\(path)")!) {
-                    Text("\(document) \(Image(systemName: "arrow.up.right"))")
-                        .fontWeight(.medium)
-                        .foregroundStyle(ExpCalcStyle.green)
+                Link(destination: page.url) {
+                    HStack(spacing: 4) {
+                        Text(document).fontWeight(.medium)
+                        Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                    }
+                    .foregroundStyle(ExpCalcStyle.green)
                 }
             }
             .multilineTextAlignment(.leading)
