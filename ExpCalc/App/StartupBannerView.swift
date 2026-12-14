@@ -138,9 +138,8 @@ private struct NoticeHTML: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
-        let view = WKWebView(frame: .zero, configuration: config)
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 340, height: 110), configuration: config)
         view.navigationDelegate = context.coordinator
-        context.coordinator.observeSize(of: view)
         view.isOpaque = false
         view.backgroundColor = .clear
         view.allowsLinkPreview = false
@@ -164,7 +163,7 @@ private struct NoticeHTML: UIViewRepresentable {
         private var observation: NSKeyValueObservation?
 
         func observeSize(of view: WKWebView) {
-            observation = view.scrollView.observe(\.contentSize, options: [.new]) { [weak self] _, change in
+            observation = view.scrollView.observe(\.contentSize, options: [.initial, .new]) { [weak self] _, change in
                 guard let height = change.newValue?.height, height.isFinite else { return }
                 Task { @MainActor [weak self] in
                     guard let self, height > parent.height else { return }
@@ -185,7 +184,12 @@ private struct NoticeHTML: UIViewRepresentable {
             initial = false
             decisionHandler(.allow)
         }
-        func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) { parent.ready() }
+        func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+            // Ignore provisional dimensions before the viewport has been laid out.
+            view.layoutIfNeeded()
+            observeSize(of: view)
+            parent.ready()
+        }
         func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { parent.failed() }
         func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { parent.failed() }
         func webViewWebContentProcessDidTerminate(_ view: WKWebView) { parent.failed() }
