@@ -194,7 +194,7 @@ private struct ProfileAccountView: View {
                     draft = account.nickname
                     editing = true
                 } label: {
-                    Label("Изменить никнейм", systemImage: "pencil")
+                    ProfileSettingRow(title: "Изменить никнейм", icon: "pencil", color: .blue)
                 }
                 .tint(ExpCalcStyle.green)
                 .accessibilityIdentifier("account.nickname")
@@ -236,6 +236,7 @@ private struct ProfileAccountView: View {
             TextField("Никнейм", text: $draft).autocorrectionDisabled()
             Button("Сохранить") {
                 let value = name
+                editing = false
                 Task { await account.save(.name(value)) }
             }.disabled(name.isEmpty || name.count > 40 || name == account.nickname)
             Button("Отмена", role: .cancel) {}

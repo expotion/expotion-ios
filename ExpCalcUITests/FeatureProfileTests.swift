@@ -58,7 +58,9 @@ final class FeatureProfileTests: XCTestCase {
         field.tap()
         let erase = String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Expotion юнит".count)
         field.typeText(erase + "Orbit")
-        alert.buttons["Сохранить"].tap()
+        let save = alert.buttons["Сохранить"]
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        save.tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         XCTAssertTrue(showsName("Orbit", in: app))
         let delete = app.buttons["profile.deleteAccount"]
