@@ -160,18 +160,6 @@ private struct NoticeHTML: UIViewRepresentable {
     final class Delegate: NSObject, WKNavigationDelegate {
         let parent: NoticeHTML
         private var initial = true
-        private var observation: NSKeyValueObservation?
-
-        func observeSize(of view: WKWebView) {
-            observation = view.scrollView.observe(\.contentSize, options: [.initial, .new]) { [weak self] _, change in
-                guard let height = change.newValue?.height, height.isFinite else { return }
-                Task { @MainActor [weak self] in
-                    guard let self, height > parent.height else { return }
-                    parent.height = ceil(height)
-                }
-            }
-        }
-
         init(parent: NoticeHTML) { self.parent = parent }
 
         func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -185,10 +173,18 @@ private struct NoticeHTML: UIViewRepresentable {
             decisionHandler(.allow)
         }
         func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
-            // Ignore provisional dimensions before the viewport has been laid out.
-            view.layoutIfNeeded()
-            observeSize(of: view)
-            parent.ready()
+            // Measure the document, not the scroll view's initial viewport.
+            // Fixed local expression in an isolated world. Page scripts stay disabled.
+            view.evaluateJavaScript("document.body.getBoundingClientRect().height",
+                                    in: nil, in: .defaultClient) { [weak self] result in
+                guard let self else { return }
+                if case let .success(value) = result, let points = value as? Double, points.isFinite {
+                    self.parent.height = max(110, ceil(points))
+                } else {
+                    self.parent.height = 250
+                }
+                self.parent.ready()
+            }
         }
         func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { parent.failed() }
         func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { parent.failed() }

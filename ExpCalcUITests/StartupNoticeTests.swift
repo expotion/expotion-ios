@@ -10,6 +10,7 @@ final class StartupNoticeTests: XCTestCase {
             XCTAssertTrue(close.waitForExistence(timeout: 10))
             XCTAssertLessThan(close.frame.width, 100)
             XCTAssertTrue(app.webViews.staticTexts["Дневник доступен."].waitForExistence(timeout: 5))
+            XCTAssertLessThan(app.webViews.firstMatch.frame.height, 200)
             XCTAssertFalse(app.staticTexts["Script ran"].exists)
             close.tap()
             XCTAssertTrue(close.waitForNonExistence(timeout: 3))
