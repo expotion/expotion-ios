@@ -24,6 +24,7 @@ final class ExpCalcSceneDelegate: NSObject, UIWindowSceneDelegate {
     }
 
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        if contexts.contains(where: { TelegramLogin.shared.open($0.url) }) { return }
         guard let shortcut = contexts.compactMap({ NutritionShortcut(url: $0.url) }).first else { return }
         NutritionShortcutRouter.shared.open(shortcut)
     }

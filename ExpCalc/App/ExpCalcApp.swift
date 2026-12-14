@@ -67,6 +67,7 @@ private struct SessionView: View {
         return DiarySession()
     }()
     @State private var login = false
+    @State private var ready = false
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -109,10 +110,22 @@ private struct SessionView: View {
                 return await api.canResume(currentReads)
             }
             await session.start()
+            ready = true
             if session.pendingLogin != nil && (session.account == nil || session.recovery) {
                 login = true
             }
         }
+        .disabled(session.telegramBusy)
+        .overlay { if session.telegramBusy { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
+        .onChange(of: ready && TelegramLogin.shared.code != nil, initial: true) { _, available in
+            guard available, let code = TelegramLogin.shared.take() else { return }
+            Task { await session.verifyTelegram(code) }
+        }
+        .alert("Telegram", isPresented: Binding(get: { session.telegramNotice != nil }, set: {
+            if !$0 { session.telegramNotice = nil }
+        })) {
+            Button("Закрыть", role: .cancel) {}
+        } message: { Text(session.telegramNotice ?? "") }
         .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
             Task { await SessionSync.connectionRestored(session) }
         }
