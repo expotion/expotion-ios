@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>ExpotionURLScheme</key>
+	<string>$(EXPOTION_URL_SCHEME)</string>
+	<key>ExpotionAppGroup</key>
+	<string>$(EXPOTION_APP_GROUP)</string>
 	<key>UIBackgroundModes</key>
 	<array><string>fetch</string></array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
@@ -17,7 +23,7 @@
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>expotion-dev</string>
+				<string>$(EXPOTION_URL_SCHEME)</string>
 			</array>
 		</dict>
 	</array>

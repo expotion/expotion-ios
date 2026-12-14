@@ -40,7 +40,13 @@ struct NutritionActivityAttributes: ActivityAttributes {
 }
 
 enum NutritionSurfaceStore {
-    static let group = "group.ru.expcalc.app.dev"
+    static let group: String = {
+        guard let identifier = Bundle.main.object(forInfoDictionaryKey: "ExpotionAppGroup") as? String,
+              !identifier.isEmpty else {
+            preconditionFailure("Missing ExpotionAppGroup in Info.plist")
+        }
+        return identifier
+    }()
     private static let key = AppEnvironment.key("nutrition.snapshot")
 
     private static let widgetsKey = AppEnvironment.key("nutrition.widgetsEnabled")
@@ -72,10 +78,12 @@ enum NutritionShortcut: String {
     case addRoutine = "add-routine"
     case weight, voice, breakfast, lunch, dinner, snack, water, more
 
-    var url: URL { URL(string: "expotion-dev://\(rawValue)")! }
+    private static let scheme = Bundle.main.object(forInfoDictionaryKey: "ExpotionURLScheme") as? String ?? "expotion-dev"
+
+    var url: URL { URL(string: "\(Self.scheme)://\(rawValue)")! }
 
     init?(url: URL) {
-        guard url.scheme == "expotion-dev", let host = url.host else { return nil }
+        guard url.scheme == Self.scheme, let host = url.host else { return nil }
         self.init(rawValue: host)
     }
 }
