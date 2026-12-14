@@ -58,12 +58,12 @@ struct MembershipSection: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 MembershipHeart()
-                    .frame(width: 76, height: 76)
+                    .frame(width: 68, height: 68)
                     .padding(.leading, -10)
                     .padding(.vertical, -6)
                     .accessibilityHidden(true)
                 Text(reminder.days > 0 ? "Месяц полного\nдоступа" : "Базовый доступ")
-                    .expFont(.title2, weight: .bold)
+                    .expFont(.title3, weight: .bold)
                     .foregroundStyle(ExpCalcStyle.green)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
@@ -84,6 +84,8 @@ struct MembershipSection: View {
             Text("Чтобы пользоваться всеми функциями, бесплатно вступите в группу Expotion в Telegram.")
             if reminder.days > 0 {
                 Text("Без подтверждения участия с \(end.formatted(date: .long, time: .omitted)) останутся только дневник и обычный поиск.")
+                    .expFont(.caption)
+                    .foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     let bar = MembershipDays(days: reminder.days, progress: Double(reminder.days) / 30)
                     bar
@@ -92,6 +94,8 @@ struct MembershipSection: View {
                 }
             } else {
                 Text("Сейчас доступны дневник и обычный поиск.")
+                    .expFont(.caption)
+                    .foregroundStyle(.secondary)
             }
             Button {
                 open(URL(string: "tg://resolve?domain=expotion")!, fallback: URL(string: "https://t.me/expotion")!)
