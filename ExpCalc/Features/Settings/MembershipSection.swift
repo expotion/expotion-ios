@@ -89,10 +89,20 @@ struct MembershipSection: View {
             Button {
                 open(URL(string: "tg://resolve?domain=expotion")!, fallback: URL(string: "https://t.me/expotion")!)
             } label: {
-                Label("Вступить в группу", systemImage: "arrow.up.right")
-                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                HStack(spacing: 8) {
+                    Image("TelegramMark")
+                        .resizable().scaledToFit().frame(width: 21, height: 21)
+                        .accessibilityHidden(true)
+                    Text("Вступить в группу").expFont(.headline, weight: .semibold)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Capsule())
             }
-            .foregroundStyle(ExpCalcStyle.green)
+            .buttonStyle(.plain)
+            .glassEffect(.regular.tint(Color(red: 0, green: 136 / 255, blue: 204 / 255)).interactive(), in: .capsule)
+            .accessibilityHint("Открывает группу Expotion в Telegram")
             .accessibilityIdentifier("membership.join")
             Button {
                 failure = nil
