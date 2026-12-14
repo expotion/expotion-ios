@@ -26,6 +26,8 @@ final class DiarySession {
     }
 
     private var loading = false
+    private(set) var telegramBusy = false
+    var telegramNotice: String?
     private var authenticating = false
     private var deleting = false
     private(set) var revision = UUID()
@@ -75,6 +77,11 @@ final class DiarySession {
             }
             if state.deletedOwner != nil { try await finishDeletion() }
             if state.waterSource != nil { try finishTransfer() }
+            if let code = state.telegramCode {
+                telegramBusy = true
+                defer { telegramBusy = false }
+                try await completeTelegram(code)
+            }
             if state.verifyingEmail != nil {
                 try await openGuest()
             } else if let auth = state.auth {
@@ -120,7 +127,7 @@ final class DiarySession {
     }
 
     private func expired(_ auth: AuthSession) async {
-        guard !loading, state.auth?.sessionToken == auth.sessionToken, state.verifyingEmail == nil else { return }
+        guard !loading, !telegramBusy, state.auth?.sessionToken == auth.sessionToken, state.verifyingEmail == nil else { return }
         loading = true
         defer { loading = false }
         do { try await renew(auth) }
@@ -199,15 +206,80 @@ final class DiarySession {
         }
     }
 
+    func verifyTelegram(_ code: String) async {
+        guard TelegramLogin.valid(code), !loading, !deleting, !authenticating, !recovery,
+              pendingLogin == nil, state.verifyingEmail == nil, state.telegramCode == nil,
+              let original = state.auth, let client = current else {
+            telegramNotice = "Повторите проверку из своего профиля."
+            return
+        }
+        authenticating = true
+        telegramBusy = true
+        defer { authenticating = false; telegramBusy = false }
+        do {
+            if state.guestToken != nil {
+                try await transfer.prepare(client: client, marksOwner: original.user.id)
+            }
+            guard state.auth?.sessionToken == original.sessionToken else { throw APIError.invalidRequest }
+            var pending = state
+            pending.telegramCode = code
+            try persist(pending)
+            try await completeTelegram(code)
+        } catch {
+            if state.telegramCode != nil || state.waterSource != nil {
+                failure = "Не удалось завершить вход через Telegram. Повторите загрузку дневника."
+            } else {
+                telegramNotice = "Не удалось подготовить дневник. Дождитесь синхронизации и повторите проверку."
+            }
+        }
+    }
+
+    // The short-lived callback is stored with its original session in Keychain.
+    // Retry that exact pair if the app closed after the server merged the guest.
+    private func completeTelegram(_ code: String) async throws {
+        guard let original = state.auth else { throw APIError.invalidRequest }
+        let result: TelegramVerification
+        do {
+            result = try await api.authenticated(original).authRepository.verifyTelegram(
+                code: code, guestToken: state.guestToken)
+        } catch is EmailRateLimit {
+            var restored = state
+            restored.telegramCode = nil
+            try persist(restored)
+            telegramNotice = "Слишком много попыток. Повторите проверку позже."
+            return
+        } catch APIError.failed(let status, _) where (400..<500).contains(status) {
+            var restored = state
+            restored.telegramCode = nil
+            try persist(restored)
+            telegramNotice = "Не удалось подтвердить вход. Повторите проверку в разделе «Функции»."
+            if status == 401 { try await renew(original) }
+            return
+        }
+        switch result {
+        case .linked:
+            var linked = state
+            linked.telegramCode = nil
+            try persist(linked)
+            telegramNotice = "Вход через Telegram разрешён."
+            NotificationCenter.default.post(name: .telegramLoginEnabled, object: nil)
+        case let .signedIn(auth, token):
+            guard state.guestToken != nil, auth.user.id != original.user.id else { throw APIError.invalidResponse }
+            try persist(StoredDiarySession(guestToken: token, auth: auth, waterSource: original.user.id))
+            try finishTransfer()
+        }
+    }
+
     private func finishTransfer() throws {
         guard let user = state.auth?.user else { throw APIError.invalidResponse }
         cancelLogin()
         if let source = state.waterSource {
             try transfer.merge(from: source, to: user.id)
-            try persist(StoredDiarySession(auth: state.auth))
+            try persist(StoredDiarySession(guestToken: state.guestToken, auth: state.auth))
         }
         if persistence.accountChanged(to: user) { transfer.resetSurfaces() }
-        persistence.remember(user)
+        if state.guestToken == nil { persistence.remember(user) }
+        else { persistence.forgetIdentity() }
         loginEmail = ""
         recovery = false
         failure = nil
@@ -265,7 +337,7 @@ final class DiarySession {
 
     @discardableResult
     func logout() -> Task<Void, Never>? {
-        guard !deleting, state.guestToken == nil else { return nil }
+        guard !deleting, !telegramBusy, state.guestToken == nil else { return nil }
         let old = state.auth
         do { try persistence.clear() }
         catch {

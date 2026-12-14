@@ -88,6 +88,7 @@ private final class FixtureStore: @unchecked Sendable {
         "consent@example.invalid": ["terms": "v1", "personalData": "v2"],
         "partial@example.invalid": ["personalData": "v2"]
     ]
+    private var telegramReceipts: [String: Data] = [:]
     private var linkedGuests: [String: String] = [:]
     private var products: [String: Product] = [:]
     private var added: [Entry] = []
@@ -159,6 +160,29 @@ private final class FixtureStore: @unchecked Sendable {
             case ("GET", "/api/auth/session"):
                 guard let user = sessions[header ?? ""] else { return (401, Data()) }
                 return (200, try encoder.encode(["user": user]))
+            case ("POST", "/api/auth/telegram/verify"):
+                guard let header, let body = try? JSONDecoder().decode([String:String].self, from: requestBytes(request)),
+                      let code = body["code"], let mode = code.first else { return (400, Data()) }
+                let receipt = header + code + (body["guestToken"] ?? "")
+                if let saved = telegramReceipts[receipt] { return (200, saved) }
+                guard let source = sessions[header] else { return (401, Data()) }
+                if mode == "L" { return (200, Data(#"{"linked":true}"#.utf8)) }
+                guard let token = body["guestToken"], source.id == "guest-" + String(token.prefix(12)),
+                      "AGR".contains(mode) else { return (409, Data()) }
+                let alias = "abcdef012345" + String(token.dropFirst(12))
+                let target = mode == "G" ? "guest-" + String(alias.prefix(12)) : "fixture-account"
+                let user = User(id: target, email: "telegram@example.invalid")
+                let key = UUID().uuidString
+                sessions["Bearer " + key] = user
+                var response: [String: Any] = ["user": ["id": target, "email": user.email],
+                                               "sessionToken": key, "isGuest": mode == "G"]
+                if mode == "G" { response["guestToken"] = alias }
+                let bytes = try JSONSerialization.data(withJSONObject: response)
+                telegramReceipts[receipt] = bytes
+                sessions.removeValue(forKey: header)
+                linkedGuests[token] = user.email
+                if mode == "R" { throw URLError(.networkConnectionLost) }
+                return (200, bytes)
             case ("POST", "/api/auth/logout"):
                 sessions.removeValue(forKey: header ?? "")
                 return (200, Data(#"{"ok":true}"#.utf8))
