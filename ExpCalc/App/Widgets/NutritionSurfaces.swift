@@ -5,7 +5,11 @@ import WidgetKit
 @MainActor
 @Observable
 final class NutritionSurfaces {
-    private let lastStartedKey = "expcalc.nutritionActivity.lastStarted"
+    private typealias Live = Activity<NutritionActivityAttributes>
+    private(set) var activityRevision = 0
+    private(set) var activityID: String?
+    private(set) var starting = false
+    private var stopRequested = false
     private(set) var error: String?
     private var retired = false
 
@@ -21,6 +25,11 @@ final class NutritionSurfaces {
             more: features.products || features.recipes || features.weight || features.barcode || features.voice,
             expiresAt: features.expiresAt
         ).at(.now)
+        let widgetsEnabled = features.widgets && permissions.fullAccess
+        if NutritionSurfaceStore.widgetsEnabled != widgetsEnabled {
+            NutritionSurfaceStore.widgetsEnabled = widgetsEnabled
+            WidgetCenter.shared.reloadAllTimelines()
+        }
         // Apply revocations even when the network is down or the next refresh is cancelled.
         if var existing = HomeData.load(), existing.features != permissions {
             existing.features = permissions
@@ -34,7 +43,32 @@ final class NutritionSurfaces {
             }
             WidgetCenter.shared.reloadAllTimelines()
         }
-        if !liveEnabled { await endActivities() }
+        if !permissions.fullAccess || stopRequested {
+            activityID = nil
+            await endActivities()
+            guard !Task.isCancelled, !retired else { return }
+            stopRequested = false
+            starting = false
+        }
+        let canStart = permissions.fullAccess && (liveEnabled || starting)
+        // Restore from today's cached totals before waiting for the network.
+        if canStart, currentActivity == nil, var cached = NutritionSurfaceStore.load(),
+           cached.day == day, cached.calorieGoal > 0 {
+            cached.features = permissions
+            cached.showsRoutineInActivity = permissions.routine
+            if !permissions.routine { cached.upcomingRoutines = nil }
+            await updateActivity(cached, canStart: true)
+        }
+        guard !Task.isCancelled, !retired else { return }
+        if !liveEnabled && !starting {
+            for activity in Live.activities where activity.content.state.day != day {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+        activityID = currentActivity?.id
+        if activityID != nil { starting = false }
+        guard widgetsEnabled || liveEnabled || starting || activityID != nil else { return }
+
 
         async let entryRequest = try? api.diaryRepository.entries(date: key)
         async let goalRequest = try? api.goalsRepository.goals(date: key)
@@ -74,15 +108,17 @@ final class NutritionSurfaces {
             if home != previous { HomeData.save(home) }
             WidgetCenter.shared.reloadAllTimelines()
         }
-        if liveEnabled {
+        if permissions.fullAccess && (liveEnabled || starting || currentActivity != nil) {
             if (entries != nil && goals != nil) || snapshot.calorieGoal > 0 {
-                await updateActivity(snapshot)
+                await updateActivity(snapshot, canStart: liveEnabled || starting)
             } else {
                 error = "Не удалось загрузить КБЖУ для эфира активности."
             }
         }
-        // A slow history fetch must never delay the current totals or Live Activity.
         guard !Task.isCancelled, !retired else { return }
+        starting = false
+        guard widgetsEnabled else { return }
+        // A slow history fetch must never delay the current totals or Live Activity.
         if let lastHistory, lastHistory.day == day, lastHistory.weight == permissions.weight,
            lastHistory.revision == revision, Date.now.timeIntervalSince(lastHistory.fetched) < 300 { return }
 
@@ -102,7 +138,7 @@ final class NutritionSurfaces {
     }
 
     func refreshWater(userID: String?) {
-        guard !retired, let previous = HomeData.load() else { return }
+        guard !retired, NutritionSurfaceStore.widgetsEnabled, let previous = HomeData.load() else { return }
         var home = previous.rolled(to: .now)
         home.updateWater(userID: userID)
         guard home != previous else { return }
@@ -110,14 +146,45 @@ final class NutritionSurfaces {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    func resetActivityPreference() {
-        UserDefaults.standard.removeObject(forKey: lastStartedKey)
+    private var currentActivity: Live? {
+        Live.activities.first {
+            ($0.activityState == .active || $0.activityState == .stale)
+                && Calendar.current.isDateInToday($0.content.state.day)
+        }
+    }
+
+    func setAutomatic(_ enabled: Bool) {
+        starting = false
+        stopRequested = !enabled
         error = nil
+        activityRevision += 1
+    }
+
+    func activateNow() {
+        guard !retired, !starting else { return }
+        error = nil
+        stopRequested = false
+        starting = true
+        activityRevision += 1
+    }
+
+    func observeActivity(id: String, automatic: Bool) async {
+        if let activity = Live.activities.first(where: { $0.id == id }),
+           activity.activityState != .dismissed && activity.activityState != .ended {
+            for await state in activity.activityStateUpdates {
+                guard !Task.isCancelled, !retired else { return }
+                if state == .ended || state == .dismissed { break }
+            }
+        }
+        guard !Task.isCancelled, !retired, activityID == id else { return }
+        activityID = nil
+        if automatic && !stopRequested { activityRevision += 1 }
     }
 
     func signOut() {
         retired = true
-        resetActivityPreference()
+        activityID = nil
+        NutritionSurfaceStore.widgetsEnabled = false
         NutritionSurfaceStore.save(nil)
         HomeData.save(nil)
         RoutineInbox.shared?.clear()
@@ -132,19 +199,19 @@ final class NutritionSurfaces {
         }
     }
 
-    private func updateActivity(_ snapshot: NutritionSnapshot) async {
+    private func updateActivity(_ snapshot: NutritionSnapshot, canStart: Bool) async {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             error = "Включи эфиры активности для Expotion в системных настройках iOS."
             return
         }
         error = nil
-        let key = DiaryDay.key(snapshot.day)
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: snapshot.day) ?? .distantFuture
         let staleDate = min(tomorrow, snapshot.features?.expiresAt ?? .distantFuture)
         let content = ActivityContent(state: snapshot, staleDate: staleDate)
         var current: Activity<NutritionActivityAttributes>?
         for activity in Activity<NutritionActivityAttributes>.activities {
-            if activity.content.state.day == snapshot.day, current == nil {
+            if activity.content.state.day == snapshot.day, current == nil,
+               activity.activityState == .active || activity.activityState == .stale {
                 current = activity
             } else {
                 await activity.end(nil, dismissalPolicy: .immediate)
@@ -152,6 +219,7 @@ final class NutritionSurfaces {
         }
         guard !retired, !Task.isCancelled else { return }
         if let current {
+            activityID = current.id
             let previous = current.content.state
             guard previous != snapshot else { return }
             let reachedGoal = snapshot.calorieGoal > 0 && previous.calories < snapshot.calorieGoal
@@ -162,10 +230,9 @@ final class NutritionSurfaces {
             await current.update(content, alertConfiguration: alert)
             return
         }
-        guard UserDefaults.standard.string(forKey: lastStartedKey) != key else { return }
+        guard canStart, !stopRequested else { return }
         do {
-            _ = try Activity.request(attributes: NutritionActivityAttributes(), content: content)
-            UserDefaults.standard.set(key, forKey: lastStartedKey)
+            activityID = try Live.request(attributes: NutritionActivityAttributes(), content: content).id
         } catch {
             self.error = "Не удалось запустить эфир активности. Проверь системные настройки iOS."
         }

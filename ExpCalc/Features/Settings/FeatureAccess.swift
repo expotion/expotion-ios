@@ -2,6 +2,13 @@ import SwiftUI
 
 struct FeatureAccess: Codable, Equatable, Sendable {
     var dismissedTrial: String?
+    // Optional storage keeps older preferences decodable.
+    private(set) var verifiedMembership: Bool?
+    private(set) var widgetPreference: Bool?
+    var widgets: Bool {
+        get { fullAccess && (widgetPreference ?? true) }
+        set { widgetPreference = newValue }
+    }
     var expert = false
     var weight = true
     var routine = false
@@ -18,6 +25,26 @@ struct FeatureAccess: Codable, Equatable, Sendable {
     var advancedSearch: Bool { fullAccess }
     var fullAccess = true
     var expiresAt: Date?
+
+    mutating func applyMembership(_ account: AccountInfo, now: Date) {
+        fullAccess = account.fullAccess
+        verifiedMembership = account.telegramVerified
+        if account.telegramVerified {
+            expiresAt = nil
+            dismissedTrial = nil
+        } else if let end = account.expiry {
+            // A server timestamp can differ from first launch by a few seconds.
+            // Keep a dismissal within this stage, but allow a newly crossed milestone.
+            if let previous = expiresAt, let dismissedTrial {
+                let old = TrialReminder(end: previous, now: now)
+                let updated = TrialReminder(end: end, now: now)
+                if old.marker == dismissedTrial && updated.stage >= old.stage {
+                    self.dismissedTrial = updated.marker
+                }
+            }
+            expiresAt = end
+        }
+    }
 
     func effective(at date: Date) -> Self {
         guard fullAccess, expiresAt.map({ date < $0 }) ?? true else {
@@ -66,6 +93,7 @@ enum AccountChange: Encodable, Sendable {
 @Observable @MainActor
 final class AccountSettings {
     private let api: APIClient
+    private let defaults: UserDefaults
     let scope: String
     private var key: String { "expotion.features." + scope }
     private(set) var info: AccountInfo?
@@ -82,16 +110,22 @@ final class AccountSettings {
     var error: String?
     var nickname: String { info?.nickname ?? "Expotion юнит" }
 
-    init(api: APIClient) {
+    init(api: APIClient, defaults: UserDefaults = .standard, now: Date = .now) {
         self.api = api
+        self.defaults = defaults
         scope = api.cacheEnvironment + "." + (api.userID ?? "guest")
-        let defaults = UserDefaults.standard
         let legacy = defaults.bool(forKey: "expcalc.proMode")
         let cached = defaults.data(forKey: "expotion.features." + scope)
         preferences = cached.flatMap { try? JSONDecoder().decode(FeatureAccess.self, from: $0) }
             ?? FeatureAccess(expert: legacy, routine: legacy)
         if preferences.quickMenu == nil {
             preferences.usesQuickMenu = preferences.expert
+        }
+        reminderDate = now
+        // Start on first use, even when /account is slow or unreachable.
+        if preferences.expiresAt == nil && preferences.verifiedMembership != true {
+            preferences.expiresAt = now.addingTimeInterval(30 * 86400)
+            persist()
         }
     }
 
@@ -126,7 +160,7 @@ final class AccountSettings {
 
     private func persist() {
         if let data = try? JSONEncoder().encode(preferences) {
-            UserDefaults.standard.set(data, forKey: key)
+            defaults.set(data, forKey: key)
         }
     }
 
@@ -139,8 +173,8 @@ final class AccountSettings {
     private func accept(_ account: AccountInfo) {
         info = account
         unavailable = false
-        preferences.fullAccess = account.fullAccess
-        preferences.expiresAt = account.expiry
+        reminderDate = .now
+        preferences.applyMembership(account, now: reminderDate)
         persist()
     }
 

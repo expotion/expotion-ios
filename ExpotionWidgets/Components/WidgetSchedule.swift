@@ -7,7 +7,7 @@ enum WidgetSchedule {
     }
 
     static func includingExpiry(_ dates: [Date]) -> [Date] {
-        guard let expiry = HomeData.load()?.features?.expiresAt,
+        guard let expiry = (HomeData.load()?.features ?? NutritionSurfaceStore.load()?.features)?.expiresAt,
               let first = dates.first, let last = dates.last,
               expiry > first, expiry < last, !dates.contains(expiry) else { return dates }
         return (dates + [expiry]).sorted()

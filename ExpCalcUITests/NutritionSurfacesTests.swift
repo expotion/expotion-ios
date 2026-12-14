@@ -22,10 +22,16 @@ final class NutritionSurfacesTests: XCTestCase {
         XCTAssertTrue(control.exists)
         if setting.value as? String == "1" { control.tap() }
         XCTAssertEqual(setting.value as? String, "0")
+        let activate = app.buttons["profile.activateActivity"]
+        XCTAssertTrue(activate.waitForExistence(timeout: 5))
+        activate.tap()
+        XCTAssertEqual(setting.value as? String, "0")
         control.tap()
+        XCTAssertTrue(activate.waitForNonExistence(timeout: 5))
         XCTAssertEqual(setting.value as? String, "1")
         control.tap()
         XCTAssertEqual(setting.value as? String, "0")
+        XCTAssertTrue(activate.waitForExistence(timeout: 5))
     }
 
     @MainActor

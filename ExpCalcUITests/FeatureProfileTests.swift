@@ -108,24 +108,55 @@ final class FeatureProfileTests: XCTestCase {
     }
 
     @MainActor
+    func testLocalTrialWithoutProfile() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-guestLoginFixture", "-guestLoginSuite", UUID().uuidString,
+                               "-expcalc.proMode", "YES", "-missingProfileFixture"]
+        app.launch()
+        let tab = app.buttons["tracker.tab.profile"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10))
+        tab.tap()
+        XCTAssertTrue(app.buttons["profile.login"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["membership.verify"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["30"].exists || app.otherElements["Осталось дней"].exists)
+        capture(app, "Локальный отсчёт")
+        app.swipeUp()
+        XCTAssertFalse(app.buttons["profile.guestAccount"].exists)
+        XCTAssertFalse(app.staticTexts["Профиль гостя"].exists)
+    }
+
+    @MainActor
     func testWeightAndVoiceCanBeDisabledIndependently() {
         let app = profile()
         XCTAssertTrue(app.tabBars.buttons["Дашборд"].exists)
         app.openSettingsRow("profile.proSettings")
         XCTAssertTrue(app.buttons["feature.search"].waitForExistence(timeout: 5))
         capture(app, "Функции")
-        for id in ["feature.weight", "feature.voice"] {
-            app.openSettingsRow(id)
+        app.openSettingsRow("feature.weight")
+        func flip(_ id: String) {
             let row = app.switches[id].firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 5))
-            XCTAssertEqual(row.value as? String, "1")
+            if !row.isHittable { app.swipeUp() }
+            let value = row.value as? String
             let toggle = row.switches.firstMatch
             (toggle.exists ? toggle : row).tap()
-            XCTAssertEqual(row.value as? String, "0")
-            capture(app, id)
-            app.navigationBars.buttons.firstMatch.tap()
-            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
+            XCTAssertEqual(row.value as? String, value == "1" ? "0" : "1")
         }
+        flip("feature.timedWeight")
+        capture(app, "Замеры по часам")
+        flip("feature.weight")
+        XCTAssertFalse(app.switches["feature.timedWeight"].firstMatch.isEnabled)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["feature.weight"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        for id in ["routine", "voice", "barcode", "recipes", "products", "widgets"] {
+            XCTAssertTrue(app.switches["feature." + id].firstMatch.waitForExistence(timeout: 5))
+        }
+        flip("feature.voice")
+        flip("feature.widgets")
+        capture(app, "Переключатели")
+        flip("feature.widgets")
         app.navigationBars.buttons.firstMatch.tap()
         let diary = app.tabBars.buttons["Дневник"]
         XCTAssertTrue(diary.waitForExistence(timeout: 5))

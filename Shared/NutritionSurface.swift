@@ -43,6 +43,15 @@ enum NutritionSurfaceStore {
     static let group = "group.ru.expcalc.app.dev"
     private static let key = AppEnvironment.key("nutrition.snapshot")
 
+    private static let widgetsKey = AppEnvironment.key("nutrition.widgetsEnabled")
+
+    // Shared by the app and widget actions. Live Activities use the same
+    // nutrition snapshots, so disabling widgets must not clear those.
+    static var widgetsEnabled: Bool {
+        get { UserDefaults(suiteName: group)?.object(forKey: widgetsKey) as? Bool ?? true }
+        set { UserDefaults(suiteName: group)?.set(newValue, forKey: widgetsKey) }
+    }
+
     static func load() -> NutritionSnapshot? {
         guard let data = UserDefaults(suiteName: group)?.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(NutritionSnapshot.self, from: data)

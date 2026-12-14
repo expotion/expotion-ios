@@ -47,18 +47,26 @@ private struct TrackerContent: View {
     @State private var model = TrackerDayModel()
     @State private var logout = TrackerLogout()
 
+    private struct ActivityWatch: Equatable {
+        let id: String?
+        let active: Bool
+        let automatic: Bool
+    }
+
     private struct SurfaceRequest: Equatable {
         let revision: Int
         let goals: Int
         let surfaces: Int
         let phase: ScenePhase
+        let activityRevision: Int
         let liveEnabled: Bool
         let features: FeatureAccess
     }
 
     private var surfaceRequest: SurfaceRequest {
         SurfaceRequest(revision: model.revision, goals: model.goalsRevision, surfaces: model.surfaceRevision,
-                       phase: scenePhase, liveEnabled: showsNutritionActivity && features.fullAccess, features: features)
+                       phase: scenePhase, activityRevision: nutritionSurfaces.activityRevision,
+                       liveEnabled: showsNutritionActivity && features.fullAccess, features: features)
     }
 
     var body: some View {
@@ -92,6 +100,11 @@ private struct TrackerContent: View {
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .task(id: "\(model.selectedDay):\(model.goalsRevision):\(scenePhase)") {
             if scenePhase == .active { await model.loadGoals(from: api.goalsRepository) }
+        }
+        .task(id: ActivityWatch(id: nutritionSurfaces.activityID, active: scenePhase == .active,
+                                automatic: surfaceRequest.liveEnabled)) {
+            guard scenePhase == .active, let id = nutritionSurfaces.activityID else { return }
+            await nutritionSurfaces.observeActivity(id: id, automatic: surfaceRequest.liveEnabled)
         }
         .task(id: surfaceRequest) {
             if scenePhase == .active && !logout.signingOut {

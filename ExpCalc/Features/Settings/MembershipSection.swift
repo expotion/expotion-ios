@@ -25,11 +25,12 @@ struct TelegramLink: Decodable {
 struct TrialReminder {
     let days: Int
     let marker: String
+    let stage: Int
 
     init(end: Date, now: Date) {
         let remaining = max(0, Int(ceil(end.timeIntervalSince(now) / 86400)))
         days = min(30, remaining)
-        let stage = [1, 3, 7, 15].first { remaining <= $0 } ?? 30
+        stage = [1, 3, 7, 15].first { remaining <= $0 } ?? 30
         marker = "\(Int(end.timeIntervalSince1970)).\(stage)"
     }
 }
@@ -41,7 +42,7 @@ struct MembershipSection: View {
     @State private var failure: String?
 
     var body: some View {
-        if let end = account.info?.expiry {
+        if let end = account.preferences.expiresAt {
             let reminder = TrialReminder(end: end, now: account.reminderDate)
             if !dismissible || reminder.marker != account.preferences.dismissedTrial {
                 Section {
@@ -49,10 +50,6 @@ struct MembershipSection: View {
                         .padding(.vertical, 8)
                         .buttonStyle(.plain)
                 }
-            }
-        } else if !dismissible && account.unavailable {
-            Section {
-                Button("Повторить загрузку профиля") { Task { await account.refresh() } }
             }
         }
     }

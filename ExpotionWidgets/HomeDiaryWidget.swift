@@ -13,7 +13,7 @@ struct HomeDiaryWidget: Widget {
         AppIntentConfiguration(kind: Self.kind, intent: DiaryConfiguration.self, provider: HomeProvider()) { entry in
             HomeDiaryView(entry: entry)
                 .containerBackground(.background, for: .widget)
-                .widgetURL(entry.destination.url)
+                .widgetURL(entry.widgetsEnabled ? entry.destination.url : nil)
         }
         .configurationDisplayName("Мой день")
         .description("КБЖУ, приёмы пищи, вес и рутина. Выбери раздел и нижний блок в настройках виджета.")

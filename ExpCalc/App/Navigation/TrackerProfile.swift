@@ -30,9 +30,11 @@ struct TrackerProfile<Header: View>: View {
                 .navigationDestination(for: ProfileRoute.self) { route in
                     switch route {
                     case .account:
-                        ProfileAccountView(icon: TrackerProfileAssets.appIcon, email: email, onLogout: onLogin == nil ? signOut : nil, surfaces: nutritionSurfaces)
+                        if onLogin == nil {
+                            ProfileAccountView(icon: TrackerProfileAssets.appIcon, email: email, onLogout: signOut, surfaces: nutritionSurfaces)
+                        }
                     case .proSettings:
-                        TrackerProSettings(activityEnabled: showsNutritionActivity)
+                        TrackerProSettings(activityEnabled: showsNutritionActivity || nutritionSurfaces.activityID != nil)
                     case .consents:
                         ConsentSettings()
                     case .cache:
@@ -42,12 +44,12 @@ struct TrackerProfile<Header: View>: View {
                             isEnabled: Binding(
                                 get: { showsNutritionActivity },
                                 set: { enabled in
-                                    nutritionSurfaces.resetActivityPreference()
+                                    nutritionSurfaces.setAutomatic(enabled)
                                     showsNutritionActivity = enabled
                                 }
                             ),
                             showsRoutine: features.routine,
-                            error: nutritionSurfaces.error
+                            surfaces: nutritionSurfaces
                         )
                     }
                 }
@@ -127,14 +129,8 @@ struct TrackerProfile<Header: View>: View {
                 }
                 .accessibilityIdentifier("profile.consents")
             }
-            Section {
-                if onLogin != nil {
-                    NavigationLink(value: ProfileRoute.account) {
-                        ProfileSettingRow(title: "Профиль гостя", icon: "person.fill", color: .gray)
-                    }
-                    .accessibilityIdentifier("profile.guestAccount")
-                }
-                if onLogin == nil {
+            if onLogin == nil {
+                Section {
                     Button(role: .destructive, action: signOut) {
                         ProfileSettingRow(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .red)
                     }

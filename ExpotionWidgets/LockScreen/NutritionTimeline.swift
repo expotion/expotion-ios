@@ -4,6 +4,7 @@ import WidgetKit
 struct NutritionEntry: TimelineEntry {
     let date: Date
     let nutrition: NutritionSnapshot
+    var widgetsEnabled = true
 }
 
 struct NutritionTimeline: TimelineProvider {
@@ -26,6 +27,9 @@ struct NutritionTimeline: TimelineProvider {
         let home = HomeData.load()?.rolled(to: time)
         var snapshot = cached.flatMap { Calendar.current.isDate($0.day, inSameDayAs: time) ? $0 : nil } ?? .empty(on: time)
         snapshot.features = home?.features ?? cached?.features?.at(time)
+        if !NutritionSurfaceStore.widgetsEnabled || snapshot.features?.fullAccess == false {
+            return NutritionEntry(date: time, nutrition: .empty(on: time), widgetsEnabled: false)
+        }
         if let home, home.allowsRoutine, let inbox = RoutineInbox.shared {
             snapshot.upcomingRoutines = inbox.overlay(home).upcomingRoutineTitles
         }

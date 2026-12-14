@@ -5,23 +5,40 @@ struct TrackerActivitySettings: View {
     @Environment(\.featureAccess) private var features
     @Binding var isEnabled: Bool
     let showsRoutine: Bool
-    let error: String?
+    let surfaces: NutritionSurfaces
 
     var body: some View {
         List {
             Section {
                 Toggle(isOn: $isEnabled) {
-                    ProfileSettingRow(title: "Эфир активности", icon: "waveform.path", color: .pink)
+                    ProfileSettingRow(title: "Постоянный эфир", icon: "waveform.path", color: .pink)
                 }
-                    .disabled(!features.fullAccess)
+                .tint(ExpCalcStyle.green)
+                .accessibilityIdentifier("profile.nutritionActivity")
+                if !isEnabled {
+                    Button(action: surfaces.activateNow) {
+                        HStack {
+                            Text("Активировать сейчас")
+                            Spacer()
+                            if surfaces.starting {
+                                ProgressView()
+                            } else if surfaces.activityID != nil {
+                                Image(systemName: "checkmark.circle.fill")
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
                     .tint(ExpCalcStyle.green)
-                    .accessibilityIdentifier("profile.nutritionActivity")
-            } footer: {
-                Text("Следите за дневной целью на экране блокировки и в Dynamic Island.")
-                if isEnabled, let error {
-                    Text(error)
+                    .disabled(surfaces.starting || surfaces.activityID != nil)
+                    .accessibilityIdentifier("profile.activateActivity")
                 }
+            } footer: {
+                Text(isEnabled
+                     ? "Если эфир закроется, приложение восстановит его автоматически, как только станет активным."
+                     : "Запустите эфир один раз, чтобы видеть дневную цель на экране блокировки и в Dynamic Island.")
+                if let error = surfaces.error { Text(error) }
             }
+            .disabled(!features.fullAccess)
 
             Section("Отображение") {
                 NavigationLink {
