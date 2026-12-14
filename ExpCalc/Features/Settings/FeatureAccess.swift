@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FeatureAccess: Codable, Equatable, Sendable {
     var dismissedTrial: String?
+    var analyticsOptIn: Bool?
     // Optional storage keeps older preferences decodable.
     private(set) var verifiedMembership: Bool?
     private(set) var widgetPreference: Bool?
@@ -46,13 +47,16 @@ struct FeatureAccess: Codable, Equatable, Sendable {
         }
     }
 
-    func effective(at date: Date) -> Self {
+    func effective(at date: Date, voiceEnabled: Bool = true) -> Self {
         guard fullAccess, expiresAt.map({ date < $0 }) ?? true else {
             return Self(expert: false, weight: false, routine: false, voice: false,
                         barcode: false, products: false, recipes: false,
                         fullAccess: false, expiresAt: expiresAt)
         }
-        return self
+        // Remote restrictions only affect the UI and widget snapshot, never saved preferences.
+        var access = self
+        access.voice = voice && voiceEnabled
+        return access
     }
 }
 
@@ -180,7 +184,18 @@ final class AccountSettings {
         persist()
     }
 
+    var analyticsEnabled: Bool {
+        // The per-profile opt-in is only saved after confirmed consent, and cleared on revocation.
+        preferences.analyticsOptIn == true && info?.personalDataAccepted != false && !deleting
+    }
+
+    func setAnalytics(_ enabled: Bool) {
+        preferences.analyticsOptIn = enabled && info?.personalDataAccepted == true
+        persist()
+    }
+
     private func accept(_ account: AccountInfo) {
+        if !account.personalDataAccepted { preferences.analyticsOptIn = nil }
         info = account
         unavailable = false
         reminderDate = .now
@@ -242,7 +257,13 @@ private struct ScopedFeatures<Content: View>: View {
         content()
             .disabled(settings.deleting)
             .environment(settings)
-            .environment(\.featureAccess, settings.preferences.effective(at: now))
+            .environment(\.featureAccess, settings.preferences.effective(
+                at: now, voiceEnabled: RemoteFeatures.shared.voiceEnabled
+            ))
+            .onChange(of: settings.analyticsEnabled, initial: true) { _, enabled in
+                RemoteFeatures.shared.setAnalytics(enabled)
+            }
+            .onDisappear { RemoteFeatures.shared.setAnalytics(false) }
             .onReceive(NotificationCenter.default.publisher(for: .telegramAccountLinked)) { _ in
                 Task { await settings.refresh() }
             }
@@ -250,12 +271,14 @@ private struct ScopedFeatures<Content: View>: View {
                 guard phase == .active else { return }
                 now = .now
                 settings.reminderDate = now
+                RemoteFeatures.shared.refresh()
                 await settings.refreshOnReturn()
                 // The server owns the paused balance. Re-read it during long foreground sessions,
                 // including a rejoin from another device or a membership without a username.
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(15 * 60)) } catch { return }
                     guard !Task.isCancelled, phase == .active else { return }
+                    RemoteFeatures.shared.refresh()
                     await settings.refresh()
                     now = .now
                 }

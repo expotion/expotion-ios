@@ -24,6 +24,7 @@ struct PortionDiary {
 
     func add(_ product: Product, grams: Double, meal: MealType) async throws {
         _ = try await api.diaryRepository.addEntry(productID: product.id, grams: grams, date: day, meal: meal)
+        await RemoteFeatures.shared.reportFoodInput(.manual)
     }
 
     func update(_ entry: Entry, product: Product, grams: Double, meal: MealType) async throws {

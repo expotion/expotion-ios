@@ -33,6 +33,10 @@ struct TrialReminder {
         stage = [1, 3, 7, 15].first { remaining <= $0 } ?? 30
         marker = "\(Int(end.timeIntervalSince1970)).\(stage)"
     }
+
+    func isVisible(bannerEnabled: Bool, dismissible: Bool, dismissedMarker: String?) -> Bool {
+        bannerEnabled && (!dismissible || marker != dismissedMarker)
+    }
 }
 
 struct MembershipSection: View {
@@ -57,7 +61,8 @@ struct MembershipSection: View {
             }
         } else if let end = account.preferences.expiresAt {
             let reminder = TrialReminder(end: end, now: account.reminderDate)
-            if !dismissible || reminder.marker != account.preferences.dismissedTrial {
+            if reminder.isVisible(bannerEnabled: RemoteFeatures.shared.telegramBannerEnabled,
+                                  dismissible: dismissible, dismissedMarker: account.preferences.dismissedTrial) {
                 Section {
                     card(reminder, end: end)
                         .padding(.vertical, 8)

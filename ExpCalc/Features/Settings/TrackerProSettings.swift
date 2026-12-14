@@ -35,6 +35,7 @@ struct TrackerProSettings: View {
                 .accessibilityIdentifier("feature.weight")
                 option("Рутина", "checklist", .green, "routine", \.routine)
                 option("Распознавание голоса", "mic.fill", .orange, "voice", \.voice)
+                    .disabled(!RemoteFeatures.shared.voiceEnabled)
                 option("Сканер штрихкода", "barcode.viewfinder", .teal, "barcode", \.barcode)
                 option("Блюда", "book.closed.fill", .purple, "recipes", \.recipes)
                 option("Свои продукты", "carrot.fill", .red, "products", \.products)
