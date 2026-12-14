@@ -33,6 +33,8 @@ struct ProductEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(AccountSettings.self) private var account
+    @State private var requestAI = false
     @State private var model: ProductEditorModel
     @State private var editorScroll = ScrollPosition()
     @State private var showsBarcodeCamera = false
@@ -196,6 +198,7 @@ struct ProductEditorView: View {
                     }
                 }
                 Button {
+                    guard account.aiSharingAllowed else { requestAI = true; return }
                     Task { await model.estimate() }
                 } label: {
                     Group {
@@ -207,6 +210,14 @@ struct ProductEditorView: View {
                 .buttonStyle(.glass)
                 .tint(.primary)
                 .disabled(model.form.cleanName.count < 2 || model.saving || model.estimating || ConnectionPresenter.shared.isOffline)
+
+                .alert("Разрешить обработку с помощью ИИ?", isPresented: $requestAI) {
+                    Button("Разрешить") {
+                        account.setAISharing(true)
+                        Task { await model.estimate() }
+                    }
+                    Button("Отмена", role: .cancel) {}
+                } message: { Text(AccountSettings.aiDisclosure) }
 
                 if let estimateNote = model.form.estimateNote { Text(estimateNote).expFont(.footnote).foregroundStyle(.secondary) }
                 VStack(alignment: .leading, spacing: 9) {

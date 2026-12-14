@@ -296,6 +296,14 @@ private struct ConsentSettings: View {
                 Text("После отзыва согласия мы запросим его снова при следующем входе.")
                     .font(.footnote)
             }
+            Section {
+                Toggle("Обработка с помощью ИИ", isOn: Binding(
+                    get: { account.aiSharingAllowed }, set: { account.setAISharing($0) }
+                ))
+                .accessibilityIdentifier("consent.ai")
+            } footer: {
+                Text(AccountSettings.aiDisclosure).font(.footnote)
+            }
             if showsAnalytics, account.info?.personalDataAccepted == true || account.analyticsEnabled {
                 Section {
                     Toggle("Аналитика приложения", isOn: Binding(

@@ -50,6 +50,8 @@ final class TrackerSmokeTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        // A relaunch must read the same isolated account's cache.
+        app.launchEnvironment["EXPOTION_FIXTURE_USER"] = UUID().uuidString
         app.launch()
         let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
         XCTAssertTrue(meal.waitForExistence(timeout: 8))
@@ -83,6 +85,10 @@ final class TrackerSmokeTests: XCTestCase {
         editorName.tap()
         editorName.typeText(name)
         app.buttons["Заполнить через AI"].tap()
+        app.alerts.buttons["Отмена"].tap()
+        XCTAssertTrue(app.buttons["Заполнить через AI"].exists)
+        app.buttons["Заполнить через AI"].tap()
+        app.alerts.buttons["Разрешить"].tap()
         let estimate = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Высокая уверенность оценки")).firstMatch
         XCTAssertTrue(estimate.waitForExistence(timeout: 8))
         XCTAssertEqual(app.textFields["Бренд"].value as? String, "QA")
@@ -1114,6 +1120,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(microphone.isHittable)
         // XCTest can choose a corner of the rectangular frame outside the circular hit area.
         microphone.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.buttons["ai.allow"].tap()
         XCTAssertTrue(app.staticTexts["Запись голосом"].waitForExistence(timeout: 5))
         app.buttons["Закрыть"].firstMatch.tap()
         XCTAssertTrue(basket.waitForExistence(timeout: 5))
@@ -1268,6 +1275,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertLessThan(diaryTab.frame.midY, openSearch.frame.midY)
 
         app.buttons["tracker.voice"].tap()
+        app.buttons["ai.allow"].tap()
         XCTAssertTrue(app.staticTexts["Запись голосом"].waitForExistence(timeout: 8))
         // Voice recording starts automatically when microphone permission is available.
         let recordingControl = app.buttons.matching(NSPredicate(

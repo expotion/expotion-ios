@@ -3,6 +3,7 @@ import SwiftUI
 struct FeatureAccess: Codable, Equatable, Sendable {
     var dismissedTrial: String?
     var analyticsOptIn: Bool?
+    var aiSharingOptIn: Bool?
     // Optional storage keeps older preferences decodable.
     private(set) var verifiedMembership: Bool?
     private(set) var widgetPreference: Bool?
@@ -184,6 +185,15 @@ final class AccountSettings {
         persist()
     }
 
+    static let aiDisclosure = "Для разбора еды Expotion передаёт в OpenRouter и поставщику модели ИИ описание еды или, если телефон не смог распознать речь, аудиозапись. Для оценки КБЖУ передаются название и бренд продукта. Можно заполнить дневник вручную. Разрешение можно отозвать в разделе «Документы и согласия»."
+
+    var aiSharingAllowed: Bool { preferences.aiSharingOptIn == true && !deleting }
+
+    func setAISharing(_ enabled: Bool) {
+        preferences.aiSharingOptIn = enabled && !deleting
+        persist()
+    }
+
     var analyticsEnabled: Bool {
         // The per-profile opt-in is only saved after confirmed consent, and cleared on revocation.
         preferences.analyticsOptIn == true && info?.personalDataAccepted != false && !deleting
@@ -224,6 +234,7 @@ final class AccountSettings {
         defer { saving = false }
         do {
             let response: AccountInfo = try await api.authRepository.http.sendJSON("account", method: "PATCH", body: change)
+            if case .processing(false) = change { setAISharing(false) }
             accept(response)
             return true
         } catch {

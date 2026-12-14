@@ -11,7 +11,8 @@ enum SimulatorFixtures {
             || ProcessInfo.processInfo.arguments.contains("-emptyHistoryFixture")
             || ProcessInfo.processInfo.arguments.contains("-slowDiaryFixture")
             || ProcessInfo.processInfo.arguments.contains("-recipeOwnershipFixture")
-        let userID = isolated ? UUID().uuidString : "simulator"
+        let userID = ProcessInfo.processInfo.environment["EXPOTION_FIXTURE_USER"]
+            ?? (isolated ? UUID().uuidString : "simulator")
         return APIClient(baseURL: URL(string: "https://fixture.invalid")!, userID: userID, session: URLSession(configuration: config))
     }()
 }

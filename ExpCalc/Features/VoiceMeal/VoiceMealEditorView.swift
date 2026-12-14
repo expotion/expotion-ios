@@ -13,6 +13,7 @@ struct VoiceMealEditorView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model: VoiceMealEditorModel
+    @Environment(AccountSettings.self) private var account
     @State private var meter = VoiceLightMeter()
     @State private var selecting: Selection?
 
@@ -41,7 +42,20 @@ struct VoiceMealEditorView: View {
 
     var body: some View {
         Group {
-            if model.reviewing {
+            if !account.aiSharingAllowed {
+                ScrollView {
+                    VStack(spacing: 20) {
+                        Image(systemName: "sparkles").font(.largeTitle).foregroundStyle(ExpCalcStyle.green)
+                        Text("Разрешить обработку с помощью ИИ?").expFont(.title2, weight: .semibold)
+                        Text(AccountSettings.aiDisclosure).foregroundStyle(.secondary)
+                        ExpPrimaryButton(title: "Разрешить") { account.setAISharing(true) }
+                            .accessibilityIdentifier("ai.allow")
+                        Button("Отмена", role: .cancel, action: close)
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding(24)
+                }
+            } else if model.reviewing {
                 MealPopup(title: onCollect == nil ? "Голосовая запись" : "Голос / Текст",
                           subtitle: onCollect == nil ? "Проверь и сохрани" : "Проверь продукты и порции", close: {
                     if !model.saving { close() }
