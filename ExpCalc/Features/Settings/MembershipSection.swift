@@ -62,7 +62,7 @@ struct MembershipSection: View {
                     .padding(.leading, -10)
                     .padding(.vertical, -6)
                     .accessibilityHidden(true)
-                Text(reminder.days > 0 ? "Месяц полного\nдоступа" : "Базовый доступ")
+                Text(reminder.days > 0 ? "Бесплатный\nполный доступ" : "Базовый доступ")
                     .expFont(.title3, weight: .bold)
                     .foregroundStyle(ExpCalcStyle.green)
                     .fixedSize(horizontal: false, vertical: true)
@@ -81,7 +81,7 @@ struct MembershipSection: View {
                     .accessibilityIdentifier("membership.dismiss")
                 }
             }
-            Text("Чтобы пользоваться всеми функциями, бесплатно вступите в группу Expotion в Telegram.")
+            Text("Чтобы пользоваться текущими функциями, бесплатно вступите в группу Expotion в Telegram.")
             if reminder.days > 0 {
                 Text("Без подтверждения участия с \(end.formatted(date: .long, time: .omitted)) останутся только дневник и обычный поиск.")
                     .expFont(.caption)
