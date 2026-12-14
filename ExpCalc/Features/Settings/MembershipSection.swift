@@ -57,9 +57,16 @@ struct MembershipSection: View {
     private func card(_ reminder: TrialReminder, end: Date) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
-                MembershipHeart().frame(width: 40, height: 40).accessibilityHidden(true)
-                Text(reminder.days > 0 ? "Месяц полного доступа" : "Базовый доступ")
-                    .expFont(.headline).foregroundStyle(ExpCalcStyle.green)
+                MembershipHeart()
+                    .frame(width: 76, height: 76)
+                    .padding(.leading, -10)
+                    .padding(.vertical, -6)
+                    .accessibilityHidden(true)
+                Text(reminder.days > 0 ? "Месяц полного\nдоступа" : "Базовый доступ")
+                    .expFont(.title2, weight: .bold)
+                    .foregroundStyle(ExpCalcStyle.green)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if dismissible {
                     Button {
