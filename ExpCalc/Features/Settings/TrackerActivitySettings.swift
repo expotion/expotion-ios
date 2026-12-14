@@ -2,6 +2,7 @@ import ExpotionDesign
 import SwiftUI
 
 struct TrackerActivitySettings: View {
+    @Environment(\.featureAccess) private var features
     @Binding var isEnabled: Bool
     let showsRoutine: Bool
     let error: String?
@@ -9,10 +10,14 @@ struct TrackerActivitySettings: View {
     var body: some View {
         List {
             Section {
-                Toggle("Включить эфир активности", isOn: $isEnabled)
+                Toggle(isOn: $isEnabled) {
+                    ProfileSettingRow(title: "Эфир активности", icon: "waveform.path", color: .pink)
+                }
+                    .disabled(!features.fullAccess)
                     .tint(ExpCalcStyle.green)
                     .accessibilityIdentifier("profile.nutritionActivity")
             } footer: {
+                Text("Следите за дневной целью на экране блокировки и в Dynamic Island.")
                 if isEnabled, let error {
                     Text(error)
                 }

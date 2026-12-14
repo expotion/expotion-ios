@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct FeatureAccess: Codable, Equatable, Sendable {
+    var dismissedTrial: String?
     var expert = false
     var weight = true
     var routine = false
@@ -8,14 +9,20 @@ struct FeatureAccess: Codable, Equatable, Sendable {
     var barcode = true
     var products = true
     var recipes = true
-    var advancedSearch = true
+    // Optional for decoding preferences saved before layout and timed weighing were separated.
+    private(set) var quickMenu: Bool?
+    var usesQuickMenu: Bool {
+        get { fullAccess && (quickMenu ?? expert) }
+        set { quickMenu = newValue }
+    }
+    var advancedSearch: Bool { fullAccess }
     var fullAccess = true
     var expiresAt: Date?
 
     func effective(at date: Date) -> Self {
         guard fullAccess, expiresAt.map({ date < $0 }) ?? true else {
             return Self(expert: false, weight: false, routine: false, voice: false,
-                        barcode: false, products: false, recipes: false, advancedSearch: false,
+                        barcode: false, products: false, recipes: false,
                         fullAccess: false, expiresAt: expiresAt)
         }
         return self
@@ -83,6 +90,38 @@ final class AccountSettings {
         let cached = defaults.data(forKey: "expotion.features." + scope)
         preferences = cached.flatMap { try? JSONDecoder().decode(FeatureAccess.self, from: $0) }
             ?? FeatureAccess(expert: legacy, routine: legacy)
+        if preferences.quickMenu == nil {
+            preferences.usesQuickMenu = preferences.expert
+        }
+    }
+
+    var reminderDate = Date.now
+    var waitingForTelegram = false
+    private(set) var linking = false
+
+    func dismissTrial(_ marker: String) {
+        preferences.dismissedTrial = marker
+        persist()
+    }
+
+    func telegramLink() async throws -> TelegramLink {
+        guard !linking, !deleting else { throw APIError.invalidResponse }
+        linking = true
+        defer { linking = false }
+        let link: TelegramLink = try await api.authRepository.http.send("account/telegram/link", method: "POST")
+        guard link.isValid, !deleting else { throw APIError.invalidResponse }
+        return link
+    }
+
+    func refreshOnReturn() async {
+        await refresh()
+        guard waitingForTelegram else { return }
+        for delay in [2, 3, 5] {
+            if info?.telegramVerified == true { break }
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            await refresh()
+        }
+        if !Task.isCancelled { waitingForTelegram = false }
     }
 
     private func persist() {
@@ -163,12 +202,18 @@ private struct ScopedFeatures<Content: View>: View {
             .task(id: phase) {
                 guard phase == .active else { return }
                 now = .now
-                await settings.refresh()
+                settings.reminderDate = now
+                await settings.refreshOnReturn()
             }
             .task(id: settings.preferences.expiresAt) {
                 now = .now
                 guard let end = settings.preferences.expiresAt, end > now else { return }
-                do { try await Task.sleep(for: .seconds(end.timeIntervalSinceNow)) } catch { return }
+                while end > Date.now {
+                    let seconds = end.timeIntervalSinceNow
+                    let nextDay = seconds - max(0, ceil(seconds / 86400) - 1) * 86400
+                    do { try await Task.sleep(for: .seconds(max(0.1, nextDay))) } catch { return }
+                    settings.reminderDate = .now
+                }
                 now = .now
                 await settings.refresh()
             }

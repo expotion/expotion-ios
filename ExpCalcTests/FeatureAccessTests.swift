@@ -24,3 +24,28 @@ struct FeatureAccessTests {
         #expect(unlink.count == 1 && unlink["telegramUsername"] is NSNull)
     }
 }
+
+extension FeatureAccessTests {
+    @Test func remindersChangeOnlyAtThresholds() {
+        let end = Date(timeIntervalSince1970: 1800000000)
+        func marker(_ days: Double) -> String {
+            TrialReminder(end: end, now: end.addingTimeInterval(-days * 86400)).marker
+        }
+        #expect(marker(30) == marker(15.1))
+        for days: Double in [15, 7, 3, 1] {
+            #expect(marker(days + 0.01) != marker(days))
+            #expect(marker(days) == marker(days - 0.5))
+        }
+        #expect(marker(1) == marker(0))
+    }
+
+    @Test func telegramLinksMustOpenTheSameBotAndStartPayload() {
+        let url = URL(string: "https://t.me/expotion_bot?start=test")!
+        func valid(_ query: String) -> Bool {
+            TelegramLink(deepLink: URL(string: "tg://resolve?domain=" + query)!, url: url).isValid
+        }
+        #expect(valid("expotion_bot&start=test"))
+        #expect(!valid("expotion_bot&start=other"))
+        #expect(!valid("other_bot&start=test"))
+    }
+}

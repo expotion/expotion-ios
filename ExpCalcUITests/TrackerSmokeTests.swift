@@ -1149,17 +1149,29 @@ final class TrackerSmokeTests: XCTestCase {
         let diaryTab = bottomTabs.buttons["Дневник"]
         let profileTab = bottomTabs.buttons["Профиль"]
         let proProfile = app.buttons["tracker.tab.profile"]
-        let proSettings = app.buttons["profile.proSettings"]
-        let mode = app.switches["tracker.proMode"]
-        // SwiftUI exposes the whole settings row as a switch; the control is its trailing child.
-        let modeControl = mode.switches.firstMatch
+        let regular = app.buttons["feature.search.regular"]
+        let quick = app.buttons["feature.search.quick"]
 
+        func openMenuSettings() {
+            app.openSettingsRow("profile.proSettings")
+            app.openSettingsRow("feature.search")
+            XCTAssertTrue(quick.waitForExistence(timeout: 8))
+            XCTAssertTrue(regular.exists)
+        }
+
+        func returnToProfile() {
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(app.buttons["feature.search"].waitForExistence(timeout: 5))
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+
+        XCTAssertTrue(app.staticTexts["diary.day"].waitForExistence(timeout: 10))
         if proProfile.exists {
             proProfile.tap()
-            proSettings.tap()
-            XCTAssertTrue(mode.waitForExistence(timeout: 8))
-            modeControl.tap()
-            app.navigationBars.buttons.firstMatch.tap()
+            openMenuSettings()
+            regular.tap()
+            XCTAssertTrue(regular.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            returnToProfile()
             XCTAssertTrue(diaryTab.waitForExistence(timeout: 8))
             diaryTab.tap()
         }
@@ -1184,21 +1196,29 @@ final class TrackerSmokeTests: XCTestCase {
         app.buttons["food.finish"].tap()
         XCTAssertTrue(profileTab.waitForExistence(timeout: 8))
         profileTab.tap()
-        proSettings.tap()
-        XCTAssertTrue(mode.waitForExistence(timeout: 8))
-        XCTAssertEqual(mode.value as? String, "0")
-        modeControl.tap()
+        openMenuSettings()
+        XCTAssertTrue(regular.isSelected)
+        XCTAssertFalse(quick.isSelected)
+        let preview = XCTAttachment(screenshot: app.screenshot())
+        preview.name = "Поиск и меню"
+        preview.lifetime = .keepAlways
+        add(preview)
+        quick.tap()
+        XCTAssertTrue(quick.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(regular.isSelected)
 
         app.terminate()
         app.launch()
         XCTAssertTrue(proProfile.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["tracker.search"].exists)
         proProfile.tap()
-        proSettings.tap()
-        XCTAssertTrue(mode.waitForExistence(timeout: 8))
-        XCTAssertEqual(mode.value as? String, "1")
-        modeControl.tap()
-        XCTAssertEqual(mode.value as? String, "0")
-        app.navigationBars.buttons.firstMatch.tap()
+        openMenuSettings()
+        XCTAssertTrue(quick.isSelected)
+        XCTAssertFalse(regular.isSelected)
+        regular.tap()
+        XCTAssertTrue(regular.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(quick.isSelected)
+        returnToProfile()
         XCTAssertTrue(profileTab.waitForExistence(timeout: 8))
     }
 

@@ -11,7 +11,10 @@ final class NutritionSurfacesTests: XCTestCase {
         let profile = app.buttons["tracker.tab.profile"]
         XCTAssertTrue(profile.waitForExistence(timeout: 8))
         profile.tap()
-        app.buttons["profile.activitySettings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["profile.account"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["profile.activitySettings"].exists)
+        app.openSettingsRow("profile.proSettings")
+        app.openSettingsRow("profile.activitySettings")
 
         let setting = app.switches["profile.nutritionActivity"]
         XCTAssertTrue(setting.waitForExistence(timeout: 8))
