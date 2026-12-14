@@ -72,11 +72,23 @@ private struct MenuPhonePreview: View {
     var body: some View {
         VStack(spacing: 0) {
             Capsule().frame(width: 19, height: 5)
-            Text(verbatim: "09:41")
-                .font(.system(size: 16, weight: .medium))
-                .tracking(-0.5)
-                .padding(.top, 7)
-            if quick { tabs.padding(.top, 6) }
+            if quick {
+                tabs.padding(.top, 10)
+            } else {
+                Spacer(minLength: 0)
+                VStack(spacing: 4) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(ink.opacity(0.16))
+                            .frame(width: 48, height: 16)
+                            .overlay(alignment: .trailing) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .padding(.trailing, 4)
+                            }
+                    }
+                }
+            }
             Spacer(minLength: 0)
             if quick {
                 HStack(spacing: 4) {
