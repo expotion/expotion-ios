@@ -20,6 +20,7 @@ struct FoodSelection: Hashable {
 final class FoodSearchCoordinator {
     enum SheetResult {
         case close
+        case finishMeal
         case select(Product)
     }
 

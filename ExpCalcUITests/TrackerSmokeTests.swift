@@ -85,7 +85,7 @@ final class TrackerSmokeTests: XCTestCase {
         editorName.tap()
         editorName.typeText(name)
         app.buttons["Заполнить через AI"].tap()
-        app.alerts.buttons["Отмена"].tap()
+        app.alerts.buttons["Не разрешать"].tap()
         XCTAssertTrue(app.buttons["Заполнить через AI"].exists)
         app.buttons["Заполнить через AI"].tap()
         app.alerts.buttons["Разрешить"].tap()

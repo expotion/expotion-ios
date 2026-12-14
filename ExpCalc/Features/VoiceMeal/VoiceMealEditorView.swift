@@ -14,6 +14,7 @@ struct VoiceMealEditorView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model: VoiceMealEditorModel
     @Environment(AccountSettings.self) private var account
+    @State private var permissionHeight: CGFloat = 375
     @State private var meter = VoiceLightMeter()
     @State private var selecting: Selection?
 
@@ -40,21 +41,44 @@ struct VoiceMealEditorView: View {
         var adding = false
     }
 
+    private var permission: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                Image(systemName: "sparkles")
+                    .font(.largeTitle)
+                    .foregroundStyle(ExpCalcStyle.green)
+                    .accessibilityHidden(true)
+                Text("Разрешить обработку с помощью ИИ?")
+                    .expFont(.title2, weight: .semibold)
+                    .accessibilityAddTraits(.isHeader)
+                Text(AccountSettings.aiDisclosure)
+                    .expFont(.subheadline)
+                    .foregroundStyle(.secondary)
+                VStack(spacing: 8) {
+                    ExpPrimaryButton(title: "Разрешить") { account.setAISharing(true) }
+                        .accessibilityIdentifier("ai.allow")
+                    Button(role: .cancel, action: close) {
+                        Text("Не разрешать")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("ai.decline")
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(20)
+            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { permissionHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color(uiColor: .systemBackground))
+    }
+
     var body: some View {
         Group {
             if !account.aiSharingAllowed {
-                ScrollView {
-                    VStack(spacing: 20) {
-                        Image(systemName: "sparkles").font(.largeTitle).foregroundStyle(ExpCalcStyle.green)
-                        Text("Разрешить обработку с помощью ИИ?").expFont(.title2, weight: .semibold)
-                        Text(AccountSettings.aiDisclosure).foregroundStyle(.secondary)
-                        ExpPrimaryButton(title: "Разрешить") { account.setAISharing(true) }
-                            .accessibilityIdentifier("ai.allow")
-                        Button("Отмена", role: .cancel, action: close)
-                    }
-                    .multilineTextAlignment(.center)
-                    .padding(24)
-                }
+                permission
             } else if model.reviewing {
                 MealPopup(title: onCollect == nil ? "Голосовая запись" : "Голос / Текст",
                           subtitle: onCollect == nil ? "Проверь и сохрани" : "Проверь продукты и порции", close: {
@@ -97,7 +121,9 @@ struct VoiceMealEditorView: View {
             }
         }
         .presentationBackground(ExpCalcStyle.canvas)
-        .presentationDetents([.large])
+        .presentationDetents(account.aiSharingAllowed ? [.large] : [.height(permissionHeight)])
+        .presentationDragIndicator(account.aiSharingAllowed ? .hidden : .visible)
+        .presentationCornerRadius(account.aiSharingAllowed ? 28 : 34)
         .sheet(item: $selecting) { selection in
             let diary = PortionDiary(api: api, day: day, pending: pendingItems)
             if let product = selection.editing {
@@ -261,12 +287,13 @@ struct VoiceMealEditorView: View {
         secondaryAction("Дополнить", symbol: "waveform", action: model.supplement)
             .disabled(model.saving || model.rows.contains { $0.saved })
         ExpPrimaryButton(
-            title: model.saving ? "Сохраняю…" : (onCollect == nil ? "Сохранить" : "В список"),
+            title: model.saving ? "Сохраняю…" : "Сохранить",
             icon: "checkmark", diameter: ExpCalcStyle.minimumTapSize
         ) {
             Task { await save() }
         }
         .disabled(!model.canSave)
+        .accessibilityIdentifier("voice.save")
     }
 
     private func secondaryAction(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {

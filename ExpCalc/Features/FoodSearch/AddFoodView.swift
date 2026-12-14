@@ -231,9 +231,9 @@ struct AddFoodView: View {
             }
         case .voice:
             VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, pendingItems: basket.items, onCollect: { items in
+                guard navigation.sheet == .voice, !basket.saving else { return }
                 for item in items { basket.add(item) }
-                navigation.sheet = nil
-                returnToSearch()
+                navigation.dismissSheet(then: .finishMeal)
             })
         case .weight:
             WeightEditorView(api: api, day: DiaryDay.date(day) ?? .now) {
@@ -557,6 +557,7 @@ struct AddFoodView: View {
     private func applySheetResult() {
         switch navigation.takeSheetResult() {
         case .close: close()
+        case .finishMeal: finishMeal()
         case .select(let product):
             if model.onlyMine { model.retry += 1 }
             select(product)

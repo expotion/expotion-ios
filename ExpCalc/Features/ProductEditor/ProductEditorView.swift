@@ -216,7 +216,7 @@ struct ProductEditorView: View {
                         account.setAISharing(true)
                         Task { await model.estimate() }
                     }
-                    Button("Отмена", role: .cancel) {}
+                    Button("Не разрешать", role: .cancel) {}
                 } message: { Text(AccountSettings.aiDisclosure) }
 
                 if let estimateNote = model.form.estimateNote { Text(estimateNote).expFont(.footnote).foregroundStyle(.secondary) }
