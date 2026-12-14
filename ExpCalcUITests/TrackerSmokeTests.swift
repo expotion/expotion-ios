@@ -2,6 +2,28 @@ import XCTest
 
 final class TrackerSmokeTests: XCTestCase {
     @MainActor
+    func testPhoneDiaryStaysPortrait() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        let device = XCUIDevice.shared
+        let initial = device.orientation
+        defer { device.orientation = initial.isValidInterfaceOrientation ? initial : .portrait }
+        device.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest"]
+        app.launch()
+        let date = app.staticTexts["diary.day"]
+        XCTAssertTrue(date.waitForExistence(timeout: 10))
+        let portrait = app.windows.firstMatch.frame.size
+        XCTAssertLessThan(portrait.width, portrait.height)
+        for orientation in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
+            device.orientation = orientation
+            XCTAssertEqual(device.orientation, orientation)
+            XCTAssertTrue(date.isHittable)
+            XCTAssertEqual(app.windows.firstMatch.frame.size, portrait)
+        }
+    }
+
+    @MainActor
     func testDiarySummaryStableHeight() {
         continueAfterFailure = false
         let app = XCUIApplication()
