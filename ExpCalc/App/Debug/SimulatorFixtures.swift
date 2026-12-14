@@ -147,7 +147,8 @@ private final class FixtureStore: @unchecked Sendable {
                 var values: [String: Any] = accounts[id] ?? [
                     "nickname": "Expotion юнит", "telegramUsername": NSNull(),
                     "trialEndsAt": limited ? "2025-01-01T00:00:00.000Z" : "2030-01-01T00:00:00.000Z",
-                    "telegramVerified": false, "fullAccess": !limited,
+                    "telegramVerified": ProcessInfo.processInfo.arguments.contains("-verifiedMemberFixture"),
+                    "telegramLoginEnabled": false, "fullAccess": !limited,
                     "termsAccepted": true, "personalDataAccepted": true
                 ]
                 if request.httpMethod == "PATCH" {
@@ -166,6 +167,7 @@ private final class FixtureStore: @unchecked Sendable {
                 let receipt = header + code + (body["guestToken"] ?? "")
                 if let saved = telegramReceipts[receipt] { return (200, saved) }
                 guard let source = sessions[header] else { return (401, Data()) }
+                if mode == "E" { return (200, Data(#"{"requiresEmailVerification":true}"#.utf8)) }
                 if mode == "L" { return (200, Data(#"{"linked":true}"#.utf8)) }
                 guard let token = body["guestToken"], source.id == "guest-" + String(token.prefix(12)),
                       "AGR".contains(mode) else { return (409, Data()) }
@@ -236,6 +238,20 @@ private final class FixtureStore: @unchecked Sendable {
                 }
                 guard let email = body["email"], body["code"] == "012345" else {
                     return (400, try encoder.encode(["error": "Неверный код"]))
+                }
+                if email == "tg-recovery@example.invalid" || body["telegramCode"] != nil {
+                    guard email == "tg-recovery@example.invalid", let header,
+                          let tg = body["telegramCode"], tg == String(repeating: "E", count: 43),
+                          sessions[header]?.id == "guest-" + String(token.prefix(12)) else { return (409, Data()) }
+                    let user = User(id: "fixture-account", email: email)
+                    let key = UUID().uuidString
+                    sessions["Bearer " + key] = user
+                    let response: [String: Any] = ["user": ["id": user.id, "email": email],
+                                                   "sessionToken": key, "isGuest": false]
+                    telegramReceipts[header + tg + token] = try JSONSerialization.data(withJSONObject: response)
+                    sessions.removeValue(forKey: header)
+                    linkedGuests[token] = email
+                    throw URLError(.networkConnectionLost)
                 }
                 if let owner = linkedGuests[token], owner != email { return (409, Data()) }
                 let first = linkedGuests[token] == nil

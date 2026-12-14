@@ -355,7 +355,34 @@ extension DiarySessionTests {
         }
     }
 
-    @Test func telegramConflictAndOptInKeepOriginalSession() async throws {
+    @Test func telegramRecoveryKeepsGuestUntilEmailIsConfirmed() async throws {
+        try await isolated { make, _ in
+            let session = make()
+            await session.start()
+            let guest = session.userID
+            await session.verifyTelegram(String(repeating: "E", count: 43))
+            #expect(session.telegramEmailRequired)
+            #expect(session.userID == guest)
+            #expect(session.current != nil)
+            let email = "tg-recovery@example.invalid"
+            _ = try await session.request(email)
+            let resumed = make()
+            await resumed.start()
+            #expect(resumed.telegramEmailRequired)
+            await #expect(throws: APIError.self) {
+                try await resumed.verify("wrong@example.invalid", "012345")
+            }
+            #expect(resumed.userID == guest)
+            try await resumed.verify(email, "012345")
+            #expect(resumed.account?.email == email)
+            #expect(!resumed.telegramEmailRequired)
+            let again = make()
+            await again.start()
+            #expect(again.account?.email == email)
+        }
+    }
+
+    @Test func telegramConflictAndLinkKeepOriginalSession() async throws {
         try await isolated { make, _ in
             let session = make()
             await session.start()

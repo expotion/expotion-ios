@@ -49,10 +49,11 @@ struct AuthRepository: Sendable {
         return max(1, response.retryAfter ?? HTTPPolicy.defaultResendInterval)
     }
 
-    func verify(email: String, code: String, guestToken: String?) async throws -> AuthSession {
+    func verify(email: String, code: String, guestToken: String?, telegramCode: String? = nil) async throws -> AuthSession {
         guard EmailChallenge.isCode(code) else { throw APIError.invalidRequest }
         var body = ["email": email, "code": code]
         body["guestToken"] = guestToken
+        body["telegramCode"] = telegramCode
         let response: AuthSession = try await http.sendJSON("auth/email/verify", method: "POST", body: body)
         guard !response.user.id.isEmpty, !response.user.email.isEmpty, !response.sessionToken.isEmpty else {
             throw APIError.invalidResponse
