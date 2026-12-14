@@ -307,8 +307,8 @@ private struct ConsentSettings: View {
                 }
             }
         }
-        .font(.body)
-        .listSectionSpacing(18)
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(16)
         .tint(ExpCalcStyle.green)
         .navigationTitle("Документы и согласия")
         .navigationBarTitleDisplayMode(.inline)
@@ -324,22 +324,9 @@ private struct ConsentSettings: View {
 
     private func document(_ page: LegalDocument, title: String, icon: String, color: Color) -> some View {
         Link(destination: page.url) {
-            HStack(spacing: 13) {
-                SettingIcon(symbol: icon, color: color)
-                Text(title)
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                ExpSymbol("arrow.up.right", size: 14, weight: .semibold)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-            .frame(minHeight: 33)
-            .contentShape(Rectangle())
+            ProfileSettingRow(title: title, icon: icon, color: color, external: true)
         }
         .buttonStyle(.plain)
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 43 }
         .accessibilityIdentifier("document." + page.rawValue)
     }
 
@@ -360,6 +347,7 @@ struct ProfileSettingRow: View {
     let icon: String
     let color: Color
     var showsChevron = false
+    var external = false
     var status: String? = nil
 
     var body: some View {
@@ -367,9 +355,15 @@ struct ProfileSettingRow: View {
             SettingIcon(symbol: icon, color: color)
             Text(title)
                 .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if let status { Text(status).foregroundStyle(.secondary) }
-            if showsChevron {
+            if external {
+                ExpSymbol("arrow.up.right", size: 14, weight: .semibold)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            } else if showsChevron {
                 ExpSymbol("chevron.right", size: 13, weight: .semibold)
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
