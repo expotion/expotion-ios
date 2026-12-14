@@ -42,19 +42,39 @@ final class TrackerCoordinator {
         activeTab != .routine && (activeTab != .profile || profilePath.isEmpty)
     }
 
-    func selectAction(_ action: TrackerQuickAction, day: Date) {
+    func selectAction(_ action: TrackerQuickAction, day: Date, features: FeatureAccess) {
+        guard features.fullAccess else { return }
         switch action {
-        case .weight: sheet = .weight(day)
-        case .recipe: sheet = .recipe
-        case .product: sheet = .product
-        case .voice: sheet = .voice
-        case .barcode:
+        case .weight where features.weight: sheet = .weight(day)
+        case .recipe where features.recipes: sheet = .recipe
+        case .product where features.products: sheet = .product
+        case .voice where features.voice: sheet = .voice
+        case .barcode where features.barcode:
             if sheet == nil {
                 openSearch(.init(entryPoint: .barcode))
             } else {
                 pending = .scanner
                 sheet = nil
             }
+        default: break
+        }
+    }
+
+    /// Access can change while a modal is presented, including after a trial expires.
+    func reconcile(features: FeatureAccess) {
+        if !activeTab.isVisible(in: features) { activeTab = .diary }
+        if !TrackerTab.routine.isVisible(in: features) { createRoutineOnEntry = false }
+        if !features.fullAccess { isWaterDetailOpen = false }
+        if (!features.barcode || !features.fullAccess) && (search?.entryPoint == .barcode || isEntryScannerVisible) {
+            closeSearch()
+        }
+        switch sheet {
+        case .weight where !features.weight || !features.fullAccess,
+             .product where !features.products || !features.fullAccess,
+             .voice where !features.voice || !features.fullAccess,
+             .recipe where !features.recipes || !features.fullAccess:
+            sheet = nil
+        default: break
         }
     }
 
@@ -71,7 +91,7 @@ final class TrackerCoordinator {
         isEntryScannerVisible = false
     }
 
-    func open(_ request: NutritionShortcutRouter.Request, expert: Bool) {
+    func open(_ request: NutritionShortcutRouter.Request, features: FeatureAccess) {
         let waitsForDismissal = hasModal || pending != nil
         activeTab = .diary
         isDiaryCalendarOpen = false
@@ -84,38 +104,36 @@ final class TrackerCoordinator {
         if waitsForDismissal {
             pending = .shortcut(request)
         } else {
-            present(request, expert: expert)
+            present(request, features: features)
         }
     }
 
-    func resumeAfterDismissal(expert: Bool) {
+    func resumeAfterDismissal(features: FeatureAccess) {
         guard !hasModal, let next = pending else { return }
         pending = nil
         switch next {
-        case .shortcut(let request): present(request, expert: expert)
-        case .scanner: openSearch(.init(entryPoint: .barcode))
+        case .shortcut(let request): present(request, features: features)
+        case .scanner: selectAction(.barcode, day: .now, features: features)
         }
     }
 
-    private func present(_ request: NutritionShortcutRouter.Request, expert: Bool) {
+    private func present(_ request: NutritionShortcutRouter.Request, features: FeatureAccess) {
         switch request.shortcut {
         case .diary: break
         case .routine, .addRoutine:
-            if expert {
+            if TrackerTab.routine.isVisible(in: features) {
                 createRoutineOnEntry = request.shortcut == .addRoutine
                 routineShortcutID = request.id
                 activeTab = .routine
-            } else {
-                activeTab = .profile
-                profilePath = [.proSettings]
             }
-        case .weight: sheet = .weight(.now)
-        case .voice: sheet = .voice
-        case .water: isWaterDetailOpen = true
+        case .weight: selectAction(.weight, day: .now, features: features)
+        case .voice: selectAction(.voice, day: .now, features: features)
+        case .water: isWaterDetailOpen = features.fullAccess
         case .meal, .barcode, .breakfast, .lunch, .dinner, .snack, .more:
+            guard request.shortcut != .barcode || (features.fullAccess && features.barcode) else { return }
             let entry: TrackerSearchRoute.EntryPoint = switch request.shortcut {
             case .barcode: .barcode
-            case .more: .menu
+            case .more where features.fullAccess && (features.weight || features.recipes || features.products || features.voice || features.barcode): .menu
             default: .keyboard
             }
             openSearch(.init(entryPoint: entry, meal: MealType(rawValue: request.shortcut.rawValue),

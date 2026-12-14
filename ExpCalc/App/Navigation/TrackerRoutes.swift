@@ -1,11 +1,19 @@
 import SwiftUI
 
 enum ProfileRoute: Hashable {
-    case account, proSettings, activitySettings, cache
+    case account, proSettings, activitySettings, cache, consents
 }
 
 enum TrackerTab: String, CaseIterable {
     case diary, dashboard, routine, profile
+
+    func isVisible(in features: FeatureAccess) -> Bool {
+        switch self {
+        case .diary, .profile: true
+        case .dashboard: features.fullAccess && features.weight
+        case .routine: features.fullAccess && features.routine
+        }
+    }
 
     var title: String {
         switch self {

@@ -6,6 +6,7 @@ actor LocalCatalog {
 
     private let directory: URL
     private var loaded: URL?
+    private var retired = Set<URL>()
     private var index = CatalogIndex()
     private var orderedIDs: [String]?
     private var searchable: [String: String] = [:]
@@ -20,7 +21,7 @@ actor LocalCatalog {
     }
 
     private func load(_ api: any StorageIdentity) -> Bool {
-        guard let file = file(api) else { return false }
+        guard let file = file(api), !retired.contains(file) else { return false }
         if loaded == file { return true }
         do {
             index = try JSONDecoder().decode(CatalogIndex.self, from: Data(contentsOf: file))
@@ -226,6 +227,13 @@ actor LocalCatalog {
     func size(api: any StorageIdentity) -> Int {
         guard let file = file(api) else { return 0 }
         return (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    }
+
+    func retire(_ api: any StorageIdentity) async throws {
+        guard let file = file(api) else { return }
+        retired.insert(file)
+        UserDefaults.standard.removeObject(forKey: limitKey(file))
+        try await clear(api: api)
     }
 
     func clear(api: any StorageIdentity) async throws {

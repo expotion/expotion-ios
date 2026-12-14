@@ -2,6 +2,7 @@ import ExpotionDesign
 import SwiftUI
 
 struct RecipeContents: View {
+    @Environment(\.featureAccess) private var features
     let recipe: Recipe
     let open: (Recipe.Ingredient) -> Void
     let edit: () -> Void
@@ -39,7 +40,7 @@ struct RecipeContents: View {
             }
             .padding(.horizontal, 12)
             .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
-            if recipe.product.isMine == true {
+            if features.recipes && recipe.product.isMine == true {
                 Button(action: edit) {
                     Label("Редактировать блюдо", fixedSymbol: "pencil")
                         .frame(maxWidth: .infinity, minHeight: 36)

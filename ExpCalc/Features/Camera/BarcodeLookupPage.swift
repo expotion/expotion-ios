@@ -2,6 +2,7 @@ import ExpotionDesign
 import SwiftUI
 
 struct BarcodeLookupPage: View {
+    @Environment(\.featureAccess) private var features
     private let resolver: any BarcodeResolving
     let onBack: () -> Void
     let onSelect: (Product) -> Void
@@ -115,14 +116,18 @@ struct BarcodeLookupPage: View {
                     VStack(spacing: 12) {
                         if case .missing = response.outcome {
                             message("Товар с таким штрихкодом не найден")
+                        } else if !features.products {
+                            message("Проверьте подключение и повторите поиск.")
                         }
-                        Button("Использовать штрихкод") {
-                            focused = false
-                            onMissing(code)
+                        if features.products {
+                            Button("Использовать штрихкод") {
+                                focused = false
+                                onMissing(code)
+                            }
+                            .buttonStyle(.glass)
+                            .tint(.primary)
+                            .accessibilityIdentifier("barcode.lookup.useCode")
                         }
-                        .buttonStyle(.glass)
-                        .tint(.primary)
-                        .accessibilityIdentifier("barcode.lookup.useCode")
                     }
                     .padding(.vertical, 32)
                 case .failed:

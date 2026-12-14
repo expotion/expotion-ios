@@ -43,7 +43,7 @@ struct RoutineInbox {
 
     func toggle(day: Date, session: String, id: String, load: () -> HomeData? = HomeData.load) throws {
         try locked {
-            guard let home = load(), home.sessionID.uuidString == session, home.expert,
+            guard let home = load(), home.sessionID.uuidString == session, home.rolled(to: .now).allowsRoutine,
                   Calendar.current.isDateInToday(day), Calendar.current.isDateInToday(home.day),
                   let task = home.tasks.first(where: { $0.id == id }) else { throw CancellationError() }
             let date = Self.dateKey(day)

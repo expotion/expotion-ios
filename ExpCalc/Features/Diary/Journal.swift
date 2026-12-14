@@ -9,6 +9,21 @@ struct TrackerView: View {
     var onLogin: (() -> Void)? = nil
     var isLoginPresented = false
 
+    var body: some View {
+        FeatureContainer(api: api) {
+            TrackerContent(api: api, email: email, onLogout: onLogout, onLogin: onLogin,
+                           isLoginPresented: isLoginPresented)
+        }
+    }
+}
+
+private struct TrackerContent: View {
+    let api: APIClient
+    let email: String
+    let onLogout: () -> Void
+    let onLogin: (() -> Void)?
+    let isLoginPresented: Bool
+
     @State private var onboardingKey: String?
     // A one-launch preview never resets the account's existing goals or dismissal flag.
     @MainActor private static var previewRequested = ProcessInfo.processInfo.arguments.contains("-expotionPreviewWelcome")
@@ -17,7 +32,10 @@ struct TrackerView: View {
     @MainActor private static var forceGoalSetup = ProcessInfo.processInfo.arguments.contains("-expcalcGoalSetupTest")
     #endif
 
-    @AppStorage("expcalc.proMode") private var isProMode = false
+    @Environment(\.featureAccess) private var features
+    private var isProMode: Bool { features.expert && features.fullAccess }
+    private var visibleTabs: [TrackerTab] { TrackerTab.allCases.filter { $0.isVisible(in: features) } }
+
     @AppStorage("expcalc.nutritionActivity.enabled") private var showsNutritionActivity = false
     @State private var nutritionSurfaces = NutritionSurfaces()
     @Environment(\.scenePhase) private var scenePhase
@@ -27,6 +45,20 @@ struct TrackerView: View {
     @State private var navigation = TrackerCoordinator()
     @State private var model = TrackerDayModel()
     @State private var logout = TrackerLogout()
+
+    private struct SurfaceRequest: Equatable {
+        let revision: Int
+        let goals: Int
+        let surfaces: Int
+        let phase: ScenePhase
+        let liveEnabled: Bool
+        let features: FeatureAccess
+    }
+
+    private var surfaceRequest: SurfaceRequest {
+        SurfaceRequest(revision: model.revision, goals: model.goalsRevision, surfaces: model.surfaceRevision,
+                       phase: scenePhase, liveEnabled: showsNutritionActivity && features.fullAccess, features: features)
+    }
 
     var body: some View {
         ZStack {
@@ -60,9 +92,10 @@ struct TrackerView: View {
         .task(id: "\(model.selectedDay):\(model.goalsRevision):\(scenePhase)") {
             if scenePhase == .active { await model.loadGoals(from: api.goalsRepository) }
         }
-        .task(id: "\(model.revision):\(model.goalsRevision):\(model.surfaceRevision):\(scenePhase):\(showsNutritionActivity):\(isProMode)") {
+        .task(id: surfaceRequest) {
             if scenePhase == .active && !logout.signingOut {
-                await nutritionSurfaces.refresh(api: api, liveEnabled: showsNutritionActivity, isProMode: isProMode, revision: model.revision)
+                await nutritionSurfaces.refresh(api: api, liveEnabled: surfaceRequest.liveEnabled,
+                                                isProMode: isProMode, revision: model.revision, features: features)
             }
         }
         .alert("Остались несохранённые изменения", isPresented: $logout.pendingLogout) {
@@ -82,6 +115,9 @@ struct TrackerView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             model.refreshDate()
             model.refreshSurfaces()
+        }
+        .onChange(of: features) { _, current in
+            navigation.reconcile(features: current)
         }
         .onChange(of: shortcuts.pending, initial: true) { _, _ in openPendingShortcut() }
         .onChange(of: scenePhase, initial: true) { _, phase in
@@ -125,7 +161,10 @@ struct TrackerView: View {
     }
 
     private var mainScreen: some View {
-        TabView(selection: $navigation.activeTab) {
+        TabView(selection: Binding<TrackerTab>(
+            get: { navigation.activeTab.isVisible(in: features) ? navigation.activeTab : .diary },
+            set: { navigation.activeTab = $0 }
+        )) {
             Tab(TrackerTab.diary.title, systemImage: TrackerTab.diary.icon, value: .diary) {
                 JournalView(
                     api: api, day: $model.day, isWaterDetailOpen: $navigation.isWaterDetailOpen, showCalendar: $navigation.isDiaryCalendarOpen,
@@ -149,38 +188,40 @@ struct TrackerView: View {
                 .recordDeletionUndoBanner(bottomPadding: undoBottomPadding, isEnabled: !navigation.isWaterDetailOpen)
                 .toolbar(tabBarVisibility, for: .tabBar)
             }
-            Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
-                DashboardView(api: api, revision: model.revision, isProMode: isProMode, back: { navigation.activeTab = .diary }, addWeight: { navigation.sheet = .weight($0 ?? model.day) }, onWeightChanged: { model.recordsChanged() }, bottomInset: contentInset) {
-                    if isProMode { tabControl }
+            if visibleTabs.contains(.dashboard) {
+                Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
+                    DashboardView(api: api, revision: model.revision, isProMode: isProMode, back: { navigation.activeTab = .diary }, addWeight: { navigation.sheet = .weight($0 ?? model.day) }, onWeightChanged: { model.recordsChanged() }, bottomInset: contentInset) {
+                        if isProMode { tabControl }
+                    }
+                    .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
+                    .toolbar(tabBarVisibility, for: .tabBar)
                 }
-                .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
-                .toolbar(tabBarVisibility, for: .tabBar)
             }
-            if isProMode {
+            if visibleTabs.contains(.routine) {
                 Tab(TrackerTab.routine.title, systemImage: TrackerTab.routine.icon, value: .routine) {
-                    RoutineView(api: api.routineRepository, createOnEntry: $navigation.createRoutineOnEntry, onMutation: { model.refreshSurfaces() }) { tabControl }
-                        .id(navigation.routineShortcutID)
-                        .toolbar(tabBarVisibility, for: .tabBar)
+                    RoutineView(api: api.routineRepository, createOnEntry: $navigation.createRoutineOnEntry, onMutation: { model.refreshSurfaces() }) {
+                        if isProMode { tabControl }
+                    }
+                    .id(navigation.routineShortcutID)
+                    .toolbar(tabBarVisibility, for: .tabBar)
                 }
             }
             Tab(TrackerTab.profile.title, systemImage: TrackerTab.profile.icon, value: .profile) {
                 TrackerProfile(
-                    api: api, email: email, profilePath: $navigation.profilePath, isProMode: $isProMode,
+                    api: api, email: email, profilePath: $navigation.profilePath, isProMode: isProMode,
                     showsNutritionActivity: $showsNutritionActivity, nutritionSurfaces: nutritionSurfaces,
                     contentInset: contentInset, canEditGoals: model.currentGoals != nil, goalsError: model.goalsError,
                     editGoals: { navigation.isGoalsEditorOpen = true }, retryGoals: retryGoals,
                     signOut: signOut, onLogin: onLogin
                 ) { tabControl }
                     .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
-                    .toolbar(tabBarVisibility, for: .tabBar)
+                    .toolbar(navigation.profilePath.isEmpty ? tabBarVisibility : .hidden, for: .tabBar)
             }
         }
-        .onChange(of: isProMode) { _, enabled in
-            if !enabled && navigation.activeTab == .routine { navigation.activeTab = .diary }
-        }
+        .tint(ExpCalcStyle.green)
         .overlay(alignment: .bottom) {
             if isProMode && navigation.showsComposer {
-                TrackerComposer(select: { navigation.selectAction($0, day: model.day) }) {
+                TrackerComposer(select: { navigation.selectAction($0, day: model.day, features: features) }) {
                     Button { navigation.openSearch() } label: {
                         Text("Поиск продукта")
                             .expFont(.body)
@@ -201,7 +242,7 @@ struct TrackerView: View {
 
     private var tabControl: some View {
         HStack(spacing: 2) {
-            ForEach(TrackerTab.allCases, id: \.self) { tab in
+            ForEach(visibleTabs, id: \.self) { tab in
                 let isSelected = navigation.activeTab == tab
                 Button {
                     navigation.activeTab = tab
@@ -229,11 +270,11 @@ struct TrackerView: View {
     private func openPendingShortcut() {
         guard scenePhase == .active, let request = shortcuts.takePendingRequest() else { return }
         if !Calendar.current.isDateInToday(model.day) { model.day = .now }
-        navigation.open(request, expert: isProMode)
+        navigation.open(request, features: features)
     }
 
     private func showPendingPresentation() {
-        navigation.resumeAfterDismissal(expert: isProMode)
+        navigation.resumeAfterDismissal(features: features)
     }
 
     private var canOfferGoalSetup: Bool {

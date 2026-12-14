@@ -2,6 +2,7 @@ import ExpotionDesign
 import SwiftUI
 
 struct FoodSearchResults: View {
+    @Environment(\.featureAccess) private var features
     @Environment(RecordDeletionUndo.self) private var deletionUndo
     let api: APIClient
     let model: FoodSearchModel
@@ -91,7 +92,7 @@ struct FoodSearchResults: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("food.result.\(product.id)")
-                if collecting {
+                if collecting && features.advancedSearch {
                     Button {
                         searching = false
                         navigation.quickID = navigation.quickID == product.id ? nil : product.id
@@ -107,7 +108,7 @@ struct FoodSearchResults: View {
                     .accessibilityIdentifier("food.quick.\(product.id)")
                 }
             }
-            if navigation.quickID == product.id {
+            if features.advancedSearch && navigation.quickID == product.id {
                 Divider()
                 QuickPortion(product: product, api: api) { grams in
                     onQuickAdd(product, grams)

@@ -18,18 +18,17 @@ struct NutritionTimeline: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<NutritionEntry>) -> Void) {
         let now = Date.now
         let nextDay = WidgetSchedule.nextDay(after: now)
-        completion(Timeline(entries: [entry(at: now), entry(at: nextDay)], policy: .after(nextDay)))
+        completion(Timeline(entries: WidgetSchedule.includingExpiry([now, nextDay]).map { entry(at: $0) }, policy: .after(nextDay)))
     }
 
     private func entry(at time: Date) -> NutritionEntry {
         let cached = NutritionSurfaceStore.load()
-        if var cached, Calendar.current.isDate(cached.day, inSameDayAs: time) {
-            if let home = HomeData.load(), home.expert, Calendar.current.isDate(home.day, inSameDayAs: time),
-               let inbox = RoutineInbox.shared {
-                cached.upcomingRoutines = inbox.overlay(home).upcomingRoutineTitles
-            }
-            return NutritionEntry(date: time, nutrition: cached)
+        let home = HomeData.load()?.rolled(to: time)
+        var snapshot = cached.flatMap { Calendar.current.isDate($0.day, inSameDayAs: time) ? $0 : nil } ?? .empty(on: time)
+        snapshot.features = home?.features ?? cached?.features?.at(time)
+        if let home, home.allowsRoutine, let inbox = RoutineInbox.shared {
+            snapshot.upcomingRoutines = inbox.overlay(home).upcomingRoutineTitles
         }
-        return NutritionEntry(date: time, nutrition: .empty(on: time))
+        return NutritionEntry(date: time, nutrition: snapshot)
     }
 }

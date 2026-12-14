@@ -2,6 +2,7 @@ import ExpotionDesign
 import SwiftUI
 
 struct PackageReadout: View {
+    @Environment(\.featureAccess) private var features
     let scan: PackageScan
     let apply: (LabelNutrition) -> Void
     let selectName: ((String) -> Void)?
@@ -9,7 +10,7 @@ struct PackageReadout: View {
     var body: some View {
         let values = scan.nutrition
         Group {
-            if values.hasValues {
+            if features.products && values.hasValues {
                 Button { apply(values) } label: {
                     VStack(spacing: 5) {
                         HStack(spacing: 12) {

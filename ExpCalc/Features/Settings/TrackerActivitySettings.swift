@@ -3,7 +3,7 @@ import SwiftUI
 
 struct TrackerActivitySettings: View {
     @Binding var isEnabled: Bool
-    let isProMode: Bool
+    let showsRoutine: Bool
     let error: String?
 
     var body: some View {
@@ -20,11 +20,11 @@ struct TrackerActivitySettings: View {
 
             Section("Отображение") {
                 NavigationLink {
-                    TrackerActivityLayoutSettings(isProMode: isProMode)
+                    TrackerActivityLayoutSettings(showsRoutine: showsRoutine)
                 } label: {
                     SettingsDetail(
                         title: "Содержимое эфира", icon: "rectangle.split.3x1",
-                        detail: isProMode ? "Калории и рутина" : "Калории и БЖУ"
+                        detail: showsRoutine ? "Калории и рутина" : "Калории и БЖУ"
                     )
                 }
                 NavigationLink {
@@ -46,7 +46,7 @@ struct TrackerActivitySettings: View {
 }
 
 private struct TrackerActivityLayoutSettings: View {
-    let isProMode: Bool
+    let showsRoutine: Bool
 
     var body: some View {
         List {
@@ -56,15 +56,15 @@ private struct TrackerActivityLayoutSettings: View {
                     detail: "Слева отображается кольцо выполнения цели по калориям."
                 )
                 SettingsDetail(
-                    title: isProMode ? "Рутина" : "БЖУ",
-                    icon: isProMode ? "checklist" : "chart.bar",
-                    detail: isProMode
+                    title: showsRoutine ? "Рутина" : "БЖУ",
+                    icon: showsRoutine ? "checklist" : "chart.bar",
+                    detail: showsRoutine
                         ? "В центре отображаются до четырёх незакрытых целей на сегодня."
                         : "В центре отображается прогресс по белкам, жирам и углеводам."
                 )
                 SettingsDetail(
                     title: "Быстрые действия", icon: "barcode.viewfinder",
-                    detail: "Справа можно открыть сканер или записать приём пищи."
+                    detail: "Справа доступны действия для записи приёма пищи."
                 )
             }
         }

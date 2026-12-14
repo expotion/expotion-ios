@@ -5,6 +5,7 @@ struct GoalsEditorView: View {
     private let context: GoalContextStore
     private let writer: any DashboardGoalsWriting
     private let onSaved: (Goals) -> Void
+    @Environment(\.featureAccess) private var features
     @Environment(\.dismiss) private var dismiss
     @State private var model: GoalsEditorModel
     @State private var height: CGFloat
@@ -59,7 +60,7 @@ struct GoalsEditorView: View {
                 lastMeasurement = stored.lastMeasurement
             }
             let startingWeight = model.params.weight
-            guard let reading = await context.latestMeasurement(), reading != lastMeasurement else { return }
+            guard features.weight, let reading = await context.latestMeasurement(), reading != lastMeasurement else { return }
             lastMeasurement = reading
             if model.params.weight == startingWeight, focus != "weight", !model.calculated && !model.saving {
                 model.params.weight = GoalsEditorModel.text(reading.kg)

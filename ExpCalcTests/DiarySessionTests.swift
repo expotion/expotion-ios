@@ -17,6 +17,112 @@ struct DiarySessionTests {
         try await test({ DiarySession(api: SimulatorFixtures.api, defaults: defaults, production: false) }, defaults)
     }
 
+    @Test func deletingAccountReplacesCredentialsAndErasesOnlyItsLocalData() async throws {
+        try await isolated { make, defaults in
+            let session = make()
+            await session.start()
+            let guestRevision = session.revision
+            try await session.verify("delete-success@example.invalid", "012345")
+            let client = try #require(session.current)
+            let id = try #require(client.userID)
+            let keys = WaterKeys(userID: id)
+            let day = keys.entries(dayKey: "2026-01-03")
+            let other = WaterKeys(userID: id + "-other").goal
+            let features = "expotion.features.\(client.cacheEnvironment).\(id)"
+            defaults.set(1500, forKey: keys.goal)
+            defaults.set(2000, forKey: other)
+            defaults.set(Data(), forKey: day)
+            defaults.set(true, forKey: features)
+
+            await #expect(throws: APIError.invalidRequest) {
+                try await session.deleteAccount(expectedRevision: guestRevision)
+            }
+            #expect(session.userID == id)
+            try await session.deleteAccount(expectedRevision: session.revision)
+            let replacement = try #require(session.userID)
+            #expect(replacement != id)
+            #expect(session.account == nil)
+            #expect(defaults.object(forKey: keys.goal) == nil)
+            #expect(defaults.object(forKey: day) == nil)
+            #expect(defaults.object(forKey: features) == nil)
+            #expect(defaults.integer(forKey: other) == 2000)
+            #expect(defaults.string(forKey: "expcalc.email") == nil)
+            #expect(defaults.string(forKey: "expcalc.userID") == nil)
+            #expect(DiarySession.storedAuth(defaults: defaults, production: false)?.user.id == replacement)
+            let resumed = make()
+            await resumed.start()
+            #expect(resumed.userID == replacement)
+            #expect(resumed.pendingLogin == nil)
+        }
+    }
+
+    @Test func failedDeletionKeepsTheOriginalDiary() async throws {
+        try await isolated { make, defaults in
+            let session = make()
+            await session.start()
+            try await session.verify("delete-failure@example.invalid", "012345")
+            let id = try #require(session.userID)
+            let key = WaterKeys(userID: id).goal
+            defaults.set(1700, forKey: key)
+            do {
+                try await session.deleteAccount(expectedRevision: session.revision)
+                Issue.record("Deletion must be confirmed by the server")
+            } catch APIError.failed(status: 503, message: _) {}
+            #expect(session.userID == id)
+            #expect(defaults.integer(forKey: key) == 1700)
+            let resumed = make()
+            await resumed.start()
+            #expect(resumed.userID == id)
+            #expect(resumed.account?.email == "delete-failure@example.invalid")
+        }
+    }
+
+    @Test func deletingGuestDiscardsQueuedMutationsAndPendingLogin() async throws {
+        try await isolated { make, _ in
+            let session = make()
+            await session.start()
+            let client = try #require(session.current)
+            _ = try await session.request("guest-removal@example.invalid")
+            var queue = FoodMutationQueue()
+            queue.ids["pending"] = "obsolete"
+            try await OfflineStore.shared.save(queue, client)
+            let storage = AccountStorage(userID: try #require(client.userID), environment: client.cacheEnvironment)
+            let file = storage.file("offline-food", in: .applicationSupportDirectory)
+            #expect(FileManager.default.fileExists(atPath: file.path))
+            try await session.deleteAccount(expectedRevision: session.revision)
+            #expect(!FileManager.default.fileExists(atPath: file.path))
+            // A response from a sync started before deletion must not recreate this queue.
+            await #expect(throws: CancellationError.self) {
+                try await OfflineStore.shared.save(FoodMutationQueue(), client)
+            }
+            let resumed = make()
+            await resumed.start()
+            #expect(resumed.account == nil)
+            #expect(resumed.pendingLogin == nil)
+            #expect(resumed.userID != client.userID)
+            #expect(resumed.userID == session.userID)
+        }
+    }
+
+    @Test func interruptedDeletionResumesCleanupBeforeOpeningGuest() async throws {
+        try await isolated { make, defaults in
+            let owner = UUID().uuidString
+            let persistence = SessionPersistence(defaults: defaults, production: false)
+            var replacement = StoredDiarySession.newGuest()
+            replacement.deletedOwner = owner
+            try persistence.save(replacement)
+            let key = WaterKeys(userID: owner).goal
+            defaults.set(1500, forKey: key)
+            let resumed = make()
+            await resumed.start()
+            #expect(resumed.userID != nil)
+            #expect(resumed.account == nil)
+            #expect(defaults.object(forKey: key) == nil)
+            #expect(try persistence.load()?.deletedOwner == nil)
+            #expect(try persistence.load()?.guestToken == replacement.guestToken)
+        }
+    }
+
     @Test func codeChallengeRestoresOriginalDeadlines() async throws {
         try await isolated { make, _ in
             let first = make()

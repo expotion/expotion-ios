@@ -24,6 +24,7 @@ struct ProductCreationSheet<Portion: View>: View {
 }
 
 struct ProductEditorView: View {
+    @Environment(\.featureAccess) private var features
     let api: APIClient
     let day: String
     let onPortionSaved: () -> Void
@@ -177,18 +178,20 @@ struct ProductEditorView: View {
                                 .monospacedDigit()
                                 .focused($focusedField, equals: .barcode)
                                 .accessibilityIdentifier("newProduct.barcode")
-                            Button(action: openBarcodeCamera) {
-                                ExpSymbol("barcode.viewfinder", size: 20)
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
+                            if features.barcode {
+                                Button(action: openBarcodeCamera) {
+                                    ExpSymbol("barcode.viewfinder", size: 20)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.primary)
+                                .padding(.vertical, -7)
+                                .padding(.trailing, -10)
+                                .disabled(model.saving || model.estimating)
+                                .accessibilityLabel("Сканировать штрихкод или упаковку")
+                                .accessibilityIdentifier("newProduct.scanBarcode")
                             }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.primary)
-                            .padding(.vertical, -7)
-                            .padding(.trailing, -10)
-                            .disabled(model.saving || model.estimating)
-                            .accessibilityLabel("Сканировать штрихкод или упаковку")
-                            .accessibilityIdentifier("newProduct.scanBarcode")
                         }
                     }
                 }

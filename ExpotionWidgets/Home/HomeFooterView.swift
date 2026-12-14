@@ -25,21 +25,21 @@ struct HomeFooterView: View {
         } else {
             HStack(spacing: 7) {
                 if entry.footer == .search {
-                    WidgetAction(.more, "ellipsis", "Ещё")
+                    if entry.data.features?.more != false { WidgetAction(.more, "ellipsis", "Ещё") }
                     Link(destination: NutritionShortcut.meal.url) {
                         Text("Поиск продукта").foregroundStyle(.secondary).padding(.horizontal, 12)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                             .background(.primary.opacity(0.07), in: Capsule())
                     }
-                    WidgetAction(.voice, "mic", "Голос")
+                    if entry.data.features?.voice != false { WidgetAction(.voice, "mic", "Голос") }
                 } else {
                     Link(destination: NutritionShortcut.meal.url) {
                         Label("Добавить приём", systemImage: "plus").fontWeight(.semibold).foregroundStyle(.white)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(Color(red: 0, green: 0.66, blue: 0.29), in: Capsule())
                     }
-                    WidgetAction(.voice, "mic", "Голос")
-                    WidgetAction(.barcode, "barcode.viewfinder", "Штрихкод")
+                    if entry.data.features?.voice != false { WidgetAction(.voice, "mic", "Голос") }
+                    if entry.data.features?.barcode != false { WidgetAction(.barcode, "barcode.viewfinder", "Штрихкод") }
                 }
             }
         }
