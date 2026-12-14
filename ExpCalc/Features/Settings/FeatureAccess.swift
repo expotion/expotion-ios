@@ -66,6 +66,7 @@ struct AccountInfo: Decodable, Sendable {
     let trialEndsAt: String
     let telegramVerified: Bool
     var telegramLoginEnabled: Bool?
+    var telegramCheckPending: Bool?
     let termsAccepted: Bool
     let personalDataAccepted: Bool
     let fullAccess: Bool
@@ -150,13 +151,21 @@ final class AccountSettings {
 
     func refreshOnReturn() async {
         await refresh()
-        guard waitingForTelegram else { return }
-        for delay in [2, 3, 5] {
-            if info?.telegramVerified == true { break }
+        // A login can queue a membership check even when the cached status is verified.
+        // Poll at 3, 8 and 15 seconds, then leave further retries to the regular refresh.
+        let delays = info?.telegramCheckPending == true ? [3, 5, 7] : [2, 3, 5]
+        for delay in delays {
+            guard needsTelegramRefresh else { break }
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard needsTelegramRefresh else { break }
             await refresh()
         }
         if !Task.isCancelled { waitingForTelegram = false }
+    }
+
+    private var needsTelegramRefresh: Bool {
+        !deleting && !unavailable && (info?.telegramCheckPending == true ||
+            (waitingForTelegram && info?.telegramVerified != true))
     }
 
     private func persist() {
@@ -242,6 +251,14 @@ private struct ScopedFeatures<Content: View>: View {
                 now = .now
                 settings.reminderDate = now
                 await settings.refreshOnReturn()
+                // The server owns the paused balance. Re-read it during long foreground sessions,
+                // including a rejoin from another device or a membership without a username.
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(15 * 60)) } catch { return }
+                    guard !Task.isCancelled, phase == .active else { return }
+                    await settings.refresh()
+                    now = .now
+                }
             }
             .task(id: settings.preferences.expiresAt) {
                 now = .now
