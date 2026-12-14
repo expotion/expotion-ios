@@ -184,6 +184,9 @@ struct AddFoodView: View {
                 searching = true
             }
         }
+        .onChange(of: features.voice) { _, enabled in
+            if !enabled && navigation.sheet == .voice { navigation.sheet = nil }
+        }
         .onChange(of: features.advancedSearch) { _, enabled in
             if !enabled {
                 navigation.quickID = nil
@@ -228,7 +231,7 @@ struct AddFoodView: View {
             }
         case .voice:
             VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, pendingItems: basket.items, onCollect: { items in
-                for (product, grams, sampleID) in items { basket.add(product, grams: grams, sampleID: sampleID) }
+                for item in items { basket.add(item) }
                 navigation.sheet = nil
                 returnToSearch()
             })

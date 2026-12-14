@@ -6,6 +6,7 @@ final class VoiceMealEditorModel {
     private let extractor: any VoiceFoodExtracting
     private let catalog: any VoiceCatalogReading
     private let writer: any VoiceMealWriting
+    private let inputCounter = FoodInputCounter()
     private let initialMeal: MealType?
 
     init(extractor: any VoiceFoodExtracting, catalog: any VoiceCatalogReading,
@@ -26,6 +27,7 @@ final class VoiceMealEditorModel {
     var committedText = ""
     @ObservationIgnored private var recordingRevision = 0
     private var microphoneID: UUID?
+    private var voiceInputID: UUID?
     var reviewing = false
     var hasRecording = false
     var isDictating = false
@@ -46,6 +48,7 @@ final class VoiceMealEditorModel {
 
     func supplement() {
         microphoneID = nil
+        voiceInputID = nil
         recordingRevision += 1
         previous = rows
         removed = [:]
@@ -90,6 +93,7 @@ final class VoiceMealEditorModel {
 
     func restart() {
         microphoneID = nil
+        voiceInputID = nil
         recordingRevision += 1
         previous = []
         removed = [:]
@@ -112,6 +116,7 @@ final class VoiceMealEditorModel {
 
     func parseText() async {
         microphoneID = nil
+        voiceInputID = nil
         defer { parsing = false }
         error = nil
         let text = typedText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -127,8 +132,10 @@ final class VoiceMealEditorModel {
         if !isDictating && !isFinal {
             recordingRevision += 1
             microphoneID = UUID()
+            voiceInputID = UUID()
         }
         if isFinal && text.isEmpty { microphoneID = nil }
+        if !text.isEmpty && voiceInputID == nil { voiceInputID = UUID() }
         hasRecording = !isFinal || !text.isEmpty
         isDictating = !isFinal
         committedText = stableText
@@ -154,6 +161,7 @@ final class VoiceMealEditorModel {
         rows = base + merged.map { item in
             var row = item
             row.sampleID = sampleID
+            row.voiceInputID = voiceInputID
             if let grams = editedWeights[row.id] { row.grams = grams }
             return row
         }
@@ -171,6 +179,7 @@ final class VoiceMealEditorModel {
         if !text.isEmpty {
             response = try await extractor.extract(.transcript(text, requestID: microphoneID))
         } else if let data {
+            if voiceInputID == nil { voiceInputID = UUID() }
             response = try await extractor.extract(.audio(data))
         } else {
             throw MealEntryError.emptyRecording
@@ -217,7 +226,7 @@ final class VoiceMealEditorModel {
 
     enum SaveResult {
         case pending
-        case collected([(Product, Double, UUID?)])
+        case collected([MealBasket.Item])
         case saved
     }
 
@@ -228,7 +237,7 @@ final class VoiceMealEditorModel {
         defer { saving = false }
         let meal = chosenMeal ?? initialMeal ?? MealType.inferred(at: .now)
         chosenMeal = meal
-        var collected: [(Product, Double, UUID?)] = []
+        var collected: [MealBasket.Item] = []
         for row in pendingRows {
             guard let index = rows.firstIndex(where: { $0.id == row.id }), let weight = row.weight, let selected = row.product else { continue }
             rows[index].error = nil
@@ -236,11 +245,13 @@ final class VoiceMealEditorModel {
                 let product = try await writer.resolve(product: selected)
                 rows[index].product = product
                 if collecting {
-                    collected.append((product, weight, row.sampleID))
+                    collected.append(MealBasket.Item(product: product, grams: weight, sampleID: row.sampleID,
+                                                     voiceInputID: row.voiceInputID))
                     continue
                 }
                 let entryID = try await writer.record(product: product, grams: weight, day: day, meal: meal, sampleID: row.sampleID)
                 rows[index].entryID = entryID
+                inputCounter.record(voiceInputID: row.voiceInputID)
             } catch {
                 guard !ConnectionRegion.needsCheck(error) else { return .pending }
                 rows[index].error = ConnectionRegion.inlineMessage(for: error)

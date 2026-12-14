@@ -9,6 +9,7 @@ final class MealBasket {
         var product: Product
         var grams: Double
         let sampleID: UUID?
+        let voiceInputID: UUID?
 
         var calories: Double? {
             product.diaryNutrient(\.caloriesPer100g, grams: grams)
@@ -31,11 +32,21 @@ final class MealBasket {
         }
     }
 
+    private let inputCounter: FoodInputCounter
+
+    init(inputCounter: FoodInputCounter = FoodInputCounter()) {
+        self.inputCounter = inputCounter
+    }
+
     private var savedEntries: [UUID: [String]] = [:]
 
     func add(_ product: Product, grams: Double, sampleID: UUID? = nil) {
-        guard !saving, grams.isFinite, grams > 0 else { return }
-        items.append(Item(product: product, grams: grams, sampleID: sampleID))
+        add(Item(product: product, grams: grams, sampleID: sampleID, voiceInputID: nil))
+    }
+
+    func add(_ item: Item) {
+        guard !saving, item.grams.isFinite, item.grams > 0 else { return }
+        items.append(item)
     }
 
     func update(_ id: UUID, grams: Double) {
@@ -67,6 +78,7 @@ final class MealBasket {
         while let item = items.first {
             try Task.checkCancellation()
             let entryID = try await write(item)
+            inputCounter.record(voiceInputID: item.voiceInputID)
             if let id = item.sampleID { savedEntries[id, default: []].append(entryID) }
             items.removeFirst()
         }

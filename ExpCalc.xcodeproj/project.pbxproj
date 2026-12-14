@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D30000000000000000000005 /* Varioqub in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000005 /* Varioqub */; };
+		D30000000000000000000004 /* AppMetricaCore in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000004 /* AppMetricaCore */; };
 		E00000000000000000000071 /* ExpotionWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E00000000000000000000029 /* ExpotionWidgets.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		D30000000000000000000001 /* ExpotionDomain in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000001 /* ExpotionDomain */; };
 		D30000000000000000000002 /* ExpotionDomain in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000002 /* ExpotionDomain */; };
@@ -98,6 +100,8 @@
 			files = (
 				D30000000000000000000001 /* ExpotionDomain in Frameworks */,
 				D30000000000000000000003 /* ExpotionDesign in Frameworks */,
+				D30000000000000000000005 /* Varioqub in Frameworks */,
+				D30000000000000000000004 /* AppMetricaCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -173,7 +177,7 @@
 				E0000000000000000000002B /* Shared */,
 			);
 			name = ExpCalc;
-			packageProductDependencies = (D20000000000000000000001 /* ExpotionDomain */, D20000000000000000000003 /* ExpotionDesign */,);
+			packageProductDependencies = (D20000000000000000000005 /* Varioqub */, D20000000000000000000004 /* AppMetricaCore */, D20000000000000000000001 /* ExpotionDomain */, D20000000000000000000003 /* ExpotionDesign */,);
 			productName = ExpCalc;
 			productReference = E00000000000000000000024 /* ExpCalc.app */;
 			productType = "com.apple.product-type.application";
@@ -278,7 +282,7 @@
 				};
 			};
 			buildConfigurationList = E00000000000000000000051 /* Build configuration list for PBXProject "ExpCalc" */;
-			packageReferences = (D10000000000000000000001 /* ExpotionDomain */, D10000000000000000000002 /* ExpotionDesign */,);
+			packageReferences = (D10000000000000000000005 /* varioqub-sdk-ios */, D10000000000000000000004 /* appmetrica-sdk-ios */, D10000000000000000000001 /* ExpotionDomain */, D10000000000000000000002 /* ExpotionDesign */,);
 			developmentRegion = ru;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -405,6 +409,11 @@
 		};
 /* End PBXTargetDependency section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		D10000000000000000000004 /* appmetrica-sdk-ios */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/appmetrica/appmetrica-sdk-ios.git"; requirement = {kind = exactVersion; version = 7.1.0; }; };
+		D10000000000000000000005 /* varioqub-sdk-ios */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/appmetrica/varioqub-sdk-ios.git"; requirement = {kind = exactVersion; version = 2.0.0; }; };
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCLocalSwiftPackageReference section */
 		D10000000000000000000001 /* ExpotionDomain */ = {
 			isa = XCLocalSwiftPackageReference;
@@ -414,6 +423,8 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		D20000000000000000000005 /* Varioqub */ = {isa = XCSwiftPackageProductDependency; package = D10000000000000000000005 /* varioqub-sdk-ios */; productName = Varioqub; };
+		D20000000000000000000004 /* AppMetricaCore */ = {isa = XCSwiftPackageProductDependency; package = D10000000000000000000004 /* appmetrica-sdk-ios */; productName = AppMetricaCore; };
 		D20000000000000000000001 /* ExpotionDomain */ = {isa = XCSwiftPackageProductDependency; package = D10000000000000000000001 /* ExpotionDomain */; productName = ExpotionDomain; };
 		D20000000000000000000002 /* ExpotionDomain */ = {isa = XCSwiftPackageProductDependency; package = D10000000000000000000001 /* ExpotionDomain */; productName = ExpotionDomain; };
 		D20000000000000000000003 /* ExpotionDesign */ = {isa = XCSwiftPackageProductDependency; package = D10000000000000000000002 /* ExpotionDesign */; productName = ExpotionDesign; };
