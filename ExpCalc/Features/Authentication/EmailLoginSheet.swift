@@ -148,6 +148,7 @@ struct EmailLoginSheet: View {
                     .keyboardType(.emailAddress)
                     .textContentType(.emailAddress)
                     .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled(form.address.contains("@"))
                     .submitLabel(.send)
                     .focused($focus, equals: .email)
                     .onSubmit { submit(.email) }
