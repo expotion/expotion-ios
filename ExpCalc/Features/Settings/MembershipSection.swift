@@ -57,9 +57,16 @@ struct MembershipSection: View {
     private func card(_ reminder: TrialReminder, end: Date) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
-                MembershipHeart().frame(width: 40, height: 40).accessibilityHidden(true)
-                Text(reminder.days > 0 ? "Месяц полного доступа" : "Базовый доступ")
-                    .expFont(.headline).foregroundStyle(ExpCalcStyle.green)
+                MembershipHeart()
+                    .frame(width: 68, height: 68)
+                    .padding(.leading, -10)
+                    .padding(.vertical, -6)
+                    .accessibilityHidden(true)
+                Text(reminder.days > 0 ? "Бесплатный\nполный доступ" : "Базовый доступ")
+                    .expFont(.title3, weight: .bold)
+                    .foregroundStyle(ExpCalcStyle.green)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if dismissible {
                     Button {
@@ -74,9 +81,11 @@ struct MembershipSection: View {
                     .accessibilityIdentifier("membership.dismiss")
                 }
             }
-            Text("Чтобы пользоваться всеми функциями, бесплатно вступите в группу Expotion в Telegram.")
+            Text("Чтобы пользоваться текущими функциями, бесплатно вступите в группу Expotion в Telegram.")
             if reminder.days > 0 {
                 Text("Без подтверждения участия с \(end.formatted(date: .long, time: .omitted)) останутся только дневник и обычный поиск.")
+                    .expFont(.caption)
+                    .foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     let bar = MembershipDays(days: reminder.days, progress: Double(reminder.days) / 30)
                     bar
@@ -85,14 +94,26 @@ struct MembershipSection: View {
                 }
             } else {
                 Text("Сейчас доступны дневник и обычный поиск.")
+                    .expFont(.caption)
+                    .foregroundStyle(.secondary)
             }
             Button {
                 open(URL(string: "tg://resolve?domain=expotion")!, fallback: URL(string: "https://t.me/expotion")!)
             } label: {
-                Label("Вступить в группу", systemImage: "arrow.up.right")
-                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                HStack(spacing: 8) {
+                    Image("TelegramMark")
+                        .resizable().scaledToFit().frame(width: 21, height: 21)
+                        .accessibilityHidden(true)
+                    Text("Вступить в группу").expFont(.headline, weight: .semibold)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Capsule())
             }
-            .foregroundStyle(ExpCalcStyle.green)
+            .buttonStyle(.plain)
+            .glassEffect(.regular.tint(Color(red: 0, green: 136 / 255, blue: 204 / 255)).interactive(), in: .capsule)
+            .accessibilityHint("Открывает группу Expotion в Telegram")
             .accessibilityIdentifier("membership.join")
             Button {
                 failure = nil
