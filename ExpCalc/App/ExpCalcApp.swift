@@ -122,12 +122,12 @@ private struct SessionView: View {
             Task { await session.verifyTelegram(code) }
         }
         .alert("Telegram", isPresented: Binding(get: { session.telegramNotice != nil }, set: {
-            if !$0 { session.telegramNotice = nil; session.telegramEmailRequired = false }
+            if !$0 { session.telegramNotice = nil }
         })) {
             if session.telegramEmailRequired {
                 Button("Войти по почте") { login = true }
             }
-            Button("Закрыть", role: .cancel) {}
+            Button("Закрыть", role: .cancel) { session.dismissTelegramRecovery() }
         } message: { Text(session.telegramNotice ?? "") }
         .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
             Task { await SessionSync.connectionRestored(session) }
@@ -136,7 +136,7 @@ private struct SessionView: View {
             guard phase == .active else { return }
             await SessionSync.runWhileActive(session)
         }
-        .sheet(isPresented: $login, onDismiss: session.cancelLogin) {
+        .sheet(isPresented: $login, onDismiss: { session.dismissTelegramRecovery(); session.cancelLogin() }) {
             EmailLoginSheet(lookup: session.requiredConsents, request: session.request, verify: session.verify, initialEmail: session.loginEmail,
                             pending: session.pendingLogin, cancelPending: session.cancelLogin)
         }

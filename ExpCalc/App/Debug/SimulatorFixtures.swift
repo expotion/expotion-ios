@@ -239,6 +239,20 @@ private final class FixtureStore: @unchecked Sendable {
                 guard let email = body["email"], body["code"] == "012345" else {
                     return (400, try encoder.encode(["error": "Неверный код"]))
                 }
+                if email == "tg-recovery@example.invalid" || body["telegramCode"] != nil {
+                    guard email == "tg-recovery@example.invalid", let header,
+                          let tg = body["telegramCode"], tg == String(repeating: "E", count: 43),
+                          sessions[header]?.id == "guest-" + String(token.prefix(12)) else { return (409, Data()) }
+                    let user = User(id: "fixture-account", email: email)
+                    let key = UUID().uuidString
+                    sessions["Bearer " + key] = user
+                    let response: [String: Any] = ["user": ["id": user.id, "email": email],
+                                                   "sessionToken": key, "isGuest": false]
+                    telegramReceipts[header + tg + token] = try JSONSerialization.data(withJSONObject: response)
+                    sessions.removeValue(forKey: header)
+                    linkedGuests[token] = email
+                    throw URLError(.networkConnectionLost)
+                }
                 if let owner = linkedGuests[token], owner != email { return (409, Data()) }
                 let first = linkedGuests[token] == nil
                 if first && sessions[header ?? ""]?.id != "guest-" + String(token.prefix(12)) { return (401, Data()) }

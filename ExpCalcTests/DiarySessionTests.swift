@@ -364,8 +364,21 @@ extension DiarySessionTests {
             #expect(session.telegramEmailRequired)
             #expect(session.userID == guest)
             #expect(session.current != nil)
-            try await session.verify("qa@example.invalid", "012345")
-            #expect(session.account?.email == "qa@example.invalid")
+            let email = "tg-recovery@example.invalid"
+            _ = try await session.request(email)
+            let resumed = make()
+            await resumed.start()
+            #expect(resumed.telegramEmailRequired)
+            await #expect(throws: APIError.self) {
+                try await resumed.verify("wrong@example.invalid", "012345")
+            }
+            #expect(resumed.userID == guest)
+            try await resumed.verify(email, "012345")
+            #expect(resumed.account?.email == email)
+            #expect(!resumed.telegramEmailRequired)
+            let again = make()
+            await again.start()
+            #expect(again.account?.email == email)
         }
     }
 

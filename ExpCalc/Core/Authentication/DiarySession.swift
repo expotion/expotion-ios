@@ -27,7 +27,12 @@ final class DiarySession {
 
     private var loading = false
     private(set) var telegramBusy = false
-    var telegramEmailRequired = false
+    private var telegramEmailCode: String?
+    var telegramEmailRequired: Bool { telegramEmailCode != nil }
+
+    func dismissTelegramRecovery() {
+        telegramEmailCode = nil
+    }
     var telegramNotice: String?
     private var authenticating = false
     private var deleting = false
@@ -66,6 +71,7 @@ final class DiarySession {
         failure = nil
         do {
             pendingLogin = try persistence.loadChallenge()
+            telegramEmailCode = pendingLogin?.telegramCode
             if let saved = try persistence.load() {
                 state = saved
             } else if let email = persistence.legacyEmail {
@@ -156,7 +162,8 @@ final class DiarySession {
         defer { authenticating = false }
         let retry = try await api.authRepository.requestCode(email: email, consents: consents)
         try Task.checkCancellation()
-        let pending = PendingLogin.issued(to: email, at: .now, retryAfter: retry, consents: consents)
+        var pending = PendingLogin.issued(to: email, at: .now, retryAfter: retry, consents: consents)
+        pending.telegramCode = telegramEmailCode
         try persistence.saveChallenge(pending)
         pendingLogin = pending
         return retry
@@ -176,14 +183,35 @@ final class DiarySession {
             try await transfer.prepare(client: current, marksOwner: recovery ? nil : before.auth?.user.id)
             // Recover from a lost response with the same guest and a fresh code.
             var pending = before
-            pending.verifyingEmail = before.verifyingEmail ?? email
+            if let telegramEmailCode {
+                pending.telegramCode = telegramEmailCode
+            } else {
+                pending.verifyingEmail = before.verifyingEmail ?? email
+            }
             try persist(pending)
         }
         let auth: AuthSession
         do {
             let client = before.guestToken != nil ? before.auth.map { api.authenticated($0) } ?? api : api
-            auth = try await client.authRepository.verify(email: email, code: code, guestToken: before.guestToken)
+            auth = try await client.authRepository.verify(email: email, code: code, guestToken: before.guestToken, telegramCode: state.telegramCode)
         } catch {
+            if let tg = state.telegramCode {
+                if case APIError.failed(let status, _) = error, (400..<500).contains(status) {
+                    try persist(before)
+                } else if error is EmailRateLimit {
+                    try persist(before)
+                } else {
+                    // A lost response can mean the server already merged the guest.
+                    do {
+                        try await completeTelegram(tg)
+                        if state.auth?.user.id != before.auth?.user.id { return }
+                    } catch {
+                        failure = "Не удалось завершить вход через Telegram. Повторите загрузку дневника."
+                        throw error
+                    }
+                }
+                throw error
+            }
             if before.guestToken != nil {
                 switch error {
                 case is EmailRateLimit, APIError.failed(status: 400, message: _), APIError.failed(status: 426, message: _):
@@ -262,7 +290,7 @@ final class DiarySession {
             var restored = state
             restored.telegramCode = nil
             try persist(restored)
-            telegramEmailRequired = state.guestToken != nil
+            telegramEmailCode = state.guestToken == nil ? nil : code
             telegramNotice = "Для восстановления прежнего дневника введите почту, с которой входили в Expotion, и подтвердите код из письма."
         case .linked:
             var linked = state
@@ -279,6 +307,7 @@ final class DiarySession {
 
     private func finishTransfer() throws {
         guard let user = state.auth?.user else { throw APIError.invalidResponse }
+        dismissTelegramRecovery()
         cancelLogin()
         if let source = state.waterSource {
             try transfer.merge(from: source, to: user.id)

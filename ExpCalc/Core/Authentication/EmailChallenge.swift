@@ -9,6 +9,7 @@ struct EmailChallenge: Codable, Equatable, Sendable {
     let expiresAt: Date
     let resendAt: Date
     let consents: EmailConsents?
+    var telegramCode: String?
 
     static func issued(to email: String, at date: Date, retryAfter seconds: Int, consents: EmailConsents? = nil) -> Self {
         Self(email: email, expiresAt: date.addingTimeInterval(lifetime),
