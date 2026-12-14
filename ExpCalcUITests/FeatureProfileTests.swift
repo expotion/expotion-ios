@@ -232,7 +232,8 @@ final class FeatureProfileTests: XCTestCase {
 
     @MainActor
     func testRevokeAndRestoreConsent() {
-        let app = profile()
+        let app = profile(verified: true)
+        capture(app, "Строки профиля")
         app.openSettingsRow("profile.consents")
         for key in ["terms", "privacy", "consent"] {
             XCTAssertTrue(app.descendants(matching: .any)["document." + key].firstMatch.waitForExistence(timeout: 5))
