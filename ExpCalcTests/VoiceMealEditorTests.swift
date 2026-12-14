@@ -83,8 +83,8 @@ struct VoiceMealEditorTests {
             return
         }
         #expect(items.count == 1)
-        #expect(items.first?.0.name == "плов")
-        #expect(items.first?.1 == 300)
+        #expect(items.first?.product.name == "плов")
+        #expect(items.first?.grams == 300)
         #expect(await fixture.savedIDs.isEmpty)
     }
 
@@ -166,9 +166,41 @@ struct VoiceMealEditorTests {
             Issue.record("Expected mixed basket")
             return
         }
-        #expect(items.map { $0.2 } == [fixture.sampleID, nil])
+        #expect(items.map { $0.sampleID } == [fixture.sampleID, nil])
+        #expect(items[0].voiceInputID != nil)
+        #expect(items[1].voiceInputID == nil)
         _ = await model.save(day: "2026-12-12", collecting: false)
         #expect(await fixture.confirmations == [["entry-плов"]])
+    }
+
+    @Test func mixedBasketKeepsOneIndependentGroupPerDictation() async throws {
+        let model = editor(Fixture())
+        for text in ["плов 150 г и рис 200 г", "сыр 100 г"] {
+            if !model.rows.isEmpty { model.supplement() }
+            model.updateTranscript("", "", false)
+            model.updateTranscript(text, text, true)
+            try await model.recognize(nil)
+        }
+        model.supplement()
+        model.typedText = "рис 100 г"
+        await model.parseText()
+        for row in model.rows {
+            await model.loadCandidates(id: row.id, query: row.query, debounce: .zero)
+        }
+        guard case .collected(let items) = await model.save(day: "2026-12-12", collecting: true) else {
+            Issue.record("Expected mixed basket")
+            return
+        }
+        let basket = MealBasket()
+        for item in items { basket.add(item) }
+        try #require(basket.items.count == 4)
+        let first = try #require(basket.items[0].voiceInputID)
+        let second = try #require(basket.items[2].voiceInputID)
+        #expect(first != second)
+        // The fixture returns the same training sample for both dictations.
+        #expect(basket.items[0].sampleID == basket.items[2].sampleID)
+        basket.update(basket.items[1].id, grams: 120)
+        #expect(basket.items.map { $0.voiceInputID } == [first, first, second, nil])
     }
 
     @Test func audioFallbackAndRestart() async throws {
@@ -177,6 +209,8 @@ struct VoiceMealEditorTests {
         try await model.recognize(Data([1]))
         #expect(await fixture.requests == ["audio"])
         #expect(model.rows.first?.weight == 100)
+        #expect(model.rows.first?.voiceInputID != nil)
+        #expect(model.rows.first?.sampleID == nil)
         model.restart()
         #expect(!model.reviewing)
         #expect(model.rows.isEmpty)

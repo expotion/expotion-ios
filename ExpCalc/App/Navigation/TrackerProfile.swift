@@ -287,6 +287,15 @@ private struct ConsentSettings: View {
                 }
             } header: { Text("Мои согласия") }
             footer: { Text("Снимите отметку, чтобы отозвать согласие. При следующем входе его потребуется дать заново.") }
+            if APIClient.usesProductionRoutes, account.info?.personalDataAccepted == true || account.analyticsEnabled {
+                Section {
+                    Toggle("Аналитика приложения", isOn: Binding(
+                        get: { account.analyticsEnabled }, set: { account.setAnalytics($0) }
+                    ))
+                } footer: {
+                    Text("Разрешить Яндекс AppMetrica получать технические данные устройства, статистику сеансов и способ ввода еды (голосом или вручную). Содержимое дневника и записи голоса не передаются.")
+                }
+            }
         }
         .tint(ExpCalcStyle.green)
         .navigationTitle("Документы и согласия")

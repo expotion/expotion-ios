@@ -3,6 +3,39 @@ import Testing
 @testable import ExpCalc
 
 struct FeatureAccessTests {
+    @MainActor @Test func remoteVoiceRestrictionIsReversibleAndCannotGrantAccess() {
+        let now = Date.now
+        var preferences = FeatureAccess()
+        let access = preferences.effective(at: now, voiceEnabled: false)
+        #expect(!access.voice && access.fullAccess && access.barcode && access.widgets)
+        let navigation = TrackerCoordinator()
+        navigation.open(.init(shortcut: .voice), features: access)
+        #expect(navigation.sheet == nil)
+        navigation.selectAction(.voice, day: now, features: preferences.effective(at: now, voiceEnabled: true))
+        #expect(navigation.sheet != nil)
+        navigation.reconcile(features: access)
+        #expect(navigation.sheet == nil)
+        #expect(preferences.voice)
+        preferences.voice = false
+        #expect(!preferences.effective(at: now, voiceEnabled: true).voice)
+        preferences.voice = true
+        preferences.fullAccess = false
+        #expect(!preferences.effective(at: now, voiceEnabled: true).voice)
+    }
+
+    @Test func remoteBannerRestrictionRespectsDismissalAndReminderThresholds() {
+        let end = Date(timeIntervalSince1970: 1800000000)
+        let current = TrialReminder(end: end, now: end.addingTimeInterval(-30 * 86400))
+        let next = TrialReminder(end: end, now: end.addingTimeInterval(-15 * 86400))
+        for dismissible in [true, false] {
+            #expect(!current.isVisible(bannerEnabled: false, dismissible: dismissible, dismissedMarker: nil))
+            #expect(current.isVisible(bannerEnabled: true, dismissible: dismissible, dismissedMarker: nil))
+            #expect(next.isVisible(bannerEnabled: true, dismissible: dismissible, dismissedMarker: current.marker))
+        }
+        #expect(!current.isVisible(bannerEnabled: true, dismissible: true, dismissedMarker: current.marker))
+        #expect(current.isVisible(bannerEnabled: true, dismissible: false, dismissedMarker: current.marker))
+    }
+
     @Test func expirationKeepsUserPreferencesButDisablesAllExtras() {
         let boundary = Date(timeIntervalSince1970: 1800000000)
         let saved = FeatureAccess(expert: true, routine: true, expiresAt: boundary)
