@@ -34,6 +34,7 @@ private struct TrackerContent: View {
 
     @Environment(\.featureAccess) private var features
     private var isProMode: Bool { features.expert && features.fullAccess }
+    private var usesQuickMenu: Bool { features.usesQuickMenu }
     private var visibleTabs: [TrackerTab] { TrackerTab.allCases.filter { $0.isVisible(in: features) } }
 
     @AppStorage("expcalc.nutritionActivity.enabled") private var showsNutritionActivity = false
@@ -46,18 +47,26 @@ private struct TrackerContent: View {
     @State private var model = TrackerDayModel()
     @State private var logout = TrackerLogout()
 
+    private struct ActivityWatch: Equatable {
+        let id: String?
+        let active: Bool
+        let automatic: Bool
+    }
+
     private struct SurfaceRequest: Equatable {
         let revision: Int
         let goals: Int
         let surfaces: Int
         let phase: ScenePhase
+        let activityRevision: Int
         let liveEnabled: Bool
         let features: FeatureAccess
     }
 
     private var surfaceRequest: SurfaceRequest {
         SurfaceRequest(revision: model.revision, goals: model.goalsRevision, surfaces: model.surfaceRevision,
-                       phase: scenePhase, liveEnabled: showsNutritionActivity && features.fullAccess, features: features)
+                       phase: scenePhase, activityRevision: nutritionSurfaces.activityRevision,
+                       liveEnabled: showsNutritionActivity && features.fullAccess, features: features)
     }
 
     var body: some View {
@@ -91,6 +100,11 @@ private struct TrackerContent: View {
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .task(id: "\(model.selectedDay):\(model.goalsRevision):\(scenePhase)") {
             if scenePhase == .active { await model.loadGoals(from: api.goalsRepository) }
+        }
+        .task(id: ActivityWatch(id: nutritionSurfaces.activityID, active: scenePhase == .active,
+                                automatic: surfaceRequest.liveEnabled)) {
+            guard scenePhase == .active, let id = nutritionSurfaces.activityID else { return }
+            await nutritionSurfaces.observeActivity(id: id, automatic: surfaceRequest.liveEnabled)
         }
         .task(id: surfaceRequest) {
             if scenePhase == .active && !logout.signingOut {
@@ -183,7 +197,7 @@ private struct TrackerContent: View {
                     onSheetDismissed: showPendingPresentation,
                     onLogin: onLogin,
                     bottomInset: contentInset,
-                    header: { if isProMode { tabControl } }
+                    header: { if usesQuickMenu { tabControl } }
                 )
                 .recordDeletionUndoBanner(bottomPadding: undoBottomPadding, isEnabled: !navigation.isWaterDetailOpen)
                 .toolbar(tabBarVisibility, for: .tabBar)
@@ -191,7 +205,7 @@ private struct TrackerContent: View {
             if visibleTabs.contains(.dashboard) {
                 Tab(TrackerTab.dashboard.title, systemImage: TrackerTab.dashboard.icon, value: .dashboard) {
                     DashboardView(api: api, revision: model.revision, isProMode: isProMode, back: { navigation.activeTab = .diary }, addWeight: { navigation.sheet = .weight($0 ?? model.day) }, onWeightChanged: { model.recordsChanged() }, bottomInset: contentInset) {
-                        if isProMode { tabControl }
+                        if usesQuickMenu { tabControl }
                     }
                     .recordDeletionUndoBanner(bottomPadding: undoBottomPadding)
                     .toolbar(tabBarVisibility, for: .tabBar)
@@ -200,7 +214,7 @@ private struct TrackerContent: View {
             if visibleTabs.contains(.routine) {
                 Tab(TrackerTab.routine.title, systemImage: TrackerTab.routine.icon, value: .routine) {
                     RoutineView(api: api.routineRepository, createOnEntry: $navigation.createRoutineOnEntry, onMutation: { model.refreshSurfaces() }) {
-                        if isProMode { tabControl }
+                        if usesQuickMenu { tabControl }
                     }
                     .id(navigation.routineShortcutID)
                     .toolbar(tabBarVisibility, for: .tabBar)
@@ -208,7 +222,7 @@ private struct TrackerContent: View {
             }
             Tab(TrackerTab.profile.title, systemImage: TrackerTab.profile.icon, value: .profile) {
                 TrackerProfile(
-                    api: api, email: email, profilePath: $navigation.profilePath, isProMode: isProMode,
+                    api: api, email: email, profilePath: $navigation.profilePath, isProMode: usesQuickMenu,
                     showsNutritionActivity: $showsNutritionActivity, nutritionSurfaces: nutritionSurfaces,
                     contentInset: contentInset, canEditGoals: model.currentGoals != nil, goalsError: model.goalsError,
                     editGoals: { navigation.isGoalsEditorOpen = true }, retryGoals: retryGoals,
@@ -220,7 +234,7 @@ private struct TrackerContent: View {
         }
         .tint(ExpCalcStyle.green)
         .overlay(alignment: .bottom) {
-            if isProMode && navigation.showsComposer {
+            if usesQuickMenu && navigation.showsComposer {
                 TrackerComposer(select: { navigation.selectAction($0, day: model.day, features: features) }) {
                     Button { navigation.openSearch() } label: {
                         Text("Поиск продукта")
@@ -236,9 +250,9 @@ private struct TrackerContent: View {
         }
     }
 
-    private var tabBarVisibility: Visibility { isProMode ? .hidden : .visible }
-    private var undoBottomPadding: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 8 }
-    private var contentInset: CGFloat { isProMode ? ExpCalcStyle.composerScrollInset : 0 }
+    private var tabBarVisibility: Visibility { usesQuickMenu ? .hidden : .visible }
+    private var undoBottomPadding: CGFloat { usesQuickMenu ? ExpCalcStyle.composerScrollInset : 8 }
+    private var contentInset: CGFloat { usesQuickMenu ? ExpCalcStyle.composerScrollInset : 0 }
 
     private var tabControl: some View {
         HStack(spacing: 2) {

@@ -1,6 +1,14 @@
 import SwiftUI
 
 struct FeatureAccess: Codable, Equatable, Sendable {
+    var dismissedTrial: String?
+    // Optional storage keeps older preferences decodable.
+    private(set) var verifiedMembership: Bool?
+    private(set) var widgetPreference: Bool?
+    var widgets: Bool {
+        get { fullAccess && (widgetPreference ?? true) }
+        set { widgetPreference = newValue }
+    }
     var expert = false
     var weight = true
     var routine = false
@@ -8,14 +16,40 @@ struct FeatureAccess: Codable, Equatable, Sendable {
     var barcode = true
     var products = true
     var recipes = true
-    var advancedSearch = true
+    // Optional for decoding preferences saved before layout and timed weighing were separated.
+    private(set) var quickMenu: Bool?
+    var usesQuickMenu: Bool {
+        get { fullAccess && (quickMenu ?? expert) }
+        set { quickMenu = newValue }
+    }
+    var advancedSearch: Bool { fullAccess }
     var fullAccess = true
     var expiresAt: Date?
+
+    mutating func applyMembership(_ account: AccountInfo, now: Date) {
+        fullAccess = account.fullAccess
+        verifiedMembership = account.telegramVerified
+        if account.telegramVerified {
+            expiresAt = nil
+            dismissedTrial = nil
+        } else if let end = account.expiry {
+            // A server timestamp can differ from first launch by a few seconds.
+            // Keep a dismissal within this stage, but allow a newly crossed milestone.
+            if let previous = expiresAt, let dismissedTrial {
+                let old = TrialReminder(end: previous, now: now)
+                let updated = TrialReminder(end: end, now: now)
+                if old.marker == dismissedTrial && updated.stage >= old.stage {
+                    self.dismissedTrial = updated.marker
+                }
+            }
+            expiresAt = end
+        }
+    }
 
     func effective(at date: Date) -> Self {
         guard fullAccess, expiresAt.map({ date < $0 }) ?? true else {
             return Self(expert: false, weight: false, routine: false, voice: false,
-                        barcode: false, products: false, recipes: false, advancedSearch: false,
+                        barcode: false, products: false, recipes: false,
                         fullAccess: false, expiresAt: expiresAt)
         }
         return self
@@ -59,6 +93,7 @@ enum AccountChange: Encodable, Sendable {
 @Observable @MainActor
 final class AccountSettings {
     private let api: APIClient
+    private let defaults: UserDefaults
     let scope: String
     private var key: String { "expotion.features." + scope }
     private(set) var info: AccountInfo?
@@ -75,19 +110,57 @@ final class AccountSettings {
     var error: String?
     var nickname: String { info?.nickname ?? "Expotion юнит" }
 
-    init(api: APIClient) {
+    init(api: APIClient, defaults: UserDefaults = .standard, now: Date = .now) {
         self.api = api
+        self.defaults = defaults
         scope = api.cacheEnvironment + "." + (api.userID ?? "guest")
-        let defaults = UserDefaults.standard
         let legacy = defaults.bool(forKey: "expcalc.proMode")
         let cached = defaults.data(forKey: "expotion.features." + scope)
         preferences = cached.flatMap { try? JSONDecoder().decode(FeatureAccess.self, from: $0) }
             ?? FeatureAccess(expert: legacy, routine: legacy)
+        if preferences.quickMenu == nil {
+            preferences.usesQuickMenu = preferences.expert
+        }
+        reminderDate = now
+        // Start on first use, even when /account is slow or unreachable.
+        if preferences.expiresAt == nil && preferences.verifiedMembership != true {
+            preferences.expiresAt = now.addingTimeInterval(30 * 86400)
+            persist()
+        }
+    }
+
+    var reminderDate = Date.now
+    var waitingForTelegram = false
+    private(set) var linking = false
+
+    func dismissTrial(_ marker: String) {
+        preferences.dismissedTrial = marker
+        persist()
+    }
+
+    func telegramLink() async throws -> TelegramLink {
+        guard !linking, !deleting else { throw APIError.invalidResponse }
+        linking = true
+        defer { linking = false }
+        let link: TelegramLink = try await api.authRepository.http.send("account/telegram/link", method: "POST")
+        guard link.isValid, !deleting else { throw APIError.invalidResponse }
+        return link
+    }
+
+    func refreshOnReturn() async {
+        await refresh()
+        guard waitingForTelegram else { return }
+        for delay in [2, 3, 5] {
+            if info?.telegramVerified == true { break }
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            await refresh()
+        }
+        if !Task.isCancelled { waitingForTelegram = false }
     }
 
     private func persist() {
         if let data = try? JSONEncoder().encode(preferences) {
-            UserDefaults.standard.set(data, forKey: key)
+            defaults.set(data, forKey: key)
         }
     }
 
@@ -100,8 +173,8 @@ final class AccountSettings {
     private func accept(_ account: AccountInfo) {
         info = account
         unavailable = false
-        preferences.fullAccess = account.fullAccess
-        preferences.expiresAt = account.expiry
+        reminderDate = .now
+        preferences.applyMembership(account, now: reminderDate)
         persist()
     }
 
@@ -163,12 +236,18 @@ private struct ScopedFeatures<Content: View>: View {
             .task(id: phase) {
                 guard phase == .active else { return }
                 now = .now
-                await settings.refresh()
+                settings.reminderDate = now
+                await settings.refreshOnReturn()
             }
             .task(id: settings.preferences.expiresAt) {
                 now = .now
                 guard let end = settings.preferences.expiresAt, end > now else { return }
-                do { try await Task.sleep(for: .seconds(end.timeIntervalSinceNow)) } catch { return }
+                while end > Date.now {
+                    let seconds = end.timeIntervalSinceNow
+                    let nextDay = seconds - max(0, ceil(seconds / 86400) - 1) * 86400
+                    do { try await Task.sleep(for: .seconds(max(0.1, nextDay))) } catch { return }
+                    settings.reminderDate = .now
+                }
                 now = .now
                 await settings.refresh()
             }

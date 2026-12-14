@@ -11,7 +11,10 @@ final class NutritionSurfacesTests: XCTestCase {
         let profile = app.buttons["tracker.tab.profile"]
         XCTAssertTrue(profile.waitForExistence(timeout: 8))
         profile.tap()
-        app.buttons["profile.activitySettings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["profile.account"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["profile.activitySettings"].exists)
+        app.openSettingsRow("profile.proSettings")
+        app.openSettingsRow("profile.activitySettings")
 
         let setting = app.switches["profile.nutritionActivity"]
         XCTAssertTrue(setting.waitForExistence(timeout: 8))
@@ -19,10 +22,16 @@ final class NutritionSurfacesTests: XCTestCase {
         XCTAssertTrue(control.exists)
         if setting.value as? String == "1" { control.tap() }
         XCTAssertEqual(setting.value as? String, "0")
+        let activate = app.buttons["profile.activateActivity"]
+        XCTAssertTrue(activate.waitForExistence(timeout: 5))
+        activate.tap()
+        XCTAssertEqual(setting.value as? String, "0")
         control.tap()
+        XCTAssertTrue(activate.waitForNonExistence(timeout: 5))
         XCTAssertEqual(setting.value as? String, "1")
         control.tap()
         XCTAssertEqual(setting.value as? String, "0")
+        XCTAssertTrue(activate.waitForExistence(timeout: 5))
     }
 
     @MainActor

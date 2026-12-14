@@ -30,9 +30,11 @@ struct TrackerProfile<Header: View>: View {
                 .navigationDestination(for: ProfileRoute.self) { route in
                     switch route {
                     case .account:
-                        ProfileAccountView(icon: TrackerProfileAssets.appIcon, email: email, onLogout: onLogin == nil ? signOut : nil, surfaces: nutritionSurfaces)
+                        if onLogin == nil {
+                            ProfileAccountView(icon: TrackerProfileAssets.appIcon, email: email, onLogout: signOut, surfaces: nutritionSurfaces)
+                        }
                     case .proSettings:
-                        TrackerProSettings()
+                        TrackerProSettings(activityEnabled: showsNutritionActivity || nutritionSurfaces.activityID != nil)
                     case .consents:
                         ConsentSettings()
                     case .cache:
@@ -42,12 +44,12 @@ struct TrackerProfile<Header: View>: View {
                             isEnabled: Binding(
                                 get: { showsNutritionActivity },
                                 set: { enabled in
-                                    nutritionSurfaces.resetActivityPreference()
+                                    nutritionSurfaces.setAutomatic(enabled)
                                     showsNutritionActivity = enabled
                                 }
                             ),
                             showsRoutine: features.routine,
-                            error: nutritionSurfaces.error
+                            surfaces: nutritionSurfaces
                         )
                     }
                 }
@@ -90,21 +92,8 @@ struct TrackerProfile<Header: View>: View {
                 }
             }
 
+            MembershipSection(dismissible: true)
             Section {
-                NavigationLink(value: ProfileRoute.proSettings) {
-                    ProfileSettingRow(title: "Функции", icon: "slider.horizontal.3", color: .blue)
-                }
-                .accessibilityIdentifier("profile.proSettings")
-                if features.fullAccess {
-                    NavigationLink(value: ProfileRoute.activitySettings) {
-                        ProfileSettingRow(title: "Эфир активности", icon: "waveform.path", color: ExpCalcStyle.green)
-                    }
-                    .accessibilityIdentifier("profile.activitySettings")
-                }
-                NavigationLink(value: ProfileRoute.cache) {
-                    ProfileSettingRow(title: "Использование памяти", icon: "internaldrive.fill", color: .indigo)
-                }
-                .accessibilityIdentifier("profile.cache")
                 Button(action: editGoals) {
                     ProfileSettingRow(title: "Цели", icon: "target", color: ExpCalcStyle.green, showsChevron: true)
                 }
@@ -117,23 +106,31 @@ struct TrackerProfile<Header: View>: View {
                     .buttonStyle(.plain)
                     Text(goalsError).expFont(.footnote).foregroundStyle(.secondary)
                 }
+            }
+            Section {
+                NavigationLink(value: ProfileRoute.proSettings) {
+                    ProfileSettingRow(title: "Функции", icon: "slider.horizontal.3", color: .blue)
+                }
+                .accessibilityIdentifier("profile.proSettings")
+                NavigationLink(value: ProfileRoute.cache) {
+                    ProfileSettingRow(title: "Использование памяти", icon: "internaldrive.fill", color: .indigo)
+                }
+                .accessibilityIdentifier("profile.cache")
+            }
+            Section {
                 Button { support = true } label: {
                     ProfileSettingRow(title: "Техподдержка", icon: "bubble.left.and.bubble.right.fill",
-                                      color: ExpCalcStyle.green, showsChevron: true)
+                                      color: .purple, showsChevron: true)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("profile.support")
-                if onLogin != nil {
-                    NavigationLink(value: ProfileRoute.account) {
-                        ProfileSettingRow(title: "Профиль гостя", icon: "person.fill", color: .gray)
-                    }
-                    .accessibilityIdentifier("profile.guestAccount")
-                }
                 NavigationLink(value: ProfileRoute.consents) {
                     ProfileSettingRow(title: "Документы и согласия", icon: "hand.raised.fill", color: .teal)
                 }
                 .accessibilityIdentifier("profile.consents")
-                if onLogin == nil {
+            }
+            if onLogin == nil {
+                Section {
                     Button(role: .destructive, action: signOut) {
                         ProfileSettingRow(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .red)
                     }
@@ -143,6 +140,7 @@ struct TrackerProfile<Header: View>: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(16)
         .contentMargins(.bottom, contentInset, for: .scrollContent)
         .contentMargins(.top, 0, for: .scrollContent)
     }
@@ -192,7 +190,7 @@ private struct ProfileAccountView: View {
                     draft = account.nickname
                     editing = true
                 } label: {
-                    Label("Изменить никнейм", systemImage: "pencil")
+                    ProfileSettingRow(title: "Изменить никнейм", icon: "pencil", color: .blue)
                 }
                 .tint(ExpCalcStyle.green)
                 .accessibilityIdentifier("account.nickname")
@@ -234,6 +232,7 @@ private struct ProfileAccountView: View {
             TextField("Никнейм", text: $draft).autocorrectionDisabled()
             Button("Сохранить") {
                 let value = name
+                editing = false
                 Task { await account.save(.name(value)) }
             }.disabled(name.isEmpty || name.count > 40 || name == account.nickname)
             Button("Отмена", role: .cancel) {}
@@ -329,23 +328,20 @@ private struct ConsentSettings: View {
     }
 }
 
-private struct ProfileSettingRow: View {
+struct ProfileSettingRow: View {
     let title: String
     let icon: String
     let color: Color
     var showsChevron = false
+    var status: String? = nil
 
     var body: some View {
         HStack(spacing: 13) {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 30, height: 30)
-                .background(color, in: .rect(cornerRadius: 7))
-                .accessibilityHidden(true)
+            SettingIcon(symbol: icon, color: color)
             Text(title)
                 .foregroundStyle(.primary)
             Spacer(minLength: 8)
+            if let status { Text(status).foregroundStyle(.secondary) }
             if showsChevron {
                 ExpSymbol("chevron.right", size: 13, weight: .semibold)
                     .foregroundStyle(.tertiary)

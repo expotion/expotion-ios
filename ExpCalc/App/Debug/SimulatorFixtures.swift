@@ -140,6 +140,7 @@ private final class FixtureStore: @unchecked Sendable {
                 accounts[user.id] = nil
                 return (200, Data(#"{"ok":true}"#.utf8))
             case ("GET", "/api/account"), ("PATCH", "/api/account"):
+                if ProcessInfo.processInfo.arguments.contains("-missingProfileFixture") { return (404, Data()) }
                 let id = request.value(forHTTPHeaderField: "x-user-id") ?? "simulator"
                 let limited = ProcessInfo.processInfo.arguments.contains("-expiredFeatureFixture")
                 var values: [String: Any] = accounts[id] ?? [

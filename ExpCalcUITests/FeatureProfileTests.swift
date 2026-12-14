@@ -1,5 +1,16 @@
 import XCTest
 
+extension XCUIApplication {
+    @MainActor
+    func openSettingsRow(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = buttons[identifier].firstMatch
+        // The membership card can push subsequent sections below the fold.
+        if !row.waitForExistence(timeout: 2) || !row.isHittable { swipeUp() }
+        XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5), file: file, line: line)
+        row.tap()
+    }
+}
+
 final class FeatureProfileTests: XCTestCase {
     @MainActor
     private func profile(expired: Bool = false) -> XCUIApplication {
@@ -11,7 +22,7 @@ final class FeatureProfileTests: XCTestCase {
         let tab = app.tabBars.buttons["Профиль"]
         XCTAssertTrue(tab.waitForExistence(timeout: 8))
         tab.tap()
-        XCTAssertTrue(app.buttons["profile.proSettings"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["profile.account"].waitForExistence(timeout: 8))
         return app
     }
 
@@ -47,7 +58,9 @@ final class FeatureProfileTests: XCTestCase {
         field.tap()
         let erase = String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Expotion юнит".count)
         field.typeText(erase + "Orbit")
-        alert.buttons["Сохранить"].tap()
+        let save = alert.buttons["Сохранить"]
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        save.tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         XCTAssertTrue(showsName("Orbit", in: app))
         let delete = app.buttons["profile.deleteAccount"]
@@ -68,22 +81,82 @@ final class FeatureProfileTests: XCTestCase {
     }
 
     @MainActor
+    func testMembershipDismissalOnlyHidesProfileCard() {
+        let app = profile()
+        let dismiss = app.buttons["membership.dismiss"]
+        let verify = app.buttons["membership.verify"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 5))
+        XCTAssertTrue(verify.exists)
+        XCTAssertFalse(app.buttons["profile.activitySettings"].exists)
+        capture(app, "Профиль с карточкой доступа")
+        dismiss.tap()
+        XCTAssertTrue(verify.waitForNonExistence(timeout: 5))
+        capture(app, "Профиль после закрытия карточки")
+
+        app.openSettingsRow("profile.proSettings")
+        XCTAssertTrue(verify.waitForExistence(timeout: 5))
+        XCTAssertFalse(dismiss.exists)
+        capture(app, "Функции с карточкой доступа")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["profile.account"].waitForExistence(timeout: 5))
+        XCTAssertFalse(verify.exists)
+        app.tabBars.buttons["Дневник"].tap()
+        app.tabBars.buttons["Профиль"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["profile.account"].waitForExistence(timeout: 5))
+        XCTAssertFalse(dismiss.exists)
+        XCTAssertFalse(verify.exists)
+    }
+
+    @MainActor
+    func testLocalTrialWithoutProfile() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-guestLoginFixture", "-guestLoginSuite", UUID().uuidString,
+                               "-expcalc.proMode", "YES", "-missingProfileFixture"]
+        app.launch()
+        let tab = app.buttons["tracker.tab.profile"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10))
+        tab.tap()
+        XCTAssertTrue(app.buttons["profile.login"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["membership.verify"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["30"].exists || app.otherElements["Осталось дней"].exists)
+        capture(app, "Локальный отсчёт")
+        app.swipeUp()
+        XCTAssertFalse(app.buttons["profile.guestAccount"].exists)
+        XCTAssertFalse(app.staticTexts["Профиль гостя"].exists)
+    }
+
+    @MainActor
     func testWeightAndVoiceCanBeDisabledIndependently() {
         let app = profile()
         XCTAssertTrue(app.tabBars.buttons["Дашборд"].exists)
-        app.buttons["profile.proSettings"].tap()
-        let mode = app.switches["tracker.proMode"].firstMatch
-        XCTAssertTrue(mode.waitForExistence(timeout: 5))
+        app.openSettingsRow("profile.proSettings")
+        XCTAssertTrue(app.buttons["feature.search"].waitForExistence(timeout: 5))
         capture(app, "Функции")
-        for id in ["feature.weight", "feature.voice"] {
+        app.openSettingsRow("feature.weight")
+        func flip(_ id: String) {
             let row = app.switches[id].firstMatch
-            if !row.isHittable { app.swipeUp() }
             XCTAssertTrue(row.waitForExistence(timeout: 5))
-            XCTAssertEqual(row.value as? String, "1")
+            if !row.isHittable { app.swipeUp() }
+            let value = row.value as? String
             let toggle = row.switches.firstMatch
             (toggle.exists ? toggle : row).tap()
-            XCTAssertEqual(row.value as? String, "0")
+            XCTAssertEqual(row.value as? String, value == "1" ? "0" : "1")
         }
+        flip("feature.timedWeight")
+        capture(app, "Замеры по часам")
+        flip("feature.weight")
+        XCTAssertFalse(app.switches["feature.timedWeight"].firstMatch.isEnabled)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["feature.weight"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        for id in ["routine", "voice", "barcode", "recipes", "products", "widgets"] {
+            XCTAssertTrue(app.switches["feature." + id].firstMatch.waitForExistence(timeout: 5))
+        }
+        flip("feature.voice")
+        flip("feature.widgets")
+        capture(app, "Переключатели")
+        flip("feature.widgets")
         app.navigationBars.buttons.firstMatch.tap()
         let diary = app.tabBars.buttons["Дневник"]
         XCTAssertTrue(diary.waitForExistence(timeout: 5))
@@ -100,19 +173,16 @@ final class FeatureProfileTests: XCTestCase {
     func testExpiredTrialKeepsDiaryAndClassicSearch() {
         let app = profile(expired: true)
         XCTAssertTrue(app.tabBars.buttons["Дашборд"].waitForNonExistence(timeout: 5))
-        app.buttons["profile.proSettings"].tap()
-        let basic = app.staticTexts["Базовый доступ"]
-        XCTAssertTrue(basic.waitForExistence(timeout: 5))
+        app.openSettingsRow("profile.proSettings")
+        XCTAssertTrue(app.buttons["membership.verify"].waitForExistence(timeout: 5))
         capture(app, "Базовый доступ")
-        let telegram = app.textFields["feature.telegram"]
-        telegram.tap()
-        telegram.typeText("orbit_test")
-        let save = app.buttons["Сохранить"]
-        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-        save.tap()
-        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(basic.exists)
-        XCTAssertFalse(app.buttons["Расширенный"].isEnabled)
+        app.openSettingsRow("feature.search")
+        let quick = app.buttons["feature.search.quick"]
+        XCTAssertTrue(quick.waitForExistence(timeout: 5))
+        XCTAssertFalse(quick.isEnabled)
+        XCTAssertTrue(app.buttons["feature.search.regular"].isSelected)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["feature.search"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
         app.tabBars.buttons["Дневник"].tap()
         app.buttons["meal.add.breakfast"].tap()
@@ -130,7 +200,7 @@ final class FeatureProfileTests: XCTestCase {
     @MainActor
     func testRevokeAndRestoreConsent() {
         let app = profile()
-        app.buttons["profile.consents"].tap()
+        app.openSettingsRow("profile.consents")
         let row = app.switches["consent.privacy"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         capture(app, "Согласия")
@@ -148,7 +218,7 @@ final class FeatureProfileTests: XCTestCase {
     @MainActor
     func testSupportSheet() {
         let app = profile()
-        app.buttons["profile.support"].tap()
+        app.openSettingsRow("profile.support")
         let close = app.buttons["support.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 6))
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 8))
