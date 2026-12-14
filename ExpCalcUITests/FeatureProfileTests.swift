@@ -108,6 +108,27 @@ final class FeatureProfileTests: XCTestCase {
     }
 
     @MainActor
+    func testTelegramGuestReturn() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-guestLoginFixture", "-guestLoginSuite", UUID().uuidString,
+                               "-expcalc.proMode", "YES"]
+        app.launch()
+        let tab = app.buttons["tracker.tab.profile"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10))
+        tab.tap()
+        let login = app.buttons["profile.login"]
+        XCTAssertTrue(login.waitForExistence(timeout: 5))
+        let code = String(repeating: "A", count: 43)
+        app.open(try XCTUnwrap(URL(string: "expotion-dev://telegram-login?code=" + code)))
+        XCTAssertTrue(login.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(tab.waitForExistence(timeout: 10))
+        tab.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["profile.account"].waitForExistence(timeout: 8))
+        XCTAssertFalse(login.exists)
+    }
+
+    @MainActor
     func testLocalTrialWithoutProfile() {
         continueAfterFailure = false
         let app = XCUIApplication()

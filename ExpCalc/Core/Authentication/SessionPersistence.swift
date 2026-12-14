@@ -5,6 +5,7 @@ struct StoredDiarySession: Codable {
     var guestToken: String?
     var auth: AuthSession?
     var verifyingEmail: String?
+    var telegramCode: String?
     var waterSource: String?
     // Persisted with a fresh guest after the server confirms deletion.
     var deletedOwner: String?
@@ -61,7 +62,7 @@ struct SessionPersistence: SessionPersisting {
         guard let installation = defaults.string(forKey: prefix + ".installation"),
               let data = try? SessionVault(service: prefix + ".session." + installation).load(),
               let saved = try? JSONDecoder().decode(StoredDiarySession.self, from: data),
-              saved.waterSource == nil else { return nil }
+              saved.waterSource == nil, saved.telegramCode == nil else { return nil }
         return saved.auth
     }
 

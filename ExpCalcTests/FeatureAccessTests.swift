@@ -109,3 +109,42 @@ extension FeatureAccessTests {
         #expect(restored.preferences.effective(at: end).fullAccess)
     }
 }
+
+extension FeatureAccessTests {
+    @MainActor @Test func unsubscribeRestoresExactServerBalanceAcrossCyclesAndOfflineLaunch() async throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let offline = HTTPConnectionEvents(isOffline: { true }, failed: { _, _ in })
+        let api = APIClient(context: RepositoryContext(session: HTTPSession(), connection: offline))
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let key = "expotion.features." + AccountSettings(api: api, defaults: defaults, now: now).scope
+        var access = FeatureAccess()
+        func response(member: Bool, seconds: TimeInterval) -> AccountInfo {
+            AccountInfo(nickname: "Test", telegramUsername: nil,
+                        trialEndsAt: now.addingTimeInterval(seconds).ISO8601Format(),
+                        telegramVerified: member, termsAccepted: true, personalDataAccepted: true,
+                        fullAccess: member || seconds > 0)
+        }
+        for remaining in [7 * 86400 + 45, 45, 0] {
+            access.applyMembership(response(member: true, seconds: 0), now: now)
+            now.addTimeInterval(60 * 86400)
+            #expect(access.expiresAt == nil)
+            #expect(access.effective(at: now).fullAccess)
+            let seconds = TimeInterval(remaining)
+            let end = now.addingTimeInterval(seconds)
+            access.applyMembership(response(member: false, seconds: seconds), now: now)
+            #expect(access.expiresAt == end)
+            #expect(access.dismissedTrial == nil)
+            #expect(access.effective(at: now).fullAccess == (remaining > 0))
+            #expect(!access.effective(at: end).fullAccess)
+            try defaults.set(JSONEncoder().encode(access), forKey: key)
+            let restored = AccountSettings(api: api, defaults: defaults, now: now)
+            await restored.refresh()
+            #expect(restored.preferences.expiresAt == end)
+            #expect(!restored.preferences.effective(at: end).fullAccess)
+            access.dismissedTrial = TrialReminder(end: end, now: now).marker
+            now.addTimeInterval(max(0, seconds - 45))
+        }
+    }
+}

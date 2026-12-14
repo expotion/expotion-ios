@@ -40,9 +40,28 @@ struct MembershipSection: View {
     @Environment(AccountSettings.self) private var account
     @Environment(\.openURL) private var openURL
     @State private var failure: String?
+    private static let telegramBlue = Color(red: 0, green: 136 / 255, blue: 204 / 255)
 
     var body: some View {
-        if let end = account.preferences.expiresAt {
+        if !dismissible, let info = account.info, info.telegramVerified,
+           let enabled = info.telegramLoginEnabled {
+            Section {
+                if enabled {
+                    telegramRow("Вход через Telegram", status: "Вкл.")
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("membership.loginEnabled")
+                } else {
+                    Button(action: openBot) {
+                        telegramRow(account.linking ? "Открываем бота…" : "Разрешить вход через Telegram")
+                    }
+                    .disabled(account.linking)
+                    .accessibilityHint("Открывает бота Expotion для подтверждения входа")
+                    .accessibilityIdentifier("membership.enableLogin")
+                }
+            } footer: {
+                if !enabled, let failure { Text(failure).foregroundStyle(.red) }
+            }
+        } else if let end = account.preferences.expiresAt {
             let reminder = TrialReminder(end: end, now: account.reminderDate)
             if !dismissible || reminder.marker != account.preferences.dismissedTrial {
                 Section {
@@ -112,22 +131,10 @@ struct MembershipSection: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.tint(Color(red: 0, green: 136 / 255, blue: 204 / 255)).interactive(), in: .capsule)
+            .glassEffect(.regular.tint(Self.telegramBlue).interactive(), in: .capsule)
             .accessibilityHint("Открывает группу Expotion в Telegram")
             .accessibilityIdentifier("membership.join")
-            Button {
-                failure = nil
-                Task {
-                    do {
-                        let link = try await account.telegramLink()
-                        guard !Task.isCancelled else { return }
-                        account.waitingForTelegram = true
-                        open(link.deepLink, fallback: link.url)
-                    } catch {
-                        failure = "Не удалось получить ссылку. Попробуйте ещё раз."
-                    }
-                }
-            } label: {
+            Button(action: openBot) {
                 Text(account.linking ? "Открываем бота…" : "Проверить")
                     .expFont(.headline).frame(maxWidth: .infinity, minHeight: 48).contentShape(Capsule())
             }
@@ -139,6 +146,35 @@ struct MembershipSection: View {
         }
         .expFont(.subheadline)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func telegramRow(_ title: String, status: String? = nil) -> some View {
+        HStack(spacing: 13) {
+            Image("TelegramMark")
+                .resizable().scaledToFit().frame(width: 18, height: 18)
+                .frame(width: 30, height: 30)
+                .background(Self.telegramBlue.gradient, in: .rect(cornerRadius: 7))
+                .accessibilityHidden(true)
+            Text(title).foregroundStyle(.primary)
+            Spacer(minLength: 0)
+            if let status { Text(status).foregroundStyle(.secondary) }
+        }
+        .frame(minHeight: 33)
+        .contentShape(Rectangle())
+    }
+
+    private func openBot() {
+        failure = nil
+        Task {
+            do {
+                let link = try await account.telegramLink()
+                guard !Task.isCancelled else { return }
+                account.waitingForTelegram = true
+                open(link.deepLink, fallback: link.url)
+            } catch {
+                failure = "Не удалось получить ссылку. Попробуйте ещё раз."
+            }
+        }
     }
 
     private func open(_ url: URL, fallback: URL) {

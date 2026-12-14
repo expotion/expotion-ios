@@ -311,3 +311,82 @@ struct DiarySessionTests {
         }
     }
 }
+
+extension DiarySessionTests {
+    @Test func telegramReturnRequiresExactSchemeAndOneCode() throws {
+        let router = TelegramLogin()
+        let code = String(repeating: "A", count: 43)
+        let url = try #require(URL(string: "expotion-dev://telegram-login?code=" + code))
+        for raw in ["expotion://telegram-login?code=" + code, url.absoluteString + "&code=" + code,
+                    url.absoluteString + "#extra", "expotion-dev://telegram-login?code=short"] {
+            #expect(!router.open(try #require(URL(string: raw))))
+        }
+        #expect(router.open(url))
+        #expect(router.take() == code)
+        #expect(router.take() == nil)
+    }
+
+    @Test func telegramGuestMergeSurvivesRestartAndLostResponse() async throws {
+        for mode in ["A", "R"] {
+            try await isolated { make, defaults in
+                let session = make()
+                await session.start()
+                let source = try #require(session.userID)
+                let day = "2026-12-14"
+                let guest = WaterKeys(userID: source).entries(dayKey: day)
+                let account = WaterKeys(userID: "fixture-account").entries(dayKey: day)
+                let existing = WaterEntry(milliliters: 500, hour: 10, minute: 5)
+                let new = WaterEntry(milliliters: 250, hour: 11, minute: 5)
+                defaults.set(try JSONEncoder().encode([existing]), forKey: account)
+                defaults.set(try JSONEncoder().encode([new]), forKey: guest)
+                await session.verifyTelegram(String(repeating: mode, count: 43))
+                if mode == "A" { #expect(session.account?.id == "fixture-account") }
+                let resumed = make()
+                await resumed.start()
+                #expect(resumed.account?.id == "fixture-account")
+                #expect(!resumed.canRetryGuest)
+                let reopened = make()
+                await reopened.start()
+                #expect(reopened.userID == "fixture-account")
+                let data = try #require(defaults.data(forKey: account))
+                let drinks = try JSONDecoder().decode([WaterEntry].self, from: data)
+                #expect(drinks.map(\.id) == [existing.id, new.id])
+            }
+        }
+    }
+
+    @Test func telegramConflictAndOptInKeepOriginalSession() async throws {
+        try await isolated { make, _ in
+            let session = make()
+            await session.start()
+            let revision = session.revision
+            for mode in ["X", "L"] {
+                await session.verifyTelegram(String(repeating: mode, count: 43))
+                #expect(session.revision == revision)
+                #expect(session.telegramNotice != nil)
+                #expect(session.current != nil)
+            }
+            try await session.verify("qa@example.invalid", "012345")
+            let signedIn = session.revision
+            await session.verifyTelegram(String(repeating: "L", count: 43))
+            #expect(session.revision == signedIn)
+            #expect(session.account?.email == "qa@example.invalid")
+        }
+    }
+
+    @Test func telegramRestoresLinkedGuestAndRenewsIt() async throws {
+        try await isolated { make, _ in
+            let session = make()
+            await session.start()
+            await session.verifyTelegram(String(repeating: "G", count: 43))
+            #expect(session.account == nil)
+            #expect(session.userID == "guest-abcdef012345")
+            let client = try #require(session.current)
+            try await client.authRepository.logout()
+            let resumed = make()
+            await resumed.start()
+            #expect(resumed.userID == "guest-abcdef012345")
+            #expect(resumed.account == nil)
+        }
+    }
+}
