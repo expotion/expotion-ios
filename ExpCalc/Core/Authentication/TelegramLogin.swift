@@ -31,12 +31,19 @@ final class TelegramLogin {
 
 enum TelegramVerification: Decodable, Sendable {
     case linked
+    case requiresEmailVerification
     case signedIn(AuthSession, guestToken: String?)
 
-    private enum Keys: CodingKey { case linked, user, sessionToken, isGuest, guestToken }
+    private enum Keys: CodingKey { case linked, requiresEmailVerification, user, sessionToken, isGuest, guestToken }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)
+        if try values.decodeIfPresent(Bool.self, forKey: .requiresEmailVerification) == true {
+            guard !values.contains(.sessionToken), !values.contains(.user), !values.contains(.guestToken),
+                  try values.decodeIfPresent(Bool.self, forKey: .linked) != true else { throw APIError.invalidResponse }
+            self = .requiresEmailVerification
+            return
+        }
         if try values.decodeIfPresent(Bool.self, forKey: .linked) == true {
             guard !values.contains(.sessionToken), !values.contains(.user) else { throw APIError.invalidResponse }
             self = .linked

@@ -27,6 +27,7 @@ final class DiarySession {
 
     private var loading = false
     private(set) var telegramBusy = false
+    var telegramEmailRequired = false
     var telegramNotice: String?
     private var authenticating = false
     private var deleting = false
@@ -257,6 +258,12 @@ final class DiarySession {
             return
         }
         switch result {
+        case .requiresEmailVerification:
+            var restored = state
+            restored.telegramCode = nil
+            try persist(restored)
+            telegramEmailRequired = state.guestToken != nil
+            telegramNotice = "Для восстановления прежнего дневника введите почту, с которой входили в Expotion, и подтвердите код из письма."
         case .linked:
             var linked = state
             linked.telegramCode = nil

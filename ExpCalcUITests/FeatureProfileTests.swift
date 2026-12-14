@@ -113,6 +113,7 @@ final class FeatureProfileTests: XCTestCase {
         let app = profile(verified: true)
         app.openSettingsRow("profile.proSettings")
         XCTAssertTrue(app.buttons["feature.search"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["membership.recheck"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["membership.enableLogin"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["membership.loginEnabled"].exists)
         XCTAssertFalse(app.buttons["membership.verify"].exists)

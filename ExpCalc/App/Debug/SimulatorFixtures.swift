@@ -167,6 +167,7 @@ private final class FixtureStore: @unchecked Sendable {
                 let receipt = header + code + (body["guestToken"] ?? "")
                 if let saved = telegramReceipts[receipt] { return (200, saved) }
                 guard let source = sessions[header] else { return (401, Data()) }
+                if mode == "E" { return (200, Data(#"{"requiresEmailVerification":true}"#.utf8)) }
                 if mode == "L" { return (200, Data(#"{"linked":true}"#.utf8)) }
                 guard let token = body["guestToken"], source.id == "guest-" + String(token.prefix(12)),
                       "AGR".contains(mode) else { return (409, Data()) }

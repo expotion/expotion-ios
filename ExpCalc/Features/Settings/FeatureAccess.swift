@@ -65,6 +65,7 @@ struct AccountInfo: Decodable, Sendable {
     let telegramUsername: String?
     let trialEndsAt: String
     let telegramVerified: Bool
+    var telegramLoginEnabled: Bool?
     var telegramCheckPending: Bool?
     let termsAccepted: Bool
     let personalDataAccepted: Bool

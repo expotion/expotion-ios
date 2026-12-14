@@ -43,7 +43,19 @@ struct MembershipSection: View {
     private static let telegramBlue = Color(red: 0, green: 136 / 255, blue: 204 / 255)
 
     var body: some View {
-        if let end = account.preferences.expiresAt {
+        if !dismissible, account.info?.telegramVerified == true,
+           account.info?.telegramLoginEnabled == false {
+            Section {
+                Button(action: openBot) {
+                    Label(account.linking ? "Открываем бота…" : "Проверить подписку в Telegram",
+                          systemImage: "paperplane.fill")
+                }
+                .disabled(account.linking)
+                .accessibilityIdentifier("membership.recheck")
+            } footer: {
+                if let failure { Text(failure).foregroundStyle(.red) }
+            }
+        } else if let end = account.preferences.expiresAt {
             let reminder = TrialReminder(end: end, now: account.reminderDate)
             if !dismissible || reminder.marker != account.preferences.dismissedTrial {
                 Section {

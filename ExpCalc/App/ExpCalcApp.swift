@@ -122,8 +122,11 @@ private struct SessionView: View {
             Task { await session.verifyTelegram(code) }
         }
         .alert("Telegram", isPresented: Binding(get: { session.telegramNotice != nil }, set: {
-            if !$0 { session.telegramNotice = nil }
+            if !$0 { session.telegramNotice = nil; session.telegramEmailRequired = false }
         })) {
+            if session.telegramEmailRequired {
+                Button("Войти по почте") { login = true }
+            }
             Button("Закрыть", role: .cancel) {}
         } message: { Text(session.telegramNotice ?? "") }
         .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
