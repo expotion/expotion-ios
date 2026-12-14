@@ -22,6 +22,15 @@ struct AccountSnapshotStore<State: Codable> {
     private let prefix: String
     private let options: Data.WritingOptions
     private var snapshots: [URL: State] = [:]
+    private var retired = Set<URL>()
+
+    mutating func retire(_ api: any StorageIdentity) throws {
+        let url = try file(api)
+        retired.insert(url)
+        snapshots[url] = nil
+        do { try FileManager.default.removeItem(at: url) }
+        catch CocoaError.fileNoSuchFile {}
+    }
 
     init(directory: URL, prefix: String, protection: Data.WritingOptions = .completeFileProtection) {
         self.directory = directory
@@ -35,6 +44,8 @@ struct AccountSnapshotStore<State: Codable> {
     }
 
     mutating func read(_ file: URL, default initial: @autoclosure () -> State) throws -> State {
+        // A sync task may resume after deletion and still hold the old queue.
+        guard !retired.contains(file) else { throw CancellationError() }
         if let snapshot = snapshots[file] { return snapshot }
         let data: Data
         do {
@@ -48,6 +59,7 @@ struct AccountSnapshotStore<State: Codable> {
     }
 
     mutating func save(_ state: State, to file: URL) throws {
+        guard !retired.contains(file) else { throw CancellationError() }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(state).write(to: file, options: options)
         snapshots[file] = state

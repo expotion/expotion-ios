@@ -41,6 +41,9 @@ struct ChooseHomePage: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
+        let data = HomeData.load()?.rolled(to: .now)
+        guard page != .weight || data?.allowsWeight == true,
+              page != .routine || data?.allowsRoutine == true else { throw CancellationError() }
         HomeSelectionStore(key: key).choose(page)
         WidgetCenter.shared.reloadTimelines(ofKind: HomeDiaryWidget.kind)
         return .result()
@@ -60,6 +63,7 @@ struct ChooseWeightPeriod: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
+        guard HomeData.load()?.rolled(to: .now).allowsWeight == true else { throw CancellationError() }
         HomeSelectionStore(key: key).choosePeriod(selection)
         WidgetCenter.shared.reloadTimelines(ofKind: HomeDiaryWidget.kind)
         return .result()

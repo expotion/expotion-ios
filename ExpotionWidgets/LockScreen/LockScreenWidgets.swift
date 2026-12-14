@@ -30,8 +30,12 @@ struct AddMealWidget: Widget {
 
 struct BarcodeWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "expotion.lock.barcode", provider: NutritionTimeline()) { _ in
-            CircularShortcut(symbol: "barcode.viewfinder", title: "Сканер штрихкода", action: .barcode)
+        StaticConfiguration(kind: "expotion.lock.barcode", provider: NutritionTimeline()) { entry in
+            if entry.nutrition.features?.barcode == false {
+                CircularShortcut(symbol: "magnifyingglass", title: "Поиск продукта", action: .meal)
+            } else {
+                CircularShortcut(symbol: "barcode.viewfinder", title: "Сканер штрихкода", action: .barcode)
+            }
         }
         .configurationDisplayName("Сканер штрихкода")
         .description("Открывает камеру для сканирования штрихкода продукта.")
@@ -62,11 +66,17 @@ struct RoutineWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: Self.kind, provider: NutritionTimeline()) { entry in
-            RoutineGoalList(titles: entry.nutrition.upcomingRoutines ?? [], compact: true)
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .containerBackground(for: .widget) { Color.clear }
-                .widgetURL(NutritionShortcut.routine.url)
+            if entry.nutrition.features?.routine == false {
+                NutritionCard(nutrition: entry.nutrition, compact: true)
+                    .containerBackground(for: .widget) { Color.clear }
+                    .widgetURL(NutritionShortcut.diary.url)
+            } else {
+                RoutineGoalList(titles: entry.nutrition.upcomingRoutines ?? [], compact: true)
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .containerBackground(for: .widget) { Color.clear }
+                    .widgetURL(NutritionShortcut.routine.url)
+            }
         }
         .configurationDisplayName("Цели рутины")
         .description("Показывает до трёх ближайших незакрытых целей и открывает рутину.")

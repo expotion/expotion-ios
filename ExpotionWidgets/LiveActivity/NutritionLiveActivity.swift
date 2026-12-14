@@ -3,13 +3,17 @@ import SwiftUI
 import WidgetKit
 
 struct NutritionLiveActivity: Widget {
+    private func current(_ snapshot: NutritionSnapshot) -> NutritionSnapshot {
+        var current = Calendar.current.isDateInToday(snapshot.day) ? snapshot : .empty
+        current.features = snapshot.features?.at(.now)
+        return current
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: NutritionActivityAttributes.self) { context in
-            NutritionLiveActivityCard(
-                nutrition: Calendar.current.isDateInToday(context.state.day) ? context.state : .empty
-            )
-            .activitySystemActionForegroundColor(.primary)
-            .widgetURL(NutritionShortcut.diary.url)
+            NutritionLiveActivityCard(nutrition: current(context.state))
+                .activitySystemActionForegroundColor(.primary)
+                .widgetURL(NutritionShortcut.diary.url)
         } dynamicIsland: { _ in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.center) { EmptyView() }

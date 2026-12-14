@@ -10,6 +10,13 @@ struct AuthRepository: Sendable {
         return response.user
     }
 
+    func deleteAccount() async throws {
+        guard userID?.isEmpty == false else { throw APIError.invalidRequest }
+        struct Response: Decodable { let ok: Bool }
+        let response: Response = try await http.send("account", method: "DELETE")
+        guard response.ok else { throw APIError.invalidResponse }
+    }
+
     func logout() async throws {
         struct Response: Decodable { let ok: Bool }
         let response: Response = try await http.send("auth/logout", method: "POST")

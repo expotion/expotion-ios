@@ -2,7 +2,8 @@ import ExpotionDesign
 import SwiftUI
 
 struct WeightEditorView: View {
-    @AppStorage("expcalc.proMode") private var isProMode = false
+    @Environment(\.featureAccess) private var features
+    private var isProMode: Bool { features.expert }
     private let weights: any WeightReading & WeightWriting
     private let onSaved: () -> Void
     private let didSave: ((Weight) -> Void)?

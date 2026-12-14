@@ -27,7 +27,7 @@ private struct QuickHomeProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<HomeEntry>) -> Void) {
         let now = Date.now
         let next = WidgetSchedule.nextDay(after: now)
-        completion(Timeline(entries: [now, next].map { content.entry(at: $0, preview: false) }, policy: .after(next)))
+        completion(Timeline(entries: WidgetSchedule.includingExpiry([now, next]).map { content.entry(at: $0, preview: false) }, policy: .after(next)))
     }
 }
 

@@ -17,6 +17,10 @@ actor OfflineRecipes {
     private var snapshots: AccountSnapshotStore<State>
     private var syncing = Set<URL>()
 
+    func retire(_ api: any StorageIdentity) throws {
+        try snapshots.retire(api)
+    }
+
     init(directory: URL = .applicationSupportDirectory) {
         snapshots = AccountSnapshotStore(directory: directory, prefix: "offline-recipes")
     }

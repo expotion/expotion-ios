@@ -1,0 +1,176 @@
+import SwiftUI
+
+struct FeatureAccess: Codable, Equatable, Sendable {
+    var expert = false
+    var weight = true
+    var routine = false
+    var voice = true
+    var barcode = true
+    var products = true
+    var recipes = true
+    var advancedSearch = true
+    var fullAccess = true
+    var expiresAt: Date?
+
+    func effective(at date: Date) -> Self {
+        guard fullAccess, expiresAt.map({ date < $0 }) ?? true else {
+            return Self(expert: false, weight: false, routine: false, voice: false,
+                        barcode: false, products: false, recipes: false, advancedSearch: false,
+                        fullAccess: false, expiresAt: expiresAt)
+        }
+        return self
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var featureAccess = FeatureAccess()
+}
+
+struct AccountInfo: Decodable, Sendable {
+    let nickname: String
+    let telegramUsername: String?
+    let trialEndsAt: String
+    let telegramVerified: Bool
+    let termsAccepted: Bool
+    let personalDataAccepted: Bool
+    let fullAccess: Bool
+
+    var expiry: Date? {
+        guard !telegramVerified else { return nil }
+        return (try? Date(trialEndsAt, strategy: .iso8601.time(includingFractionalSeconds: true)))
+            ?? (try? Date(trialEndsAt, strategy: .iso8601))
+    }
+}
+
+enum AccountChange: Encodable, Sendable {
+    case name(String), telegram(String?), terms(Bool), processing(Bool)
+    enum Key: String, CodingKey { case nickname, telegramUsername, termsAccepted, personalDataAccepted }
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: Key.self)
+        switch self {
+        case .name(let name): try values.encode(name, forKey: .nickname)
+        case .telegram(let username): try values.encode(username, forKey: .telegramUsername)
+        case .terms(let accepted): try values.encode(accepted, forKey: .termsAccepted)
+        case .processing(let accepted): try values.encode(accepted, forKey: .personalDataAccepted)
+        }
+    }
+}
+
+@Observable @MainActor
+final class AccountSettings {
+    private let api: APIClient
+    let scope: String
+    private var key: String { "expotion.features." + scope }
+    private(set) var info: AccountInfo?
+    private(set) var saving = false
+    private(set) var unavailable = false
+    private(set) var preferences: FeatureAccess
+    private var revision = 0
+    var deleting = false
+
+    func beginDeletion() {
+        revision += 1
+        deleting = true
+    }
+    var error: String?
+    var nickname: String { info?.nickname ?? "Expotion юнит" }
+
+    init(api: APIClient) {
+        self.api = api
+        scope = api.cacheEnvironment + "." + (api.userID ?? "guest")
+        let defaults = UserDefaults.standard
+        let legacy = defaults.bool(forKey: "expcalc.proMode")
+        let cached = defaults.data(forKey: "expotion.features." + scope)
+        preferences = cached.flatMap { try? JSONDecoder().decode(FeatureAccess.self, from: $0) }
+            ?? FeatureAccess(expert: legacy, routine: legacy)
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(preferences) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    func set(_ path: WritableKeyPath<FeatureAccess, Bool>, _ value: Bool) {
+        guard preferences.effective(at: .now).fullAccess else { return }
+        preferences[keyPath: path] = value
+        persist()
+    }
+
+    private func accept(_ account: AccountInfo) {
+        info = account
+        unavailable = false
+        preferences.fullAccess = account.fullAccess
+        preferences.expiresAt = account.expiry
+        persist()
+    }
+
+    func refresh() async {
+        guard !saving, !deleting else { return }
+        revision += 1
+        let current = revision
+        do {
+            let response: AccountInfo = try await api.authRepository.http.send("account")
+            guard current == revision, !Task.isCancelled else { return }
+            accept(response)
+        } catch {
+            if current == revision && !Task.isCancelled { unavailable = true }
+        }
+    }
+
+    @discardableResult
+    func save(_ change: AccountChange) async -> Bool {
+        guard !saving, !deleting else { return false }
+        saving = true
+        revision += 1
+        defer { saving = false }
+        do {
+            let response: AccountInfo = try await api.authRepository.http.sendJSON("account", method: "PATCH", body: change)
+            accept(response)
+            return true
+        } catch {
+            self.error = ConnectionRegion.inlineMessage(for: error)
+            return false
+        }
+    }
+}
+
+struct FeatureContainer<Content: View>: View {
+    let api: APIClient
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        ScopedFeatures(api: api, content: content)
+            .id(api.cacheEnvironment + "." + (api.userID ?? "guest"))
+    }
+}
+
+private struct ScopedFeatures<Content: View>: View {
+    @State private var settings: AccountSettings
+    @State private var now = Date.now
+    @Environment(\.scenePhase) private var phase
+    let content: () -> Content
+
+    init(api: APIClient, content: @escaping () -> Content) {
+        _settings = State(initialValue: AccountSettings(api: api))
+        self.content = content
+    }
+
+    var body: some View {
+        content()
+            .disabled(settings.deleting)
+            .environment(settings)
+            .environment(\.featureAccess, settings.preferences.effective(at: now))
+            .task(id: phase) {
+                guard phase == .active else { return }
+                now = .now
+                await settings.refresh()
+            }
+            .task(id: settings.preferences.expiresAt) {
+                now = .now
+                guard let end = settings.preferences.expiresAt, end > now else { return }
+                do { try await Task.sleep(for: .seconds(end.timeIntervalSinceNow)) } catch { return }
+                now = .now
+                await settings.refresh()
+            }
+    }
+}

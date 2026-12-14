@@ -24,7 +24,9 @@ struct NutritionCard: View {
             .frame(maxWidth: .infinity)
 
             VStack(spacing: compact ? 4 : 7) {
-                shortcut(.barcode, symbol: "barcode.viewfinder", title: "Штрихкод")
+                if nutrition.features?.barcode != false {
+                    shortcut(.barcode, symbol: "barcode.viewfinder", title: "Штрихкод")
+                }
                 shortcut(.meal, symbol: "plus", title: "Добавить приём")
             }
         }

@@ -2,6 +2,7 @@ import ExpotionDesign
 import SwiftUI
 
 struct TrackerComposer<Field: View>: View {
+    @Environment(\.featureAccess) private var features
     var identifierPrefix = "tracker"
     var fadesAtKeyboard = false
     var showsQuickActions = true
@@ -16,10 +17,14 @@ struct TrackerComposer<Field: View>: View {
 
     private let controlSize = ExpCalcStyle.searchControlSize
 
+    private var hasMenuActions: Bool {
+        features.weight || features.recipes || features.products || features.voice || features.barcode
+    }
+
     var body: some View {
         GlassEffectContainer(spacing: ExpCalcStyle.composerSpacing) {
             HStack(spacing: ExpCalcStyle.composerSpacing) {
-                if showsQuickActions {
+                if showsQuickActions && hasMenuActions {
                     Button { isMenuOpen = true } label: { icon("ellipsis") }
                         .buttonStyle(.plain)
                         .glassEffect(.regular.interactive(), in: .circle)
@@ -43,27 +48,29 @@ struct TrackerComposer<Field: View>: View {
                 HStack(spacing: 0) {
                     field()
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button { select(.barcode) } label: {
-                        ExpSymbol("barcode.viewfinder", size: 19, weight: .medium)
-                            .frame(width: ExpCalcStyle.minimumTapSize, height: controlSize)
-                            .contentShape(Rectangle())
+                    if features.barcode {
+                        Button { select(.barcode) } label: {
+                            ExpSymbol("barcode.viewfinder", size: 19, weight: .medium)
+                                .frame(width: ExpCalcStyle.minimumTapSize, height: controlSize)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Открыть камеру для сканирования штрихкода")
+                        .accessibilityIdentifier("\(identifierPrefix).openScanner")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Открыть камеру для сканирования штрихкода")
-                    .accessibilityIdentifier("\(identifierPrefix).openScanner")
                 }
                 .padding(.leading, 14)
-                .padding(.trailing, 2)
+                .padding(.trailing, features.barcode ? 2 : 14)
                 .frame(minHeight: controlSize)
                 .glassEffect(.regular.interactive(), in: .capsule)
 
-                if let createProduct {
+                if features.products, let createProduct {
                     Button(action: createProduct) { icon("plus") }
                         .buttonStyle(.plain)
                         .glassEffect(.regular.interactive(), in: .circle)
                         .accessibilityLabel("Создать продукт")
                         .accessibilityIdentifier("\(identifierPrefix).plus")
-                } else if showsQuickActions {
+                } else if showsQuickActions && features.voice {
                     Button { select(.voice) } label: { icon("mic") }
                         .buttonStyle(.plain)
                         .glassEffect(.regular.interactive(), in: .circle)

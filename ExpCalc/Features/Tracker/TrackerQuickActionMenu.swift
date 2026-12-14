@@ -6,6 +6,7 @@ enum TrackerQuickAction {
 }
 
 struct TrackerQuickActionMenu: View {
+    @Environment(\.featureAccess) private var features
     @Environment(\.dynamicTypeSize) private var typeSize
     let select: (TrackerQuickAction) -> Void
 
@@ -21,12 +22,16 @@ struct TrackerQuickActionMenu: View {
 
     private var actionRows: some View {
         VStack(spacing: 0) {
-            actionRow("Записать вес", icon: "scalemass", action: .weight)
-            Divider().padding(.horizontal, 14).padding(.vertical, 5)
-            actionRow("Создать блюдо", icon: "book.closed", action: .recipe)
-            actionRow("Создать продукт", icon: "carrot", action: .product)
-            actionRow("Заполнить голосом", icon: "mic", action: .voice)
-            actionRow("Отсканировать штрихкод", icon: "barcode.viewfinder", action: .barcode)
+            if features.weight {
+                actionRow("Записать вес", icon: "scalemass", action: .weight)
+                if features.recipes || features.products || features.voice || features.barcode {
+                    Divider().padding(.horizontal, 14).padding(.vertical, 5)
+                }
+            }
+            if features.recipes { actionRow("Создать блюдо", icon: "book.closed", action: .recipe) }
+            if features.products { actionRow("Создать продукт", icon: "carrot", action: .product) }
+            if features.voice { actionRow("Заполнить голосом", icon: "mic", action: .voice) }
+            if features.barcode { actionRow("Отсканировать штрихкод", icon: "barcode.viewfinder", action: .barcode) }
         }
         .padding(8)
     }

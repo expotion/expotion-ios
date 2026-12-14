@@ -9,6 +9,10 @@ actor OfflineStore {
     private var snapshots: AccountSnapshotStore<FoodMutationQueue>
     private var syncing = Set<URL>()
 
+    func retire(_ api: any StorageIdentity) throws {
+        try snapshots.retire(api)
+    }
+
     init(directory: URL = .applicationSupportDirectory) {
         snapshots = AccountSnapshotStore(directory: directory, prefix: "offline-food")
     }

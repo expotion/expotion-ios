@@ -2,6 +2,7 @@ import ExpotionDesign
 import SwiftUI
 
 struct FoodAmountForm: View {
+    @Environment(\.featureAccess) private var features
     @Environment(RecordDeletionUndo.self) private var deletionUndo
     private let original: Product
     @State private var recipe: Recipe?
@@ -87,7 +88,7 @@ struct FoodAmountForm: View {
     private var ownsProduct: Bool { !isDish && product.isMine == true }
 
     private func openEditor() {
-        guard !saving else { return }
+        guard features.products, !saving else { return }
         amountFocused = false
         var source = product
         source.serving = defaultServing
@@ -96,7 +97,7 @@ struct FoodAmountForm: View {
     }
 
     private func editRecipe() {
-        guard !saving, let recipe, recipe.product.isMine == true else { return }
+        guard features.recipes, !saving, let recipe, recipe.product.isMine == true else { return }
         amountFocused = false
         editingRecipe = recipe
     }
@@ -124,7 +125,7 @@ struct FoodAmountForm: View {
                     HStack(alignment: .top, spacing: 8) {
                         FoodProductTitle(product: product)
                         Spacer(minLength: 0)
-                        if !isDish {
+                        if !isDish && features.products {
                             ExpIconButton(title: ownsProduct ? "Редактировать продукт" : "Редактировать копию продукта",
                                           icon: "pencil", size: ExpCalcStyle.dayControlSize, action: openEditor)
                             .accessibilityIdentifier(ownsProduct ? "product.editPencil" : "food.editCopy")
@@ -179,7 +180,7 @@ struct FoodAmountForm: View {
                     )
                 }
                 if isDish { composition }
-                if ownsProduct {
+                if features.products && ownsProduct {
                     Button(action: openEditor) {
                         Label("Редактировать продукт", fixedSymbol: "pencil")
                             .frame(maxWidth: .infinity, minHeight: 36)
@@ -205,12 +206,12 @@ struct FoodAmountForm: View {
     }
 
     private var recipeAction: (() -> Void)? {
-        guard recipe?.product.isMine == true else { return nil }
+        guard features.recipes, recipe?.product.isMine == true else { return nil }
         return { editRecipe() }
     }
 
     private var productAction: (() -> Void)? {
-        guard ownsProduct else { return nil }
+        guard features.products, ownsProduct else { return nil }
         return { openEditor() }
     }
 

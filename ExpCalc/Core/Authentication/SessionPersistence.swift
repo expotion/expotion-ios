@@ -6,6 +6,8 @@ struct StoredDiarySession: Codable {
     var auth: AuthSession?
     var verifyingEmail: String?
     var waterSource: String?
+    // Persisted with a fresh guest after the server confirms deletion.
+    var deletedOwner: String?
 
     static func newGuest() -> Self {
         var rng = SystemRandomNumberGenerator()
@@ -26,6 +28,7 @@ protocol SessionPersisting {
     func load() throws -> StoredDiarySession?
     func save(_ state: StoredDiarySession) throws
     func clear() throws
+    func forgetIdentity()
     func remember(_ user: User)
     func accountChanged(to user: User) -> Bool
 }
@@ -91,6 +94,10 @@ struct SessionPersistence: SessionPersisting {
 
     func clear() throws {
         try vault.clear()
+        forgetIdentity()
+    }
+
+    func forgetIdentity() {
         defaults.removeObject(forKey: prefix + ".userID")
         defaults.removeObject(forKey: prefix + ".email")
     }

@@ -78,6 +78,47 @@ struct HomeDataTests {
         #expect(home.weightSeries(.sixMonths).count == 6)
     }
 
+    @Test func widgetPermissionsSurviveMidnightAndExpireAtTheExactInstant() throws {
+        var home = HomeData.preview
+        let tomorrow = try #require(Calendar.current.date(byAdding: .day, value: 1, to: home.day))
+        let expiry = tomorrow.addingTimeInterval(3_600)
+        home.expert = false
+        home.features = WidgetFeatures(fullAccess: true, weight: false, routine: true, voice: true,
+                                       barcode: false, more: true, expiresAt: expiry)
+        let encoded = try JSONEncoder().encode(home)
+        let next = try JSONDecoder().decode(HomeData.self, from: encoded).rolled(to: tomorrow)
+        #expect(next.features == home.features)
+        #expect(next.allowsRoutine)
+        #expect(!next.allowsWeight)
+        #expect(next.rolled(to: expiry.addingTimeInterval(-1)).features?.voice == true)
+        let limited = next.rolled(to: expiry)
+        #expect(!limited.allowsRoutine)
+        #expect(!limited.allowsWeight)
+        #expect(limited.features?.voice == false)
+        #expect(limited.features?.more == false)
+        #expect(limited.features?.fullAccess == false)
+    }
+
+    @Test func staleWidgetCannotToggleDisabledRoutine() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let inbox = RoutineInbox(directory: dir)
+        var home = HomeData.preview
+        #expect(home.allowsRoutine)
+        #expect(home.allowsWeight)
+        home.features = WidgetFeatures(fullAccess: true, weight: true, routine: false, voice: false,
+                                       barcode: true, more: true, expiresAt: nil)
+        #expect(throws: CancellationError.self) {
+            try inbox.toggle(day: home.day, session: home.sessionID.uuidString, id: "workout", load: { home })
+        }
+        #expect(inbox.overlay(home) == home)
+        var snapshot = NutritionSnapshot.preview
+        snapshot.showsRoutineInActivity = true
+        snapshot.features = home.features
+        #expect(snapshot.routineTitles == nil)
+    }
+
     @Test func routineInboxCoalescesTapsAndPreservesInFlightWorker() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

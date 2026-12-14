@@ -26,6 +26,8 @@ final class DiarySession {
     }
 
     private var loading = false
+    private var authenticating = false
+    private var deleting = false
     private(set) var revision = UUID()
     private(set) var recovery = false
     private(set) var failure: String?
@@ -71,6 +73,7 @@ final class DiarySession {
             } else {
                 try persist(.newGuest())
             }
+            if state.deletedOwner != nil { try await finishDeletion() }
             if state.waterSource != nil { try finishTransfer() }
             if state.verifyingEmail != nil {
                 try await openGuest()
@@ -140,6 +143,9 @@ final class DiarySession {
     }
 
     func request(_ email: String, _ consents: EmailConsents = .init()) async throws -> Int {
+        guard !deleting, !authenticating else { throw APIError.invalidRequest }
+        authenticating = true
+        defer { authenticating = false }
         let retry = try await api.authRepository.requestCode(email: email, consents: consents)
         try Task.checkCancellation()
         let pending = PendingLogin.issued(to: email, at: .now, retryAfter: retry, consents: consents)
@@ -154,6 +160,9 @@ final class DiarySession {
     }
 
     func verify(_ email: String, _ code: String) async throws {
+        guard !deleting, !authenticating else { throw APIError.invalidRequest }
+        authenticating = true
+        defer { authenticating = false }
         let before = state
         if before.guestToken != nil {
             try await transfer.prepare(client: current, marksOwner: recovery ? nil : before.auth?.user.id)
@@ -204,9 +213,59 @@ final class DiarySession {
         failure = nil
     }
 
+    func deleteAccount(expectedRevision: UUID) async throws {
+        guard !loading, !deleting, !authenticating, revision == expectedRevision, let client = current,
+              let owner = client.userID, !owner.isEmpty, state.verifyingEmail == nil else {
+            throw APIError.invalidRequest
+        }
+        deleting = true
+        loading = true
+        defer { deleting = false; loading = false }
+
+        // Do not queue or replay a destructive request on reconnect.
+        do {
+            try await client.authRepository.deleteAccount()
+        } catch APIError.failed(status: 401, let message) {
+            // The automatic expiry callback is suppressed while this transition is locked.
+            if let auth = state.auth { try await renew(auth) }
+            throw APIError.failed(status: 401, message: message)
+        }
+        guard revision == expectedRevision else { throw APIError.invalidRequest }
+        var guest = StoredDiarySession.newGuest()
+        guest.deletedOwner = owner
+        loginEmail = ""
+        recovery = false
+        cancelLogin()
+        do {
+            try persist(guest)
+        } catch {
+            // Never keep a deleted diary on screen even if the vault became inaccessible.
+            state = guest
+            try? persistence.clear()
+        }
+        await client.diary.signOut()
+        do {
+            try await finishDeletion()
+            try await openGuest()
+        } catch {
+            failure = "Аккаунт удалён. Повторите открытие нового дневника."
+        }
+    }
+
+    private func finishDeletion() async throws {
+        guard let owner = state.deletedOwner, state.auth == nil else { throw APIError.invalidRequest }
+        persistence.forgetIdentity()
+        cancelLogin()
+        transfer.resetSurfaces()
+        try await transfer.eraseDeletedAccount(userID: owner)
+        var guest = state
+        guest.deletedOwner = nil
+        try persist(guest)
+    }
+
     @discardableResult
     func logout() -> Task<Void, Never>? {
-        guard state.guestToken == nil else { return nil }
+        guard !deleting, state.guestToken == nil else { return nil }
         let old = state.auth
         do { try persistence.clear() }
         catch {

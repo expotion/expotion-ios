@@ -3,6 +3,7 @@ import SwiftUI
 import TipKit
 
 struct JournalView<Header: View>: View {
+    @Environment(\.featureAccess) private var features
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var model = JournalModel()
     @State private var openMealSwipe: String?
@@ -116,8 +117,10 @@ struct JournalView<Header: View>: View {
                                openMealSwipe: $openMealSwipe, mealRowFrames: $mealRowFrames)
             }
 
-            WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen, onMutation: onWaterChanged, onDismiss: onSheetDismissed)
-                .id(key)
+            if features.fullAccess {
+                WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen, onMutation: onWaterChanged, onDismiss: onSheetDismissed)
+                    .id(key)
+            }
         }
         .frame(maxWidth: textSize.isAccessibilitySize ? 680 : 560).padding(.horizontal, 16).padding(.bottom, 12)
         .frame(maxWidth: .infinity)
