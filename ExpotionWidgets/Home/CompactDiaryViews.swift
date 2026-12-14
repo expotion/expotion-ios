@@ -71,8 +71,8 @@ struct HomeMediumView: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    WidgetAction(.voice, "mic", "Голос")
-                    WidgetAction(.barcode, "barcode.viewfinder", "Штрихкод")
+                    if entry.data.features?.voice != false { WidgetAction(.voice, "mic", "Голос") }
+                    if entry.data.features?.barcode != false { WidgetAction(.barcode, "barcode.viewfinder", "Штрихкод") }
                     Link(destination: HomeEntry.routes[entry.mealIndex].url) {
                         Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 38 * scale, height: 38 * scale).background(.green, in: Circle())

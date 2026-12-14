@@ -19,7 +19,7 @@ enum HomeActionsHandler {
     }
 
     static func addWater(day: Date, session: String) throws {
-        guard let (userID, _) = context(day: day, session: session) else { return }
+        guard let (userID, data) = context(day: day, session: session), data.features?.at(.now).fullAccess != false else { return }
         try WaterDayStore(day: day, userID: userID).add(milliliters: 250, at: .now)
         NutritionSurfaces().refreshWater(userID: userID)
     }
@@ -112,7 +112,7 @@ enum HomeActionsHandler {
         completionRevision &+= 1
         HomeData.save(home)
         guard var snapshot = NutritionSurfaceStore.load(), Calendar.current.isDateInToday(snapshot.day) else { return }
-        snapshot.upcomingRoutines = home.upcomingRoutineTitles
+        snapshot.upcomingRoutines = home.allowsRoutine ? home.upcomingRoutineTitles : nil
         NutritionSurfaceStore.save(snapshot)
         // WidgetKit refreshes the tapped widget on return from perform().
         surfaceUpdate?.cancel()

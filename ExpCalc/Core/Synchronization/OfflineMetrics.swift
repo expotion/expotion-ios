@@ -5,6 +5,10 @@ actor OfflineMetrics {
     private var snapshots: AccountSnapshotStore<MetricSnapshot>
     private var flushing = Set<URL>()
 
+    func retire(_ api: any StorageIdentity) throws {
+        try snapshots.retire(api)
+    }
+
     init(directory: URL = .applicationSupportDirectory) {
         snapshots = AccountSnapshotStore(directory: directory, prefix: "offline-metrics",
                                          protection: .completeFileProtectionUntilFirstUserAuthentication)

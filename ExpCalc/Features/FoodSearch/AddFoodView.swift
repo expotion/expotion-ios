@@ -38,7 +38,7 @@ struct AddFoodView: View {
     private let onScannerVisibility: (Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("expcalc.proMode") private var isProMode = false
+    @Environment(\.featureAccess) private var features
     @FocusState private var searching: Bool
     @State private var model: FoodSearchModel
     @State private var navigation: FoodSearchCoordinator
@@ -47,7 +47,10 @@ struct AddFoodView: View {
     @State private var meal: MealType
     @State private var finishError: String?
     private var collecting: Bool { trackerSearch != nil }
-    private var source: DiaryProductSource { DiaryProductSource(api: api) }
+    private var source: DiaryProductSource {
+        DiaryProductSource(api: api, recognizesBarcodes: features.barcode)
+    }
+    private var queryBarcode: String? { features.barcode ? BarcodeQuery.exactCode(term) : nil }
     private var term: String { model.term }
 
     init(
@@ -106,7 +109,7 @@ struct AddFoodView: View {
                     model.retry += 1
                 }
                 .task(id: model.retry) { await model.loadRecent(from: source) }
-                .task(id: SearchRequest(query: term, retry: model.retry, onlyMine: model.onlyMine)) { await model.search(term, in: source) }
+                .task(id: SearchRequest(query: term, retry: model.retry, onlyMine: model.onlyMine, barcode: features.barcode)) { await model.search(term, in: source) }
                 .onChange(of: model.onlyMine) { _, _ in
                     navigation.quickID = nil
                     navigation.resultScroll.scrollTo(edge: .top)
@@ -141,7 +144,7 @@ struct AddFoodView: View {
         .accessibilityHidden(scanner.showsCamera || scanner.showsManualBarcode)
         .allowsHitTesting(!scanner.showsCamera && !scanner.showsManualBarcode)
         .overlay {
-            if scanner.showsManualBarcode {
+            if features.barcode && scanner.showsManualBarcode {
                 BarcodeLookupPage(
                     api: api, onBack: scanner.showCamera,
                     onSelect: { product in
@@ -155,7 +158,7 @@ struct AddFoodView: View {
             }
         }
         .overlay {
-            if scanner.showsCamera {
+            if features.barcode && scanner.showsCamera {
                 BarcodeCameraOverlay(
                     onCode: { resolve($0, fromCamera: true, label: $1) },
                     onNutrition: { presentBarcodeEditor(BarcodeQuery.exactCode(term) ?? "", label: $0) },
@@ -174,6 +177,19 @@ struct AddFoodView: View {
         }
         .animation(.easeInOut(duration: FoodSearchLayout.cameraTransition), value: scanner.showsCamera)
         .onChange(of: scanner.showsEntryCamera, initial: true) { _, visible in onScannerVisibility(visible) }
+        .onChange(of: features.barcode, initial: true) { _, enabled in
+            if !enabled && (scanner.showsCamera || scanner.showsManualBarcode) {
+                scanner.cancel()
+                scanner.completed()
+                searching = true
+            }
+        }
+        .onChange(of: features.advancedSearch) { _, enabled in
+            if !enabled {
+                navigation.quickID = nil
+                model.onlyMine = false
+            }
+        }
         .onDisappear { scanner.cancel() }
         .alert("Не удалось открыть продукт", isPresented: navigation.sheet == nil ? actionErrorPresented : .constant(false)) {
             Button("OK", role: .cancel) { scanner.errorMessage = nil }
@@ -221,7 +237,7 @@ struct AddFoodView: View {
                 navigation.sheet = nil
                 onSaved()
             }
-            .presentationDetents([.height(FoodSearchLayout.weightEditorHeight(expert: isProMode)), .large])
+            .presentationDetents([.height(FoodSearchLayout.weightEditorHeight(expert: features.expert)), .large])
         case nil:
             EmptyView()
         }
@@ -277,12 +293,14 @@ struct AddFoodView: View {
                         .accessibilityIdentifier("\(searchPrefix).close")
                 }
                 .padding(.top, 8)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { creationActions }
-                    VStack(spacing: 8) { creationActions }
+                if features.products || (productSearch == .voice && features.recipes) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { creationActions }
+                        VStack(spacing: 8) { creationActions }
+                    }
+                    .padding(.horizontal, 18)
+                    .disabled(scanner.resolving)
                 }
-                .padding(.horizontal, 18)
-                .disabled(scanner.resolving)
             } else if collecting {
                 MealSearchHeader(count: basket.items.count, calories: basket.calorieTotal, meal: $meal, saving: basket.saving,
                                  showActions: !searching || !navigation.editedSearch || term.isEmpty, review: {
@@ -296,27 +314,31 @@ struct AddFoodView: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("food.resultsHeading")
                     Spacer(minLength: 0)
-                    Picker("Автор", selection: $model.onlyMine) {
-                        Text("Все").tag(false)
-                        Text("Мои").tag(true)
+                    if features.advancedSearch {
+                        Picker("Автор", selection: $model.onlyMine) {
+                            Text("Все").tag(false)
+                            Text("Мои").tag(true)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .controlSize(.mini)
+                        .frame(width: 126)
+                        .accessibilityIdentifier("food.onlyMine")
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .controlSize(.mini)
-                    .frame(width: 126)
-                    .accessibilityIdentifier("food.onlyMine")
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 3)
             } else {
                 FoodPageHeader(title: navigation.hasScrolledSearch ? nil : "Поиск продуктов") {
-                    FoodIconButton(title: "Новый продукт", icon: "plus") {
-                        searching = false
-                        let code = BarcodeQuery.exactCode(term)
-                        navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
+                    if features.products {
+                        FoodIconButton(title: "Новый продукт", icon: "plus") {
+                            searching = false
+                            let code = queryBarcode
+                            navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
+                        }
+                        .accessibilityIdentifier("food.newProduct")
+                        .disabled(scanner.resolving)
                     }
-                    .accessibilityIdentifier("food.newProduct")
-                    .disabled(scanner.resolving)
                     FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
                         .accessibilityIdentifier("food.close")
                 }
@@ -344,7 +366,7 @@ struct AddFoodView: View {
                     identifierPrefix: searchPrefix,
                     fadesAtKeyboard: searching,
                     showsQuickActions: trackerSearch != nil,
-                    createProduct: productSearch != nil ? { perform(.product) } : nil,
+                    createProduct: productSearch != nil && features.products ? { perform(.product) } : nil,
                     opensMenuOnEntry: trackerSearch?.opensMenu == true,
                     select: selectSearchAction
                 ) {
@@ -364,9 +386,11 @@ struct AddFoodView: View {
 
     @ViewBuilder
     private var creationActions: some View {
-        creationButton("Создать продукт", action: .product)
-            .accessibilityIdentifier("\(searchPrefix).createProduct")
-        if productSearch == .voice {
+        if features.products {
+            creationButton("Создать продукт", action: .product)
+                .accessibilityIdentifier("\(searchPrefix).createProduct")
+        }
+        if productSearch == .voice && features.recipes {
             creationButton("Создать блюдо", action: .recipe)
                 .accessibilityIdentifier("voice.createRecipe")
         }
@@ -395,11 +419,12 @@ struct AddFoodView: View {
         switch action {
         case .search: break
         case .camera, .barcode: openScanner()
-        case .voice: navigation.sheet = .voice
+        case .voice: if features.voice { navigation.sheet = .voice }
         case .product:
-            let code = BarcodeQuery.exactCode(term)
+            guard features.products else { return }
+            let code = queryBarcode
             navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
-        case .recipe: navigation.sheet = .recipe
+        case .recipe: if features.recipes { navigation.sheet = .recipe }
         }
     }
 
@@ -436,6 +461,7 @@ struct AddFoodView: View {
             case .voice: perform(.voice)
             case .barcode: perform(.barcode)
             case .weight:
+                guard features.weight else { return }
                 navigation.quickID = nil
                 searching = false
                 navigation.sheet = .weight
@@ -462,6 +488,7 @@ struct AddFoodView: View {
     }
 
     private func openScanner() {
+        guard features.barcode else { return }
         navigation.quickID = nil
         searching = false
         scanner.showCamera()
@@ -470,6 +497,10 @@ struct AddFoodView: View {
     private func presentBarcodeEditor(_ barcode: String, label: LabelNutrition = LabelNutrition()) {
         scanner.completed()
         searching = false
+        guard features.products else {
+            scanner.errorMessage = "Продукт не найден. Попробуйте поиск по названию."
+            return
+        }
         navigation.sheet = .editor(name: BarcodeQuery.exactCode(term) == nil ? term : "", barcode: barcode, label: label)
     }
 
@@ -535,6 +566,7 @@ private struct SearchRequest: Hashable {
     let query: String
     let retry: Int
     let onlyMine: Bool
+    let barcode: Bool
 }
 
 private enum FoodSearchLayout {

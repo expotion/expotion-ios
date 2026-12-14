@@ -5,7 +5,10 @@ enum SimulatorFixtures {
     static let api: APIClient = {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FixtureProtocol.self]
-        let isolated = ProcessInfo.processInfo.arguments.contains("-emptyHistoryFixture")
+        let isolated = ProcessInfo.processInfo.arguments.contains("-expcalc.proMode")
+            || ProcessInfo.processInfo.arguments.contains("-featureFixture")
+            || ProcessInfo.processInfo.arguments.contains("-expiredFeatureFixture")
+            || ProcessInfo.processInfo.arguments.contains("-emptyHistoryFixture")
             || ProcessInfo.processInfo.arguments.contains("-slowDiaryFixture")
             || ProcessInfo.processInfo.arguments.contains("-recipeOwnershipFixture")
         let userID = isolated ? UUID().uuidString : "simulator"
@@ -78,6 +81,7 @@ private final class FixtureStore: @unchecked Sendable {
     private let shortBarcodeProduct = Product(
         id: "barcode-short", name: "Короткий штрихкод", barcode: "00123456", caloriesPer100g: 80
     )
+    private var accounts: [String: [String: Any]] = [:]
     private var sessions: [String: User] = [:]
     private var consentedChallenges: Set<String> = []
     private var pendingConsents = [
@@ -129,6 +133,28 @@ private final class FixtureStore: @unchecked Sendable {
             if !url.path.hasPrefix("/api/auth/"), let id = request.value(forHTTPHeaderField: "x-user-id"),
                (id.hasPrefix("guest-") || id == "fixture-account"), sessions[header ?? ""]?.id != id { return (401, Data()) }
             switch (request.httpMethod, url.path) {
+            case ("DELETE", "/api/account"):
+                guard let user = sessions[header ?? ""] else { return (401, Data()) }
+                if user.email == "delete-failure@example.invalid" { return (503, Data()) }
+                sessions = sessions.filter { $0.value.id != user.id }
+                accounts[user.id] = nil
+                return (200, Data(#"{"ok":true}"#.utf8))
+            case ("GET", "/api/account"), ("PATCH", "/api/account"):
+                let id = request.value(forHTTPHeaderField: "x-user-id") ?? "simulator"
+                let limited = ProcessInfo.processInfo.arguments.contains("-expiredFeatureFixture")
+                var values: [String: Any] = accounts[id] ?? [
+                    "nickname": "Expotion юнит", "telegramUsername": NSNull(),
+                    "trialEndsAt": limited ? "2025-01-01T00:00:00.000Z" : "2030-01-01T00:00:00.000Z",
+                    "telegramVerified": false, "fullAccess": !limited,
+                    "termsAccepted": true, "personalDataAccepted": true
+                ]
+                if request.httpMethod == "PATCH" {
+                    guard let change = try JSONSerialization.jsonObject(with: requestBytes(request)) as? [String: Any]
+                        else { return (400, Data()) }
+                    values.merge(change) { _, value in value }
+                    accounts[id] = values
+                }
+                return (200, try JSONSerialization.data(withJSONObject: values))
             case ("GET", "/api/auth/session"):
                 guard let user = sessions[header ?? ""] else { return (401, Data()) }
                 return (200, try encoder.encode(["user": user]))
@@ -169,7 +195,7 @@ private final class FixtureStore: @unchecked Sendable {
                 if body["guestToken"] == nil, url.path.hasSuffix("/verify"), body["code"] == "012345",
                    let email = body["email"], header == nil {
                     pendingConsents.removeValue(forKey: email)
-                    return try issue(User(id: "fixture-account", email: email))
+                    return try issue(User(id: ["delete-success@example.invalid", "delete-failure@example.invalid"].contains(email) ? String(email.prefix { $0 != "@" }) : "fixture-account", email: email))
                 }
                 guard let token = body["guestToken"], token.count == 64,
                       token.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else { return (400, Data()) }
@@ -193,7 +219,7 @@ private final class FixtureStore: @unchecked Sendable {
                 sessions.removeValue(forKey: header ?? "")
                 linkedGuests[token] = email
                 if first && email == "lost@example.invalid" { throw URLError(.networkConnectionLost) }
-                return try issue(User(id: "fixture-account", email: email))
+                return try issue(User(id: ["delete-success@example.invalid", "delete-failure@example.invalid"].contains(email) ? String(email.prefix { $0 != "@" }) : "fixture-account", email: email))
             case ("GET", "/api/entries"):
                 if ProcessInfo.processInfo.arguments.contains("-recoverEntriesFixture") {
                     let end = entriesOutageUntil ?? Date.now.addingTimeInterval(12)

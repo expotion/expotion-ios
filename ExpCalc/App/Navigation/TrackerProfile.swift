@@ -6,7 +6,7 @@ struct TrackerProfile<Header: View>: View {
     let api: APIClient
     let email: String
     @Binding var profilePath: [ProfileRoute]
-    @Binding var isProMode: Bool
+    let isProMode: Bool
     @Binding var showsNutritionActivity: Bool
     let nutritionSurfaces: NutritionSurfaces
     let contentInset: CGFloat
@@ -17,6 +17,9 @@ struct TrackerProfile<Header: View>: View {
     let signOut: () -> Void
     let onLogin: (() -> Void)?
     @ViewBuilder let header: () -> Header
+    @Environment(AccountSettings.self) private var account
+    @Environment(\.featureAccess) private var features
+    @State private var support = false
     @Environment(RecordDeletionUndo.self) private var deletionUndo
 
     var body: some View {
@@ -27,9 +30,11 @@ struct TrackerProfile<Header: View>: View {
                 .navigationDestination(for: ProfileRoute.self) { route in
                     switch route {
                     case .account:
-                        ProfileAccountView(icon: TrackerProfileAssets.appIcon, email: email, onLogout: signOut)
+                        ProfileAccountView(icon: TrackerProfileAssets.appIcon, email: email, onLogout: onLogin == nil ? signOut : nil, surfaces: nutritionSurfaces)
                     case .proSettings:
-                        TrackerProSettings(isEnabled: $isProMode)
+                        TrackerProSettings()
+                    case .consents:
+                        ConsentSettings()
                     case .cache:
                         CacheSettings(api: api)
                     case .activitySettings:
@@ -41,12 +46,18 @@ struct TrackerProfile<Header: View>: View {
                                     showsNutritionActivity = enabled
                                 }
                             ),
-                            isProMode: isProMode,
+                            showsRoutine: features.routine,
                             error: nutritionSurfaces.error
                         )
                     }
                 }
         }
+        .sheet(isPresented: $support) { SupportChatView(accountID: account.scope) }
+        .alert("Не удалось сохранить", isPresented: Binding(
+            get: { account.error != nil }, set: { if !$0 { account.error = nil } }
+        )) {
+            Button("ОК", role: .cancel) {}
+        } message: { Text(account.error ?? "") }
     }
 
     private var profile: some View {
@@ -81,13 +92,15 @@ struct TrackerProfile<Header: View>: View {
 
             Section {
                 NavigationLink(value: ProfileRoute.proSettings) {
-                    ProfileSettingRow(title: "Режим эксперта", icon: "slider.horizontal.3", color: .blue)
+                    ProfileSettingRow(title: "Функции", icon: "slider.horizontal.3", color: .blue)
                 }
                 .accessibilityIdentifier("profile.proSettings")
-                NavigationLink(value: ProfileRoute.activitySettings) {
-                    ProfileSettingRow(title: "Эфир активности", icon: "waveform.path", color: ExpCalcStyle.green)
+                if features.fullAccess {
+                    NavigationLink(value: ProfileRoute.activitySettings) {
+                        ProfileSettingRow(title: "Эфир активности", icon: "waveform.path", color: ExpCalcStyle.green)
+                    }
+                    .accessibilityIdentifier("profile.activitySettings")
                 }
-                .accessibilityIdentifier("profile.activitySettings")
                 NavigationLink(value: ProfileRoute.cache) {
                     ProfileSettingRow(title: "Использование памяти", icon: "internaldrive.fill", color: .indigo)
                 }
@@ -104,6 +117,22 @@ struct TrackerProfile<Header: View>: View {
                     .buttonStyle(.plain)
                     Text(goalsError).expFont(.footnote).foregroundStyle(.secondary)
                 }
+                Button { support = true } label: {
+                    ProfileSettingRow(title: "Техподдержка", icon: "bubble.left.and.bubble.right.fill",
+                                      color: ExpCalcStyle.green, showsChevron: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.support")
+                if onLogin != nil {
+                    NavigationLink(value: ProfileRoute.account) {
+                        ProfileSettingRow(title: "Профиль гостя", icon: "person.fill", color: .gray)
+                    }
+                    .accessibilityIdentifier("profile.guestAccount")
+                }
+                NavigationLink(value: ProfileRoute.consents) {
+                    ProfileSettingRow(title: "Документы и согласия", icon: "hand.raised.fill", color: .teal)
+                }
+                .accessibilityIdentifier("profile.consents")
                 if onLogin == nil {
                     Button(role: .destructive, action: signOut) {
                         ProfileSettingRow(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .red)
@@ -123,13 +152,14 @@ struct TrackerProfile<Header: View>: View {
 private struct ProfileIdentityRow: View {
     let icon: Image
     let email: String
+    @Environment(AccountSettings.self) private var account
 
     var body: some View {
         HStack(spacing: 12) {
             icon.resizable().scaledToFit().frame(width: 48, height: 48)
                 .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text("ExpCalc").expFont(.headline)
+                Text(account.nickname).expFont(.headline)
                 if !email.isEmpty {
                     Text(email).expFont(.subheadline).foregroundStyle(.secondary)
                 }
@@ -142,21 +172,43 @@ private struct ProfileIdentityRow: View {
 private struct ProfileAccountView: View {
     let icon: Image
     let email: String
-    let onLogout: () -> Void
+    let onLogout: (() -> Void)?
+    let surfaces: NutritionSurfaces
+    @Environment(AccountSettings.self) private var account
+    @Environment(\.deleteCurrentAccount) private var deleteCurrentAccount
     @State private var confirmingDeletion = false
-    @State private var showingDeletionAvailability = false
+    private var deleting: Bool { account.deleting }
+    @State private var failure: String?
+    @State private var editing = false
+    @State private var draft = ""
+
+    private var name: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         List {
             Section {
                 ProfileIdentityRow(icon: icon, email: email)
-            }
-            Section {
-                Button(role: .destructive, action: onLogout) {
-                    ProfileSettingRow(title: "Выйти из аккаунта", icon: "rectangle.portrait.and.arrow.right", color: .red)
+                Button {
+                    draft = account.nickname
+                    editing = true
+                } label: {
+                    Label("Изменить никнейм", systemImage: "pencil")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("account.logout")
+                .tint(ExpCalcStyle.green)
+                .accessibilityIdentifier("account.nickname")
+                .disabled(account.saving || account.info == nil)
+                if account.unavailable {
+                    Button("Повторить загрузку профиля") { Task { await account.refresh() } }
+                }
+            }
+            if let onLogout {
+                Section {
+                    Button(role: .destructive, action: onLogout) {
+                        ProfileSettingRow(title: "Выйти из аккаунта", icon: "rectangle.portrait.and.arrow.right", color: .red)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("account.logout")
+                }
             }
         }
         .listStyle(.insetGrouped)
@@ -164,32 +216,115 @@ private struct ProfileAccountView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
+        .navigationBarBackButtonHidden(deleting)
         .safeAreaInset(edge: .bottom) {
-            Button(role: .destructive) {
-                confirmingDeletion = true
-            } label: {
-                ProfileSettingRow(title: "Удалить аккаунт", icon: "trash", color: .red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .contentShape(Rectangle())
+            if deleting {
+                ProgressView("Удаляем аккаунт…").padding()
+            } else {
+                Button("Удалить аккаунт", role: .destructive) { confirmingDeletion = true }
+                    .buttonStyle(.borderless)
+                    .tint(.red)
+                    .frame(minHeight: 44)
+                    .padding(.bottom, 12)
+                    .accessibilityIdentifier("profile.deleteAccount")
             }
-            .buttonStyle(.plain)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .accessibilityIdentifier("profile.deleteAccount")
         }
-        .alert("Удалить аккаунт ExpCalc?", isPresented: $confirmingDeletion) {
+        .disabled(deleting || account.saving)
+        .alert("Никнейм", isPresented: $editing) {
+            TextField("Никнейм", text: $draft).autocorrectionDisabled()
+            Button("Сохранить") {
+                let value = name
+                Task { await account.save(.name(value)) }
+            }.disabled(name.isEmpty || name.count > 40 || name == account.nickname)
+            Button("Отмена", role: .cancel) {}
+        } message: { Text("От 1 до 40 символов.") }
+        .alert("Удалить аккаунт?", isPresented: $confirmingDeletion) {
             Button("Удалить аккаунт", role: .destructive) {
-                showingDeletionAvailability = true
+                guard !deleting else { return }
+                account.beginDeletion()
+                Task {
+                    do {
+                        try await deleteCurrentAccount()
+                        surfaces.signOut()
+                    } catch {
+                        account.deleting = false
+                        failure = ConnectionRegion.inlineMessage(for: error)
+                    }
+                }
             }
             Button("Отмена", role: .cancel) {}
         } message: {
-            Text("Данные твоего аккаунта, включая записи дневника, историю веса и воды, будут удалены без возможности восстановления.")
+            Text("Аккаунт, дневник, история веса и несинхронизированные записи будут удалены без возможности восстановления.")
         }
-        .alert("Удаление аккаунта пока недоступно", isPresented: $showingDeletionAvailability) {
+        .alert("Не удалось удалить аккаунт", isPresented: Binding(
+            get: { failure != nil }, set: { if !$0 { failure = nil } }
+        )) {
             Button("ОК", role: .cancel) {}
+        } message: { Text(failure ?? "") }
+    }
+}
+
+private struct ConsentSettings: View {
+    @Environment(AccountSettings.self) private var account
+    @State private var revoking: AccountChange?
+
+    var body: some View {
+        List {
+            Section {
+                Link("Политика конфиденциальности ↗", destination: URL(string: "https://expotion.tech/privacy")!)
+                if account.info == nil {
+                    Link("Пользовательское соглашение ↗", destination: URL(string: "https://expotion.tech/terms")!)
+                }
+            }
+            Section {
+                if let info = account.info {
+                    consent("Принимаю условия", "пользовательского соглашения", "terms", info.termsAccepted, .terms(!info.termsAccepted))
+                    consent("Даю согласие на", "обработку персональных данных", "privacy", info.personalDataAccepted, .processing(!info.personalDataAccepted))
+                } else if !account.unavailable {
+                    ProgressView()
+                }
+                if account.unavailable {
+                    Button("Повторить загрузку") { Task { await account.refresh() } }
+                }
+            } header: { Text("Мои согласия") }
+            footer: { Text("Снимите отметку, чтобы отозвать согласие. При следующем входе его потребуется дать заново.") }
+        }
+        .tint(ExpCalcStyle.green)
+        .navigationTitle("Документы и согласия")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .alert("Отозвать согласие?", isPresented: Binding(
+            get: { revoking != nil }, set: { if !$0 { revoking = nil } }
+        ), presenting: revoking) { change in
+            Button("Отозвать", role: .destructive) { Task { await account.save(change) } }
+            Button("Отмена", role: .cancel) {}
+        } message: { _ in Text("Записи дневника сохранятся. При следующем входе приложение снова запросит согласие.") }
+    }
+
+    private func consent(_ prefix: String, _ document: String, _ path: String,
+                         _ accepted: Bool, _ change: AccountChange) -> some View {
+        HStack(spacing: 12) {
+            Toggle(prefix + " " + document, isOn: Binding(get: { accepted }, set: { value in
+                if value { Task { await account.save(change) } }
+                else { revoking = change }
+            }))
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityLabel(prefix + " " + document)
+            .accessibilityIdentifier("consent." + path)
+            .disabled(account.saving)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(prefix)
+                Link(destination: URL(string: "https://expotion.tech/\(path)")!) {
+                    Text("\(document) \(Image(systemName: "arrow.up.right"))")
+                        .fontWeight(.medium)
+                        .foregroundStyle(ExpCalcStyle.green)
+                }
+                .buttonStyle(.borderless)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

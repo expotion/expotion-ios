@@ -28,6 +28,7 @@ enum MealSearchAction: String, CaseIterable {
 }
 
 struct MealSearchHeader: View {
+    @Environment(\.featureAccess) private var features
     let count: Int
     let calories: String
     @Binding var meal: MealType
@@ -42,6 +43,19 @@ struct MealSearchHeader: View {
     @State private var displayedCalories: String?
     @State private var addition: BasketValue?
 
+    private var actions: [MealSearchAction] {
+        guard features.advancedSearch else { return [] }
+        return MealSearchAction.allCases.filter { action in
+            switch action {
+            case .search: true
+            case .camera, .barcode: features.barcode
+            case .voice: features.voice
+            case .product: features.products
+            case .recipe: features.recipes
+            }
+        }
+    }
+
     private struct BasketValue: Equatable {
         let count: Int
         let calories: String
@@ -54,10 +68,10 @@ struct MealSearchHeader: View {
                 headerRow(centered: false)
             }
             .padding(.horizontal, 18)
-            if showActions {
+            if showActions, actions.count > 1 {
                 ScrollView(.horizontal) {
                     MealActionRow() {
-                        ForEach(MealSearchAction.allCases, id: \.self) { action in
+                        ForEach(actions, id: \.self) { action in
                             Button { perform(action) } label: {
                                 VStack(spacing: 6) {
                                     ExpSymbol(action.symbol, size: 20, weight: .medium)

@@ -3,6 +3,24 @@ import TipKit
 import SwiftUI
 import UIKit
 
+struct DeleteCurrentAccount: Sendable, Equatable {
+    let session: DiarySession?
+    let revision: UUID?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.session === rhs.session && lhs.revision == rhs.revision
+    }
+
+    @MainActor func callAsFunction() async throws {
+        guard let session, let revision else { throw APIError.invalidRequest }
+        try await session.deleteAccount(expectedRevision: revision)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var deleteCurrentAccount = DeleteCurrentAccount(session: nil, revision: nil)
+}
+
 @main
 struct ExpCalcApp: App {
     @UIApplicationDelegateAdaptor(ExpCalcAppDelegate.self) private var appDelegate
@@ -58,6 +76,7 @@ private struct SessionView: View {
                             onLogout: { session.logout() },
                             onLogin: session.account == nil ? { login = true } : nil,
                             isLoginPresented: login)
+                    .environment(\.deleteCurrentAccount, DeleteCurrentAccount(session: session, revision: session.revision))
                     .id(session.revision)
             } else if session.recovery && session.failure == nil {
                 VStack(spacing: 16) {

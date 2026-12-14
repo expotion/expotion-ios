@@ -23,11 +23,33 @@ struct PendingMark: Codable, Hashable, Sendable {
     var desired: Bool
 }
 
+// Only effective capabilities are shared with WidgetKit, never profile identifiers.
+struct WidgetFeatures: Codable, Hashable, Sendable {
+    let fullAccess: Bool
+    let weight: Bool
+    let routine: Bool
+    let voice: Bool
+    let barcode: Bool
+    let more: Bool
+    let expiresAt: Date?
+
+    func at(_ date: Date) -> Self {
+        guard fullAccess, expiresAt.map({ date < $0 }) ?? true else {
+            return Self(fullAccess: false, weight: false, routine: false, voice: false,
+                        barcode: false, more: false, expiresAt: expiresAt)
+        }
+        return self
+    }
+}
+
 // Kept separate from the size-limited ActivityKit payload. No account credentials.
 struct HomeData: Codable, Hashable, Sendable {
     var sessionID = UUID()
     var day: Date
     var expert = false
+    var features: WidgetFeatures?
+    var allowsRoutine: Bool { features?.routine ?? expert }
+    var allowsWeight: Bool { features?.weight ?? true }
     var meals = Array(repeating: HomeMeal(), count: 4)
     // Oldest to newest. A day without records is different from a logged zero.
     var week = [Double?](repeating: nil, count: 7)
@@ -84,8 +106,13 @@ struct HomeData: Codable, Hashable, Sendable {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: date)
         let offset = calendar.dateComponents([.day], from: calendar.startOfDay(for: day), to: today).day ?? 7
-        guard offset != 0 else { return self }
+        guard offset != 0 else {
+            var current = self
+            current.features = features?.at(date)
+            return current
+        }
         var result = Self(sessionID: sessionID, day: today, expert: expert, hasWeight: hasWeight, waterGoal: waterGoal)
+        result.features = features?.at(date)
         result.pendingMarks = pendingMarks
         if (1..<30).contains(offset) {
             result.dailyWeights = Array(weightSeries(.month).dropFirst(offset)) + Array(repeating: nil, count: offset)

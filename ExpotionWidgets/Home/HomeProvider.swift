@@ -16,7 +16,7 @@ struct HomeProvider: AppIntentTimelineProvider {
         let followsMeal = context.family == .systemMedium
             || (context.family == .systemSmall && configuration.smallContent == .meal)
         let dates = WidgetSchedule.dates(from: now, through: next, followsMeal: followsMeal)
-        return Timeline(entries: dates.map { entry($0, configuration, context) }, policy: .after(next))
+        return Timeline(entries: WidgetSchedule.includingExpiry(dates).map { entry($0, configuration, context) }, policy: .after(next))
     }
 
     private func entry(_ date: Date, _ config: DiaryConfiguration, _ context: Context, preview: Bool = false) -> HomeEntry {

@@ -27,6 +27,7 @@ protocol FoodCatalogSearching: Sendable {
 
 struct DiaryProductSource: FoodHistoryReading, FoodCatalogSearching {
     let api: APIClient
+    let recognizesBarcodes: Bool
 
     var cacheOwner: String? { api.userID.map { "\(api.cacheEnvironment):\($0)" } }
 
@@ -68,7 +69,7 @@ struct DiaryProductSource: FoodHistoryReading, FoodCatalogSearching {
     }
 
     func fetch(_ query: String) async throws -> [Product] {
-        if let code = BarcodeQuery.exactCode(query) {
+        if recognizesBarcodes, let code = BarcodeQuery.exactCode(query) {
             return try await BarcodeQuery.lookup(code, api: api).map { [$0] } ?? []
         }
         return try await api.productRepository.searchProducts(query: query)

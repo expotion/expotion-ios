@@ -15,6 +15,7 @@ struct NutritionSnapshot: Codable, Hashable, Sendable {
     var mode: NutritionGoalMode? = nil
     var upcomingRoutines: [String]? = nil
     var showsRoutineInActivity: Bool? = nil
+    var features: WidgetFeatures? = nil
 
     static let preview = Self(day: .now, calories: 1500, calorieGoal: 2000,
                               protein: 100, proteinGoal: 150, fat: 48, fatGoal: 67, carbs: 165, carbGoal: 250,
@@ -27,7 +28,7 @@ struct NutritionSnapshot: Codable, Hashable, Sendable {
     }
 
     var goalMode: NutritionGoalMode { mode ?? .maintain }
-    var routineTitles: [String]? { showsRoutineInActivity == true ? upcomingRoutines ?? [] : nil }
+    var routineTitles: [String]? { showsRoutineInActivity == true && features?.routine != false ? upcomingRoutines ?? [] : nil }
     var calorieProgress: NutritionProgress { NutritionProgress(value: calories, goal: calorieGoal, mode: goalMode) }
 }
 
