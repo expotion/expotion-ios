@@ -234,8 +234,12 @@ final class FeatureProfileTests: XCTestCase {
     func testRevokeAndRestoreConsent() {
         let app = profile()
         app.openSettingsRow("profile.consents")
-        let row = app.switches["consent.privacy"].firstMatch
+        for key in ["terms", "privacy", "consent"] {
+            XCTAssertTrue(app.descendants(matching: .any)["document." + key].firstMatch.waitForExistence(timeout: 5))
+        }
+        let row = app.switches["consent.personalData"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.switches["Аналитика приложения"].firstMatch.exists)
         capture(app, "Согласия")
         let toggle = row.switches.firstMatch
         (toggle.exists ? toggle : row).tap()
