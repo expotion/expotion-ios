@@ -8,6 +8,7 @@ final class StartupNoticeTests: XCTestCase {
             app.launch()
             let close = app.buttons["startup.close"]
             XCTAssertTrue(close.waitForExistence(timeout: 10))
+            XCTAssertLessThan(close.frame.width, 100)
             XCTAssertTrue(app.webViews.staticTexts["Дневник доступен."].waitForExistence(timeout: 5))
             XCTAssertFalse(app.staticTexts["Script ran"].exists)
             close.tap()

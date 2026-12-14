@@ -102,6 +102,7 @@ private struct NoticeCard: View {
                         .buttonStyle(.glass)
                         .accessibilityLabel("Закрыть")
                         .accessibilityIdentifier("startup.close")
+                        .accessibilityAction(.escape, close)
                     }
                     .padding(.leading, 22).padding(.trailing, 12).padding(.vertical, 10)
                     NoticeHTML(html: html, height: $contentHeight, ready: {
@@ -114,9 +115,9 @@ private struct NoticeCard: View {
                 .background(.background, in: RoundedRectangle(cornerRadius: 28))
                 .clipShape(RoundedRectangle(cornerRadius: 28))
                 .padding(20)
-                .accessibilityAction(.escape, close)
             }
             .opacity(ready ? 1 : 0)
+            .accessibilityHidden(!ready)
             .task {
                 try? await Task.sleep(for: .seconds(4))
                 if !ready && !Task.isCancelled { close() }
