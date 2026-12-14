@@ -145,10 +145,10 @@ struct EmailLoginSheet: View {
                 TextField("Электронная почта", text: $form.address)
                     .font(.body)
                     .multilineTextAlignment(.leading)
+                    // The email identifies the account in this two-step sign-in.
+                    .textContentType(.username)
                     .keyboardType(.emailAddress)
-                    .textContentType(.emailAddress)
                     .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
                     .submitLabel(.send)
                     .focused($focus, equals: .email)
                     .onSubmit { submit(.email) }
