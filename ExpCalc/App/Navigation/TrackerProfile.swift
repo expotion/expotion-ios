@@ -267,36 +267,48 @@ private struct ConsentSettings: View {
     @Environment(AccountSettings.self) private var account
     @State private var revoking: AccountChange?
 
+    private var showsAnalytics: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-featureFixture") { return true }
+        #endif
+        return APIClient.usesProductionRoutes
+    }
+
     var body: some View {
         List {
             Section {
-                Link("Политика конфиденциальности ↗", destination: URL(string: "https://expotion.tech/privacy")!)
-                if account.info == nil {
-                    Link("Пользовательское соглашение ↗", destination: URL(string: "https://expotion.tech/terms")!)
-                }
-            }
+                document(.terms, title: "Пользовательское соглашение", icon: "doc.text.fill", color: .blue)
+                document(.privacy, title: "Политика конфиденциальности", icon: "lock.fill", color: .indigo)
+                document(.consent, title: "Согласие на обработку персональных данных", icon: "hand.raised.fill", color: .teal)
+            } header: { Text("Документы").font(.subheadline) }
             Section {
                 if let info = account.info {
-                    consent("Принимаю условия", "пользовательского соглашения", "terms", info.termsAccepted, .terms(!info.termsAccepted))
-                    consent("Даю согласие на", "обработку персональных данных", "privacy", info.personalDataAccepted, .processing(!info.personalDataAccepted))
+                    consent("Принимаю условия соглашения", "terms", info.termsAccepted, .terms(!info.termsAccepted))
+                    consent("Разрешаю обработку персональных данных", "personalData", info.personalDataAccepted, .processing(!info.personalDataAccepted))
                 } else if !account.unavailable {
                     ProgressView()
                 }
                 if account.unavailable {
                     Button("Повторить загрузку") { Task { await account.refresh() } }
                 }
-            } header: { Text("Мои согласия") }
-            footer: { Text("Снимите отметку, чтобы отозвать согласие. При следующем входе его потребуется дать заново.") }
-            if APIClient.usesProductionRoutes, account.info?.personalDataAccepted == true || account.analyticsEnabled {
+            } header: { Text("Мои согласия").font(.subheadline) }
+            footer: {
+                Text("После отзыва согласия мы запросим его снова при следующем входе.")
+                    .font(.footnote)
+            }
+            if showsAnalytics, account.info?.personalDataAccepted == true || account.analyticsEnabled {
                 Section {
                     Toggle("Аналитика приложения", isOn: Binding(
                         get: { account.analyticsEnabled }, set: { account.setAnalytics($0) }
                     ))
                 } footer: {
-                    Text("Разрешить Яндекс AppMetrica получать технические данные устройства, статистику сеансов и способ ввода еды (голосом или вручную). Содержимое дневника и записи голоса не передаются.")
+                    Text("Яндекс AppMetrica получает технические данные устройства, статистику сеансов и способ ввода еды. Дневник и записи голоса не передаются.")
+                        .font(.footnote)
                 }
             }
         }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(16)
         .tint(ExpCalcStyle.green)
         .navigationTitle("Документы и согласия")
         .navigationBarTitleDisplayMode(.inline)
@@ -310,30 +322,23 @@ private struct ConsentSettings: View {
         } message: { _ in Text("Записи дневника сохранятся. При следующем входе приложение снова запросит согласие.") }
     }
 
-    private func consent(_ prefix: String, _ document: String, _ path: String,
-                         _ accepted: Bool, _ change: AccountChange) -> some View {
-        HStack(spacing: 12) {
-            Toggle(prefix + " " + document, isOn: Binding(get: { accepted }, set: { value in
-                if value { Task { await account.save(change) } }
-                else { revoking = change }
-            }))
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityLabel(prefix + " " + document)
-            .accessibilityIdentifier("consent." + path)
-            .disabled(account.saving)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(prefix)
-                Link(destination: URL(string: "https://expotion.tech/\(path)")!) {
-                    Text("\(document) \(Image(systemName: "arrow.up.right"))")
-                        .fontWeight(.medium)
-                        .foregroundStyle(ExpCalcStyle.green)
-                }
-                .buttonStyle(.borderless)
-            }
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
+    private func document(_ page: LegalDocument, title: String, icon: String, color: Color) -> some View {
+        Link(destination: page.url) {
+            ProfileSettingRow(title: title, icon: icon, color: color, external: true)
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("document." + page.rawValue)
+    }
+
+    private func consent(_ title: String, _ id: String, _ accepted: Bool, _ change: AccountChange) -> some View {
+        Toggle(isOn: Binding(get: { accepted }, set: { value in
+            if value { Task { await account.save(change) } }
+            else { revoking = change }
+        })) {
+            Text(title).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityIdentifier("consent." + id)
+        .disabled(account.saving)
     }
 }
 
@@ -342,6 +347,7 @@ struct ProfileSettingRow: View {
     let icon: String
     let color: Color
     var showsChevron = false
+    var external = false
     var status: String? = nil
 
     var body: some View {
@@ -349,9 +355,15 @@ struct ProfileSettingRow: View {
             SettingIcon(symbol: icon, color: color)
             Text(title)
                 .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if let status { Text(status).foregroundStyle(.secondary) }
-            if showsChevron {
+            if external {
+                ExpSymbol("arrow.up.right", size: 14, weight: .semibold)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            } else if showsChevron {
                 ExpSymbol("chevron.right", size: 13, weight: .semibold)
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
