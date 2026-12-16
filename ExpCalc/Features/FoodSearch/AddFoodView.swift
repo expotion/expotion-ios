@@ -137,7 +137,7 @@ struct AddFoodView: View {
             basket.replaceProduct(product)
         }
         .disabled(basket.saving)
-        .alert("Не удалось сохранить приём", isPresented: Binding(
+        .alert(L("Не удалось сохранить приём"), isPresented: Binding(
             get: { finishError != nil }, set: { if !$0 { finishError = nil } }
         )) { Button("OK") {} } message: { Text(finishError ?? "") }
         .opacity(scanner.showsEntryCamera ? 0 : 1)
@@ -194,7 +194,7 @@ struct AddFoodView: View {
             }
         }
         .onDisappear { scanner.cancel() }
-        .alert("Не удалось открыть продукт", isPresented: navigation.sheet == nil ? actionErrorPresented : .constant(false)) {
+        .alert(L("Не удалось открыть продукт"), isPresented: navigation.sheet == nil ? actionErrorPresented : .constant(false)) {
             Button("OK", role: .cancel) { scanner.errorMessage = nil }
         } message: {
             Text(scanner.errorMessage ?? "")
@@ -267,8 +267,8 @@ struct AddFoodView: View {
         let diary = PortionDiary(api: api, day: day, snapshot: currentSnapshot, pending: basket.items)
         return FoodAmountForm(
             product: product,
-            title: "Порция",
-            buttonTitle: collecting ? "Добавить" : "Добавить в дневник",
+            title: L("Порция"),
+            buttonTitle: collecting ? L("Добавить") : L("Добавить в дневник"),
             initialMeal: collecting ? meal : nil,
             diary: diary,
             onBack: onBack,
@@ -291,8 +291,8 @@ struct AddFoodView: View {
         @Bindable var model = model
         return VStack(spacing: 8) {
             if productSearch != nil {
-                FoodPageHeader(title: "Поиск продуктов") {
-                    FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
+                FoodPageHeader(title: L("Поиск продуктов")) {
+                    FoodIconButton(title: L("Закрыть"), icon: "xmark", action: close)
                         .accessibilityIdentifier("\(searchPrefix).close")
                 }
                 .padding(.top, 8)
@@ -312,15 +312,15 @@ struct AddFoodView: View {
                     navigation.sheet = .basket
                 }, finish: finishMeal, perform: perform)
                 HStack(spacing: 8) {
-                    Text(term.isEmpty ? (model.onlyMine ? "Мои продукты и блюда" : "История продуктов") : "Поиск")
+                    Text(term.isEmpty ? (model.onlyMine ? L("Мои продукты и блюда") : L("История продуктов")) : L("Поиск"))
                         .expFont(.caption, weight: .medium)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("food.resultsHeading")
                     Spacer(minLength: 0)
                     if features.advancedSearch {
-                        Picker("Автор", selection: $model.onlyMine) {
-                            Text("Все").tag(false)
-                            Text("Мои").tag(true)
+                        Picker(L("Автор"), selection: $model.onlyMine) {
+                            Text(L("Все")).tag(false)
+                            Text(L("Мои")).tag(true)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
@@ -332,9 +332,9 @@ struct AddFoodView: View {
                 .padding(.horizontal, 24)
                 .padding(.bottom, 3)
             } else {
-                FoodPageHeader(title: navigation.hasScrolledSearch ? nil : "Поиск продуктов") {
+                FoodPageHeader(title: navigation.hasScrolledSearch ? nil : L("Поиск продуктов")) {
                     if features.products {
-                        FoodIconButton(title: "Новый продукт", icon: "plus") {
+                        FoodIconButton(title: L("Новый продукт"), icon: "plus") {
                             searching = false
                             let code = queryBarcode
                             navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
@@ -342,7 +342,7 @@ struct AddFoodView: View {
                         .accessibilityIdentifier("food.newProduct")
                         .disabled(scanner.resolving)
                     }
-                    FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
+                    FoodIconButton(title: L("Закрыть"), icon: "xmark", action: close)
                         .accessibilityIdentifier("food.close")
                 }
             }
@@ -390,11 +390,11 @@ struct AddFoodView: View {
     @ViewBuilder
     private var creationActions: some View {
         if features.products {
-            creationButton("Создать продукт", action: .product)
+            creationButton(L("Создать продукт"), action: .product)
                 .accessibilityIdentifier("\(searchPrefix).createProduct")
         }
         if productSearch == .voice && features.recipes {
-            creationButton("Создать блюдо", action: .recipe)
+            creationButton(L("Создать блюдо"), action: .recipe)
                 .accessibilityIdentifier("voice.createRecipe")
         }
     }
@@ -453,7 +453,7 @@ struct AddFoodView: View {
             } catch {
                 if count != basket.items.count { onSaved() }
                 guard let message = ConnectionRegion.inlineMessage(for: error) else { return }
-                finishError = "Осталось сохранить: \(basket.items.count). \(message)"
+                finishError = L("Осталось сохранить: %lld. %@", basket.items.count, message)
             }
         }
     }
@@ -477,7 +477,7 @@ struct AddFoodView: View {
     }
 
     private var searchField: some View {
-        TextField("Поиск продукта", text: Binding(
+        TextField(L("Поиск продукта"), text: Binding(
             get: { model.query },
             set: { value in
                 if value != model.query { navigation.editedSearch = true }
@@ -501,7 +501,7 @@ struct AddFoodView: View {
         scanner.completed()
         searching = false
         guard features.products else {
-            scanner.errorMessage = "Продукт не найден. Попробуйте поиск по названию."
+            scanner.errorMessage = L("Продукт не найден. Попробуйте поиск по названию.")
             return
         }
         navigation.sheet = .editor(name: BarcodeQuery.exactCode(term) == nil ? term : "", barcode: barcode, label: label)
@@ -533,7 +533,7 @@ struct AddFoodView: View {
 
     private func select(_ product: Product) {
         guard product.id != excludingProductID else {
-            scanner.errorMessage = "Блюдо нельзя добавить в собственный состав."
+            scanner.errorMessage = L("Блюдо нельзя добавить в собственный состав.")
             return
         }
         if let onProductSelected {

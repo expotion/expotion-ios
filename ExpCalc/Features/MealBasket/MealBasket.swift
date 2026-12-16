@@ -96,8 +96,8 @@ struct MealBasketView: View {
     @State private var invalid: Set<UUID> = []
 
     private var summary: String {
-        guard !basket.items.isEmpty else { return "Нет продуктов" }
-        return invalid.isEmpty ? "\(basket.calorieTotal) ккал" : "— ккал"
+        guard !basket.items.isEmpty else { return L("Нет продуктов") }
+        return invalid.isEmpty ? L("%@ ккал", basket.calorieTotal) : L("— ккал")
     }
 
     var body: some View {
@@ -110,7 +110,7 @@ struct MealBasketView: View {
                         .monospacedDigit()
                 }
                 Spacer()
-                ExpIconButton(title: "Вернуться к поиску", icon: "chevron.down") { dismiss() }
+                ExpIconButton(title: L("Вернуться к поиску"), icon: "chevron.down") { dismiss() }
                     .disabled(!invalid.isEmpty)
                     .accessibilityIdentifier("food.basket.close")
             }
@@ -119,7 +119,7 @@ struct MealBasketView: View {
 
             if basket.items.isEmpty {
                 ContentUnavailableView {
-                    Label("Выбери продукты в поиске", fixedSymbol: "magnifyingglass", size: 48)
+                    Label(L("Выбери продукты в поиске"), fixedSymbol: "magnifyingglass", size: 48)
                 }
             } else {
                 ScrollView {
@@ -177,22 +177,22 @@ struct MealBasketView: View {
                             Text(brand).expFont(.caption).foregroundStyle(.secondary)
                         }
                         let calories = value == nil ? nil : item.calories
-                        Text("\(calories.map { diaryNumber($0, digits: 0...0) } ?? "—") ккал")
+                        Text(L("%@ ккал", calories.map { diaryNumber($0, digits: 0...0) } ?? "—"))
                             .expFont(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: 8) {
                         HStack(spacing: 4) {
-                            TextField("Вес", text: Binding(
+                            TextField(L("Вес"), text: Binding(
                                 get: { input ?? item.grams.formatted(.number.grouping(.never)) },
                                 set: { input = $0; change(value) }
                             ))
                             .keyboardType(.decimalPad)
                             .monospacedDigit()
                             .multilineTextAlignment(.trailing)
-                            .accessibilityLabel("Вес в граммах, \(item.product.name)")
+                            .accessibilityLabel(L("Вес в граммах, %@", item.product.name))
                             .accessibilityIdentifier("food.basket.grams")
-                            Text("г").foregroundStyle(.secondary)
+                            Text(L("г")).foregroundStyle(.secondary)
                         }
                         .padding(.horizontal, 10)
                         .frame(width: textSize.isAccessibilitySize ? nil : 100)
@@ -206,12 +206,12 @@ struct MealBasketView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Убрать \(item.product.name)")
+                        .accessibilityLabel(L("Убрать %@", item.product.name))
                         .accessibilityIdentifier("food.basket.remove")
                     }
                 }
                 if value == nil {
-                    Text("Укажи вес больше нуля и до 100 000 г").expFont(.caption).foregroundStyle(.red)
+                    Text(L("Укажи вес больше нуля и до 100 000 г")).expFont(.caption).foregroundStyle(.red)
                 }
             }
             .mealCard()

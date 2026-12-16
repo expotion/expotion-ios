@@ -106,7 +106,7 @@ final class DiarySession {
                 try await openGuest()
             }
         } catch {
-            failure = "Не удалось открыть дневник. Попробуйте ещё раз."
+            failure = L("Не удалось открыть дневник. Попробуйте ещё раз.")
         }
     }
 
@@ -138,7 +138,7 @@ final class DiarySession {
         loading = true
         defer { loading = false }
         do { try await renew(auth) }
-        catch { failure = "Не удалось обновить сеанс. Попробуйте ещё раз." }
+        catch { failure = L("Не удалось обновить сеанс. Попробуйте ещё раз.") }
     }
 
     private func renew(_ auth: AuthSession) async throws {
@@ -206,7 +206,7 @@ final class DiarySession {
                         try await completeTelegram(tg)
                         if state.auth?.user.id != before.auth?.user.id { return }
                     } catch {
-                        failure = "Не удалось завершить вход через Telegram. Повторите загрузку дневника."
+                        failure = L("Не удалось завершить вход через Telegram. Повторите загрузку дневника.")
                         throw error
                     }
                 }
@@ -230,7 +230,7 @@ final class DiarySession {
             try finishTransfer()
         } catch {
             recovery = true
-            failure = "Не удалось завершить перенос. Повторите загрузку дневника."
+            failure = L("Не удалось завершить перенос. Повторите загрузку дневника.")
             throw error
         }
     }
@@ -239,7 +239,7 @@ final class DiarySession {
         guard TelegramLogin.valid(code), !loading, !deleting, !authenticating, !recovery,
               pendingLogin == nil, state.verifyingEmail == nil, state.telegramCode == nil,
               let original = state.auth, let client = current else {
-            telegramNotice = "Повторите проверку из своего профиля."
+            telegramNotice = L("Повторите проверку из своего профиля.")
             return
         }
         authenticating = true
@@ -256,9 +256,9 @@ final class DiarySession {
             try await completeTelegram(code)
         } catch {
             if state.telegramCode != nil || state.waterSource != nil {
-                failure = "Не удалось завершить вход через Telegram. Повторите загрузку дневника."
+                failure = L("Не удалось завершить вход через Telegram. Повторите загрузку дневника.")
             } else {
-                telegramNotice = "Не удалось подготовить дневник. Дождитесь синхронизации и повторите проверку."
+                telegramNotice = L("Не удалось подготовить дневник. Дождитесь синхронизации и повторите проверку.")
             }
         }
     }
@@ -275,13 +275,13 @@ final class DiarySession {
             var restored = state
             restored.telegramCode = nil
             try persist(restored)
-            telegramNotice = "Слишком много попыток. Повторите проверку позже."
+            telegramNotice = L("Слишком много попыток. Повторите проверку позже.")
             return
         } catch APIError.failed(let status, _) where (400..<500).contains(status) {
             var restored = state
             restored.telegramCode = nil
             try persist(restored)
-            telegramNotice = "Не удалось подтвердить вход. Повторите проверку в разделе «Функции»."
+            telegramNotice = L("Не удалось подтвердить вход. Повторите проверку в разделе «Функции».")
             if status == 401 { try await renew(original) }
             return
         }
@@ -291,12 +291,12 @@ final class DiarySession {
             restored.telegramCode = nil
             try persist(restored)
             telegramEmailCode = state.guestToken == nil ? nil : code
-            telegramNotice = "Для восстановления прежнего дневника введите почту, с которой входили в Expotion, и подтвердите код из письма."
+            telegramNotice = L("Для восстановления прежнего дневника введите почту, с которой входили в Expotion, и подтвердите код из письма.")
         case .linked:
             var linked = state
             linked.telegramCode = nil
             try persist(linked)
-            telegramNotice = "Telegram привязан."
+            telegramNotice = L("Telegram привязан.")
             NotificationCenter.default.post(name: .telegramAccountLinked, object: nil)
         case let .signedIn(auth, token):
             guard state.guestToken != nil, auth.user.id != original.user.id else { throw APIError.invalidResponse }
@@ -356,7 +356,7 @@ final class DiarySession {
             try await finishDeletion()
             try await openGuest()
         } catch {
-            failure = "Аккаунт удалён. Повторите открытие нового дневника."
+            failure = L("Аккаунт удалён. Повторите открытие нового дневника.")
         }
     }
 
@@ -377,7 +377,7 @@ final class DiarySession {
         let old = state.auth
         do { try persistence.clear() }
         catch {
-            failure = "Не удалось завершить сеанс."
+            failure = L("Не удалось завершить сеанс.")
             return nil
         }
         cancelLogin()

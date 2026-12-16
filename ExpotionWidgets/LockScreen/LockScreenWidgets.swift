@@ -11,8 +11,8 @@ struct NutritionSummaryWidget: Widget {
                     .widgetURL(NutritionShortcut.diary.url)
             }
         }
-        .configurationDisplayName("Сводка КБЖУ")
-        .description("Показывает калории, белки, жиры и углеводы за день.")
+        .configurationDisplayName(L("Сводка КБЖУ"))
+        .description(L("Показывает калории, белки, жиры и углеводы за день."))
         .supportedFamilies([.accessoryRectangular])
         .contentMarginsDisabled()
     }
@@ -22,11 +22,11 @@ struct AddMealWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "expotion.lock.addMeal", provider: NutritionTimeline()) { entry in
             entry.content {
-                CircularShortcut(symbol: "plus", title: "Добавить приём", action: .meal)
+                CircularShortcut(symbol: "plus", title: L("Добавить приём"), action: .meal)
             }
         }
-        .configurationDisplayName("Добавить приём")
-        .description("Открывает добавление приёма пищи.")
+        .configurationDisplayName(L("Добавить приём"))
+        .description(L("Открывает добавление приёма пищи."))
         .supportedFamilies([.accessoryCircular])
         .contentMarginsDisabled()
     }
@@ -37,14 +37,14 @@ struct BarcodeWidget: Widget {
         StaticConfiguration(kind: "expotion.lock.barcode", provider: NutritionTimeline()) { entry in
             entry.content {
                 if entry.nutrition.features?.barcode == false {
-                    CircularShortcut(symbol: "magnifyingglass", title: "Поиск продукта", action: .meal)
+                    CircularShortcut(symbol: "magnifyingglass", title: L("Поиск продукта"), action: .meal)
                 } else {
-                    CircularShortcut(symbol: "barcode.viewfinder", title: "Сканер штрихкода", action: .barcode)
+                    CircularShortcut(symbol: "barcode.viewfinder", title: L("Сканер штрихкода"), action: .barcode)
                 }
             }
         }
-        .configurationDisplayName("Сканер штрихкода")
-        .description("Открывает камеру для сканирования штрихкода продукта.")
+        .configurationDisplayName(L("Сканер штрихкода"))
+        .description(L("Открывает камеру для сканирования штрихкода продукта."))
         .supportedFamilies([.accessoryCircular])
         .contentMarginsDisabled()
     }
@@ -86,8 +86,8 @@ struct RoutineWidget: Widget {
                 }
             }
         }
-        .configurationDisplayName("Цели рутины")
-        .description("Показывает до трёх ближайших незакрытых целей и открывает рутину.")
+        .configurationDisplayName(L("Цели рутины"))
+        .description(L("Показывает до трёх ближайших незакрытых целей и открывает рутину."))
         .supportedFamilies([.accessoryRectangular])
         .contentMarginsDisabled()
     }
@@ -103,8 +103,8 @@ struct CalorieRingWidget: Widget {
                     .widgetURL(NutritionShortcut.diary.url)
             }
         }
-        .configurationDisplayName("Кольцо калорий")
-        .description("Калории и процент дневной цели.")
+        .configurationDisplayName(L("Кольцо калорий"))
+        .description(L("Калории и процент дневной цели."))
         .supportedFamilies([.accessoryCircular])
         .contentMarginsDisabled()
     }

@@ -20,8 +20,8 @@ struct EditFoodEntryView: View {
         NavigationStack {
             FoodAmountForm(
                 product: product,
-                title: "Изменить порцию",
-                buttonTitle: "Сохранить",
+                title: L("Изменить порцию"),
+                buttonTitle: L("Сохранить"),
                 initialGrams: entry.grams,
                 initialMeal: entry.resolvedMeal ?? .breakfast,
                 onCopy: { replacement = $0 },
@@ -29,7 +29,7 @@ struct EditFoodEntryView: View {
                 onBack: { choosingProduct = true },
                 onClose: { dismiss() },
                 onDelete: {
-                    deletionUndo.schedule(.meal(entry.id), title: "Запись питания удалена") {
+                    deletionUndo.schedule(.meal(entry.id), title: L("Запись питания удалена")) {
                         try await diary.remove(entry)
                         onDeleted()
                     }

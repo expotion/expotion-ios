@@ -17,23 +17,23 @@ struct DiaryDateHeader: View {
         dateLayout {
             VStack(alignment: .leading, spacing: 3) {
                 if !isToday {
-                    Text(day.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "ru_RU"))))
+                    Text(day.formatted(.dateTime.weekday(.wide).locale(Locale.current)))
                         .expFont(.caption, weight: .semibold).foregroundStyle(.secondary)
                 }
                 ViewThatFits(in: .horizontal) {
-                    Text(day, format: .dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU")))
+                    Text(day, format: .dateTime.day().month(.wide).locale(Locale.current))
                         .fixedSize(horizontal: true, vertical: false)
-                    Text(day, format: .dateTime.day().month(.abbreviated).locale(Locale(identifier: "ru_RU")))
+                    Text(day, format: .dateTime.day().month(.abbreviated).locale(Locale.current))
                 }
                 .expFont(.title3, weight: .semibold)
                 .accessibilityIdentifier("diary.day")
             }
             if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
             HStack(spacing: 6) {
-                ExpIconButton(title: "Предыдущий день", icon: "chevron.left", size: ExpCalcStyle.dayControlSize) { move(-1) }
+                ExpIconButton(title: L("Предыдущий день"), icon: "chevron.left", size: ExpCalcStyle.dayControlSize) { move(-1) }
                 Button { showCalendar = true } label: {
                     ViewThatFits(in: .horizontal) {
-                        Label(isToday ? "Сегодня" : "Дата", fixedSymbol: "calendar", size: 14)
+                        Label(isToday ? L("Сегодня") : L("Дата"), fixedSymbol: "calendar", size: 14)
                             .fixedSize(horizontal: true, vertical: false)
                         ExpSymbol("calendar", size: 14)
                     }
@@ -44,9 +44,9 @@ struct DiaryDateHeader: View {
                 .foregroundStyle(.primary)
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .capsule)
-                .accessibilityLabel(isToday ? "Сегодня" : "Дата")
+                .accessibilityLabel(isToday ? L("Сегодня") : L("Дата"))
                 .accessibilityIdentifier("diary.calendar")
-                ExpIconButton(title: "Следующий день", icon: "chevron.right", size: ExpCalcStyle.dayControlSize) { move(1) }
+                ExpIconButton(title: L("Следующий день"), icon: "chevron.right", size: ExpCalcStyle.dayControlSize) { move(1) }
                     .disabled(isToday).opacity(isToday ? 0.45 : 1)
             }
         }

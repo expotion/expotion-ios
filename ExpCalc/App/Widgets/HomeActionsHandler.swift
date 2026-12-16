@@ -20,7 +20,7 @@ enum HomeActionsHandler {
 
     static func addWater(day: Date, session: String) throws {
         guard NutritionSurfaceStore.widgetsEnabled, let (userID, data) = context(day: day, session: session),
-              data.features?.at(.now).fullAccess != false else { return }
+              data.allowsWater else { return }
         try WaterDayStore(day: day, userID: userID).add(milliliters: 250, at: .now)
         NutritionSurfaces().refreshWater(userID: userID)
     }

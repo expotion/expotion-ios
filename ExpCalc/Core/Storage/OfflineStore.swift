@@ -74,7 +74,7 @@ actor OfflineStore {
               let index = queue.creations.firstIndex(where: { $0.product.id == id }),
               queue.creations[index].baseline == nil, let original = queue.creations[index].draft,
               queue.creations[index].product.isMine == true else {
-            throw APIError.failed(status: 409, message: "Дождитесь синхронизации продукта и откройте его снова.")
+            throw APIError.failed(status: 409, message: L("Дождитесь синхронизации продукта и откройте его снова."))
         }
         var value = draft
         value.copyOf = original.copyOf

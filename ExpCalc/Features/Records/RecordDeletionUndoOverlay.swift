@@ -19,7 +19,7 @@ private struct RecordDeletionUndoOverlay: ViewModifier {
                             .expFont(.subheadline, weight: .semibold)
                         Spacer(minLength: 0)
                         Button(action: undo.undo) {
-                            Text("Отменить")
+                            Text(L("Отменить"))
                                 .expFont(.caption, weight: .semibold)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
@@ -40,11 +40,11 @@ private struct RecordDeletionUndoOverlay: ViewModifier {
                 } else if isEnabled, let failure = undo.failure {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Не удалось удалить запись").expFont(.subheadline, weight: .semibold)
+                            Text(L("Не удалось удалить запись")).expFont(.subheadline, weight: .semibold)
                             Text(failure).expFont(.caption).foregroundStyle(.white.opacity(0.78))
                         }
                         Spacer(minLength: 0)
-                        ExpIconButton(title: "Закрыть", icon: "xmark", color: .white, action: undo.dismissFailure)
+                        ExpIconButton(title: L("Закрыть"), icon: "xmark", color: .white, action: undo.dismissFailure)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)

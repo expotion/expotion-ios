@@ -23,15 +23,15 @@ struct TrackerQuickActionMenu: View {
     private var actionRows: some View {
         VStack(spacing: 0) {
             if features.weight {
-                actionRow("Записать вес", icon: "scalemass", action: .weight)
+                actionRow(L("Записать вес"), icon: "scalemass", action: .weight)
                 if features.recipes || features.products || features.voice || features.barcode {
                     Divider().padding(.horizontal, 14).padding(.vertical, 5)
                 }
             }
-            if features.recipes { actionRow("Создать блюдо", icon: "book.closed", action: .recipe) }
-            if features.products { actionRow("Создать продукт", icon: "carrot", action: .product) }
-            if features.voice { actionRow("Заполнить голосом", icon: "mic", action: .voice) }
-            if features.barcode { actionRow("Отсканировать штрихкод", icon: "barcode.viewfinder", action: .barcode) }
+            if features.recipes { actionRow(L("Создать блюдо"), icon: "book.closed", action: .recipe) }
+            if features.products { actionRow(L("Создать продукт"), icon: "carrot", action: .product) }
+            if features.voice { actionRow(L("Заполнить голосом"), icon: "mic", action: .voice) }
+            if features.barcode { actionRow(L("Отсканировать штрихкод"), icon: "barcode.viewfinder", action: .barcode) }
         }
         .padding(8)
     }

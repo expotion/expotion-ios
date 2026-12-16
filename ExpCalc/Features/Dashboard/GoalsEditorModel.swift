@@ -21,10 +21,10 @@ final class GoalsEditorModel {
         }
         var title: String {
             switch self {
-            case .calories: "Калории"
-            case .protein: "Белки"
-            case .fat: "Жиры"
-            case .carbs: "Углеводы"
+            case .calories: L("Калории")
+            case .protein: L("Белки")
+            case .fat: L("Жиры")
+            case .carbs: L("Углеводы")
             }
         }
     }
@@ -145,12 +145,12 @@ final class GoalsEditorModel {
     var targetIssue: String? {
         if target.isEmpty { return nil }
         guard let t = targetKg, (30...300).contains(t), abs(t*100 - (t*100).rounded()) < 1e-7 else {
-            return "Укажите вес от 30 до 300 кг с точностью до сотых."
+            return L("Укажите вес от 30 до 300 кг с точностью до сотых.")
         }
         if calculated, let w = params.kg {
-            if mode == .gain && t <= w { return "Для набора укажите вес выше текущего." }
-            if mode == .lose && t >= w { return "Для снижения укажите вес ниже текущего." }
-            if mode == .maintain && t != w { return "Для изменения веса выберите набор или похудение." }
+            if mode == .gain && t <= w { return L("Для набора укажите вес выше текущего.") }
+            if mode == .lose && t >= w { return L("Для снижения укажите вес ниже текущего.") }
+            if mode == .maintain && t != w { return L("Для изменения веса выберите набор или похудение.") }
         }
         return nil
     }
@@ -225,9 +225,9 @@ final class GoalsEditorModel {
         guard let floor = minimumProtein else { return nil }
         let amount = Self.text(Double(floor) / 100)
         if let n = hundredths(.calories), n < floor * 4 {
-            return "Для \(amount) г белка нужно минимум \((floor * 4 + 99) / 100) ккал."
+            return L("Для %@ г белка нужно минимум %lld ккал.", amount, (floor * 4 + 99) / 100)
         }
-        if let p = hundredths(.protein), p < floor { return "Белок ниже 0,6 г/кг. При вашем весе это \(amount) г." }
+        if let p = hundredths(.protein), p < floor { return L("Белок ниже 0,6 г/кг. При вашем весе это %@ г.", amount) }
         return nil
     }
 
@@ -314,7 +314,7 @@ final class GoalsEditorModel {
         guard canSave else { return nil }
         if calories.isEmpty {
             guard let energy = sum(excluding: .calories), energy > 0 else {
-                issue = "Укажите калории или заполните БЖУ."
+                issue = L("Укажите калории или заполните БЖУ.")
                 return nil
             }
             calories = String((energy + 99) / 100)
@@ -322,11 +322,11 @@ final class GoalsEditorModel {
         if hundredths(.calories) == 0 { calories = "1" }
         if willBalance { balance() }
         guard let draft else {
-            issue = "Проверьте числа в полях КБЖУ."
+            issue = L("Проверьте числа в полях КБЖУ.")
             return nil
         }
         if calculated, !target.isEmpty, targetKg.map({ (30...300).contains($0) }) != true {
-            issue = "Укажите вес от 30 до 300 кг или оставьте поле пустым."
+            issue = L("Укажите вес от 30 до 300 кг или оставьте поле пустым.")
             return nil
         }
         saving = true
@@ -362,11 +362,11 @@ extension GoalsEditorModel {
 
     var warning: String? {
         if estimateUnavailable || (Int(calories) ?? 1000) < 1000 {
-            return "Крайне низкая калорийность. Такой рацион может быть опасен. Обсудите план с врачом."
+            return L("Крайне низкая калорийность. Такой рацион может быть опасен. Обсудите план с врачом.")
         }
-        if let n = Int(calories), n > 0, n <= 1200 { return "Низкая калорийность. Обсудите план с врачом." }
-        if hundredths(.fat) == 0 { return "Организму необходимы жиры. Проверьте цель по жирам." }
-        if calculated, !params.growing, pace?.band == 4 || (weekly ?? 0) < -1 { return "Зоны условны. Обсудите такой темп с врачом." }
+        if let n = Int(calories), n > 0, n <= 1200 { return L("Низкая калорийность. Обсудите план с врачом.") }
+        if hundredths(.fat) == 0 { return L("Организму необходимы жиры. Проверьте цель по жирам.") }
+        if calculated, !params.growing, pace?.band == 4 || (weekly ?? 0) < -1 { return L("Зоны условны. Обсудите такой темп с врачом.") }
         return nil
     }
 

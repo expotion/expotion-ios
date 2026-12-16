@@ -43,37 +43,37 @@ struct EmailLoginSheet: View {
                     }
                     .offset(y: 4)
                     .accessibilityHidden(true)
-                Text(form.expiresAt == nil ? "Вход по почте" : "Введите код")
+                Text(form.expiresAt == nil ? L("Вход по почте") : L("Введите код"))
                     .font(.system(.title, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 12)
                 if form.expiresAt == nil {
-                    Text("Пришлём код для входа в Expotion")
+                    Text(L("Пришлём код для входа в Expotion"))
                         .foregroundStyle(.secondary).padding(.top, 6)
                     emailInput.padding(.top, 18)
                     if let required = form.requiredConsents, required != EmailConsents() {
                         VStack(spacing: 16) {
                             if required.terms != nil {
-                                consent($form.termsAccepted, id: "login.terms", prefix: "Я согласен с условиями",
-                                        document: "пользовательского соглашения", page: .terms)
+                                consent($form.termsAccepted, id: "login.terms", prefix: L("Я согласен с условиями"),
+                                        document: L("пользовательского соглашения"), page: .terms)
                             }
                             if required.personalData != nil {
-                                consent($form.personalDataAccepted, id: "login.personalData", prefix: "Я согласен на",
-                                        document: "обработку персональных данных", page: .consent)
+                                consent($form.personalDataAccepted, id: "login.personalData", prefix: L("Я согласен на"),
+                                        document: L("обработку персональных данных"), page: .consent)
                             }
                         }
                         .disabled(form.operation != nil)
                         .padding(.top, 16)
                     }
                 } else {
-                    Text("Отправили 6 цифр на").foregroundStyle(.secondary).padding(.top, 6)
+                    Text(L("Отправили 6 цифр на")).foregroundStyle(.secondary).padding(.top, 6)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) { destinationLabel }.fixedSize()
                         VStack(spacing: 4) { destinationLabel }
                     }
                     codeInput.padding(.top, 18)
                     if pasteUnavailable && form.code.isEmpty {
-                        Text("Вставка недоступна. Введите код вручную.")
+                        Text(L("Вставка недоступна. Введите код вручную."))
                             .font(.footnote).foregroundStyle(.secondary)
                             .accessibilityIdentifier("login.pasteUnavailable")
                             .padding(.top, 6)
@@ -95,7 +95,7 @@ struct EmailLoginSheet: View {
             .padding(20)
             .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { sheetHeight = $0 }
             .overlay(alignment: .topTrailing) {
-                ExpIconButton(title: "Отмена", icon: "xmark", size: 36) {
+                ExpIconButton(title: L("Отмена"), icon: "xmark", size: 36) {
                     form.operation?.cancel()
                     dismiss()
                 }
@@ -142,7 +142,7 @@ struct EmailLoginSheet: View {
         VStack(spacing: 16) {
             HStack(spacing: 10) {
                 Image(systemName: "envelope").foregroundStyle(.secondary)
-                TextField("Электронная почта", text: $form.address)
+                TextField(L("Электронная почта"), text: $form.address)
                     .font(.body)
                     .multilineTextAlignment(.leading)
                     .keyboardType(.emailAddress)
@@ -187,7 +187,7 @@ struct EmailLoginSheet: View {
 
     @ViewBuilder private var destinationLabel: some View {
         Text(verbatim: form.email).fontWeight(.medium)
-        Button("Изменить") {
+        Button(L("Изменить")) {
             form.changeAddress()
             showGmailError = false
             cancelPending()
@@ -208,7 +208,7 @@ struct EmailLoginSheet: View {
         .keyboardType(.numberPad)
         .textContentType(.oneTimeCode)
         .focused($focus, equals: .code)
-        .accessibilityLabel("Код из письма")
+        .accessibilityLabel(L("Код из письма"))
         .accessibilityIdentifier("login.code")
         .foregroundStyle(.clear).tint(.clear)
         .frame(height: 56)
@@ -244,13 +244,13 @@ struct EmailLoginSheet: View {
             } label: {
                 HStack(spacing: 6) {
                     Image("GmailMark").resizable().scaledToFit().frame(width: 17, height: 14)
-                    Text("Открыть Gmail").fontWeight(.semibold)
+                    Text(L("Открыть Gmail")).fontWeight(.semibold)
                 }.frame(minHeight: 44)
             }
             .accessibilityIdentifier("login.gmail")
             .foregroundStyle(ExpCalcStyle.green)
             if showGmailError {
-                Link("Открыть Gmail в браузере", destination: URL(string: "https://mail.google.com/")!)
+                Link(L("Открыть Gmail в браузере"), destination: URL(string: "https://mail.google.com/")!)
             }
         }.padding(.top, 6)
     }
@@ -293,30 +293,30 @@ struct EmailLoginSheet: View {
         let wait = form.waitSeconds(at: now)
         VStack(spacing: 10) {
             if form.operation != nil {
-                ProgressView().accessibilityLabel("Подождите")
+                ProgressView().accessibilityLabel(L("Подождите"))
             }
             if let expiresAt = form.expiresAt {
                 if expiresAt <= now {
-                    Text("Срок действия кода истёк. Запросите новый код.")
+                    Text(L("Срок действия кода истёк. Запросите новый код."))
                         .font(.footnote).foregroundStyle(.red)
                 } else if form.completeCode && form.operation == nil {
-                    ExpPrimaryButton(title: "Войти", diameter: 50) {
+                    ExpPrimaryButton(title: L("Войти"), diameter: 50) {
                         submit(.code)
                     }
                     .disabled(!form.canSubmit(.code, at: now))
                     .accessibilityIdentifier("login.verify")
                 }
-                Button(wait > 0 ? "Отправить ещё раз через \(wait) с" : "Отправить код ещё раз") {
+                Button(wait > 0 ? L("Отправить ещё раз через %lld с", wait) : L("Отправить код ещё раз")) {
                     submit(.email)
                 }
                 .disabled(!form.canSubmit(.email, at: now))
                 .accessibilityIdentifier("login.resend")
             } else if form.lookupFailed {
-                ExpPrimaryButton(title: wait > 0 ? "Повторить через \(wait) с" : "Повторить проверку", diameter: 50) {
+                ExpPrimaryButton(title: wait > 0 ? L("Повторить через %lld с", wait) : L("Повторить проверку"), diameter: 50) {
                     form.retryLookup()
                 }.disabled(wait > 0)
             } else {
-                ExpPrimaryButton(title: wait > 0 ? "Отправить через \(wait) с" : "Получить код", diameter: 50) {
+                ExpPrimaryButton(title: wait > 0 ? L("Отправить через %lld с", wait) : L("Получить код"), diameter: 50) {
                     submit(.email)
                 }
                 .disabled(!form.canSubmit(.email, at: now))

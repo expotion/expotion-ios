@@ -16,7 +16,7 @@ struct NutritionCard: View {
                         RoutineGoalList(titles: routineTitles, compact: compact)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Открывает рутину")
+                    .accessibilityHint(L("Открывает рутину"))
                 } else {
                     WidgetMacros(nutrition: nutrition, style: compact ? .lockScreen : .activity, spacing: compact ? 3 : 6)
                 }
@@ -25,9 +25,9 @@ struct NutritionCard: View {
 
             VStack(spacing: compact ? 4 : 7) {
                 if nutrition.features?.barcode != false {
-                    shortcut(.barcode, symbol: "barcode.viewfinder", title: "Штрихкод")
+                    shortcut(.barcode, symbol: "barcode.viewfinder", title: L("Штрихкод"))
                 }
-                shortcut(.meal, symbol: "plus", title: "Добавить приём")
+                shortcut(.meal, symbol: "plus", title: L("Добавить приём"))
             }
         }
         .frame(maxWidth: .infinity)

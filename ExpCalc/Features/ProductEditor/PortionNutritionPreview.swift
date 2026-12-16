@@ -39,14 +39,14 @@ struct PortionNutritionPreview: View {
                 }
                 .padding(.bottom, 8)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Дневная цель по калориям с этой порцией")
+                .accessibilityLabel(L("Дневная цель по калориям с этой порцией"))
                 .accessibilityValue(diaryPercent(progress.ratio))
             }
             HStack(spacing: 6) {
                 Color.clear.frame(width: 18, height: 1).accessibilityHidden(true)
-                previewColumn("сейчас").foregroundStyle(.secondary)
-                previewColumn("+").fontWeight(.semibold).accessibilityLabel("В порции")
-                previewColumn("осталось").foregroundStyle(.secondary)
+                previewColumn(L("сейчас")).foregroundStyle(.secondary)
+                previewColumn("+").fontWeight(.semibold).accessibilityLabel(L("В порции"))
+                previewColumn(L("осталось")).foregroundStyle(.secondary)
             }
             .padding(.bottom, 6)
             Divider()
@@ -65,7 +65,7 @@ struct PortionNutritionPreview: View {
                 .padding(.vertical, 6)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.kind.title)
-                .accessibilityValue("Сейчас \(row.formatted(row.current)), в порции \(row.formatted(row.added)), осталось \(row.formatted(row.remaining))")
+                .accessibilityValue(L("Сейчас %@, в порции %@, осталось %@", row.formatted(row.current), row.formatted(row.added), row.formatted(row.remaining)))
                 if row.kind != .energy, let goals = dayGoals,
                    let current = row.current, let added = row.added, goals[keyPath: row.kind.goal] > 0 {
                     NutritionProgressBar(

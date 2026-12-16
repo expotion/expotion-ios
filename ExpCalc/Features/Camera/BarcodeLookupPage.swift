@@ -39,8 +39,8 @@ struct BarcodeLookupPage: View {
         .scrollDismissesKeyboard(.interactively)
         .contentMargins(.bottom, ExpCalcStyle.composerScrollInset, for: .scrollContent)
         .safeAreaInset(edge: .top, spacing: 8) {
-            FoodPageHeader(title: "Поиск по штрихкоду") {
-                FoodIconButton(title: "Назад", icon: "chevron.left") {
+            FoodPageHeader(title: L("Поиск по штрихкоду")) {
+                FoodIconButton(title: L("Назад"), icon: "chevron.left") {
                     focused = false
                     model.selectingRequest = nil
                     onBack()
@@ -58,7 +58,7 @@ struct BarcodeLookupPage: View {
                     onScan()
                 }
             ) {
-                TextField("Штрихкод", text: $model.query)
+                TextField(L("Штрихкод"), text: $model.query)
                     .expFont(.body)
                     .keyboardType(.numberPad)
                     .monospacedDigit()
@@ -92,7 +92,7 @@ struct BarcodeLookupPage: View {
     private func result(for request: BarcodeLookupModel.Request) -> some View {
         if let code = request.code {
             if model.selectingRequest == request {
-                ProgressView("Открываем продукт")
+                ProgressView(L("Открываем продукт"))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 45)
             } else if let response = model.response, response.request == request {
@@ -115,12 +115,12 @@ struct BarcodeLookupPage: View {
                 case .missing, .offline:
                     VStack(spacing: 12) {
                         if case .missing = response.outcome {
-                            message("Товар с таким штрихкодом не найден")
+                            message(L("Товар с таким штрихкодом не найден"))
                         } else if !features.products {
-                            message("Проверьте подключение и повторите поиск.")
+                            message(L("Проверьте подключение и повторите поиск."))
                         }
                         if features.products {
-                            Button("Использовать штрихкод") {
+                            Button(L("Использовать штрихкод")) {
                                 focused = false
                                 onMissing(code)
                             }
@@ -132,20 +132,20 @@ struct BarcodeLookupPage: View {
                     .padding(.vertical, 32)
                 case .failed:
                     VStack(spacing: 12) {
-                        message("Не удалось проверить штрихкод")
-                        Button("Повторить поиск") { model.retry() }
+                        message(L("Не удалось проверить штрихкод"))
+                        Button(L("Повторить поиск")) { model.retry() }
                             .buttonStyle(.glass)
                             .tint(.primary)
                     }
                     .padding(.vertical, 32)
                 }
             } else {
-                ProgressView("Ищем по штрихкоду")
+                ProgressView(L("Ищем по штрихкоду"))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 45)
             }
         } else {
-            message("Введите от 8 до 14 цифр штрихкода")
+            message(L("Введите от 8 до 14 цифр штрихкода"))
                 .padding(.vertical, 45)
         }
     }

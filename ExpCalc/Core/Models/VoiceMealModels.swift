@@ -19,11 +19,11 @@ enum VoiceMealUnit: String {
 
     var label: String {
         switch self {
-        case .ml: "мл"
-        case .piece: "шт."
-        case .portion: "порц."
-        case .glass: "стак."
-        case .cup: "чаш."
+        case .ml: L("мл")
+        case .piece: L("шт.")
+        case .portion: L("порц.")
+        case .glass: L("стак.")
+        case .cup: L("чаш.")
         }
     }
 

@@ -12,8 +12,8 @@ struct HomeFooterView: View {
                     VStack(alignment: .leading) {
                         HStack(spacing: 4) {
                             Image(systemName: "drop.fill").foregroundStyle(.blue)
-                            Text("\(WidgetFormat.integer(data.water)) мл").foregroundStyle(.blue)
-                            Text("из \(WidgetFormat.integer(data.waterGoal)) мл").foregroundStyle(.secondary)
+                            Text(L("%@ мл", WidgetFormat.integer(data.water))).foregroundStyle(.blue)
+                            Text(L("из %@ мл", WidgetFormat.integer(data.waterGoal))).foregroundStyle(.secondary)
                         }
                         ProgressView(value: min(1, data.water / max(data.waterGoal, 1))).tint(.blue)
                     }
@@ -25,28 +25,28 @@ struct HomeFooterView: View {
         } else {
             HStack(spacing: 7) {
                 if entry.footer == .search {
-                    if entry.data.features?.more != false { WidgetAction(.more, "ellipsis", "Ещё") }
+                    if entry.data.features?.more != false { WidgetAction(.more, "ellipsis", L("Ещё")) }
                     Link(destination: NutritionShortcut.meal.url) {
-                        Text("Поиск продукта").foregroundStyle(.secondary).padding(.horizontal, 12)
+                        Text(L("Поиск продукта")).foregroundStyle(.secondary).padding(.horizontal, 12)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                             .background(.primary.opacity(0.07), in: Capsule())
                     }
-                    if entry.data.features?.voice != false { WidgetAction(.voice, "mic", "Голос") }
+                    if entry.data.features?.voice != false { WidgetAction(.voice, "mic", L("Голос")) }
                 } else {
                     Link(destination: NutritionShortcut.meal.url) {
-                        Label("Добавить приём", systemImage: "plus").fontWeight(.semibold).foregroundStyle(.white)
+                        Label(L("Добавить приём"), systemImage: "plus").fontWeight(.semibold).foregroundStyle(.white)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(Color(red: 0, green: 0.66, blue: 0.29), in: Capsule())
                     }
-                    if entry.data.features?.voice != false { WidgetAction(.voice, "mic", "Голос") }
-                    if entry.data.features?.barcode != false { WidgetAction(.barcode, "barcode.viewfinder", "Штрихкод") }
+                    if entry.data.features?.voice != false { WidgetAction(.voice, "mic", L("Голос")) }
+                    if entry.data.features?.barcode != false { WidgetAction(.barcode, "barcode.viewfinder", L("Штрихкод")) }
                 }
             }
         }
     }
 
     private var drink: some View {
-        Text("+ 250 мл").foregroundStyle(.blue).padding(.horizontal, 12).frame(maxHeight: .infinity)
+        Text(L("+ 250 мл")).foregroundStyle(.blue).padding(.horizontal, 12).frame(maxHeight: .infinity)
             .background(.blue.opacity(0.12), in: Capsule())
     }
 }

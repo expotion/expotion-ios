@@ -259,7 +259,7 @@ final class VoiceMealEditorModel {
         }
         if collecting {
             if collected.count == rows.count && !collected.isEmpty { return .collected(collected) }
-            error = "Проверь продукты с ошибками и повтори."
+            error = L("Проверь продукты с ошибками и повтори.")
             return .pending
         }
         if pendingRows.isEmpty {
@@ -275,7 +275,7 @@ final class VoiceMealEditorModel {
             }
             return .saved
         }
-        error = "Сохранено \(rows.count - pendingRows.count) из \(rows.count). Проверь ошибки и повтори."
+        error = L("Сохранено %lld из %lld. Проверь ошибки и повтори.", rows.count - pendingRows.count, rows.count)
         return .pending
     }
 }

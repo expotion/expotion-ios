@@ -24,7 +24,7 @@ struct VoiceCaptureView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if model.needsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
-                Button("Открыть настройки") { openURL(url) }
+                Button(L("Открыть настройки")) { openURL(url) }
                     .buttonStyle(.glass)
                     .tint(.primary)
             }
@@ -52,10 +52,10 @@ struct VoiceCaptureView: View {
                     capsule {
                         ProgressView()
                             .frame(maxWidth: .infinity)
-                            .accessibilityLabel("Выделяем продукты")
+                            .accessibilityLabel(L("Выделяем продукты"))
                     }
                 } else if let startedAt = model.startedAt {
-                    roundButton("Удалить запись", icon: "trash", action: model.discardRecording)
+                    roundButton(L("Удалить запись"), icon: "trash", action: model.discardRecording)
                     capsule {
                         TimelineView(.periodic(from: startedAt, by: 1)) { context in
                             HStack(spacing: 9) {
@@ -64,13 +64,13 @@ struct VoiceCaptureView: View {
                                 VoiceWaveform(levels: Array(model.samples.suffix(VoicePolicy.waveformBars)), tint: ExpCalcStyle.green)
                             }
                             .accessibilityElement(children: .combine)
-                            .accessibilityLabel("Идёт запись")
+                            .accessibilityLabel(L("Идёт запись"))
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    roundButton("Остановить запись", icon: "stop.fill", tint: .red, action: model.finishRecording)
+                    roundButton(L("Остановить запись"), icon: "stop.fill", tint: .red, action: model.finishRecording)
                 } else if model.hasPendingRecording {
-                    roundButton("Удалить запись", icon: "trash", action: model.discardRecording)
+                    roundButton(L("Удалить запись"), icon: "trash", action: model.discardRecording)
                     if model.pendingAudio != nil {
                         capsule {
                             Button(action: model.togglePlayback) {
@@ -85,16 +85,16 @@ struct VoiceCaptureView: View {
                             }
                             .foregroundStyle(.primary)
                             .buttonStyle(.plain)
-                            .accessibilityLabel(model.playback == nil ? "Прослушать запись" : "Приостановить воспроизведение")
+                            .accessibilityLabel(model.playback == nil ? L("Прослушать запись") : L("Приостановить воспроизведение"))
                         }
                     } else {
                         Spacer(minLength: 0)
                     }
-                    roundButton("Повторить разбор", icon: "arrow.clockwise", tint: ExpCalcStyle.green, action: model.sendRecording)
+                    roundButton(L("Повторить разбор"), icon: "arrow.clockwise", tint: ExpCalcStyle.green, action: model.sendRecording)
                 } else {
                     capsule {
                         Button(action: model.requestRecording) {
-                            Text(model.isRequestingPermission ? "Подключаем микрофон…" : "Назови продукты и количество")
+                            Text(model.isRequestingPermission ? L("Подключаем микрофон…") : L("Назови продукты и количество"))
                                 .expFont(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -103,7 +103,7 @@ struct VoiceCaptureView: View {
                         .buttonStyle(.plain)
                         .disabled(model.isRequestingPermission)
                     }
-                    roundButton("Начать запись", icon: "mic.fill", tint: ExpCalcStyle.green, action: model.requestRecording)
+                    roundButton(L("Начать запись"), icon: "mic.fill", tint: ExpCalcStyle.green, action: model.requestRecording)
                         .onLongPressGesture(minimumDuration: 0.18, maximumDistance: 38) {
                             model.requestRecording()
                         }

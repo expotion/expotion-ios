@@ -77,6 +77,7 @@ struct HTTPSession: Sendable {
         guard let url = address.url else { throw APIError.invalidRequest }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = input.method
+        request.setValue(appUsesEnglish ? "en" : "ru", forHTTPHeaderField: "Accept-Language")
         let isAuth = input.isAuthentication
         if bearer != nil || isAuth {
             guard trusted(origin) else { throw APIError.invalidRequest }

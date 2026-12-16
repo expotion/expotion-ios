@@ -32,12 +32,12 @@ struct RecipeEditorView: View {
     }
 
     var body: some View {
-        MealPopup(title: model.isEditing ? "Редактировать блюдо" : "Новое блюдо",
-                  subtitle: "Состав, вес и КБЖУ", close: { if !model.saving { dismiss() } }, closeID: "recipe.close") {
+        MealPopup(title: model.isEditing ? L("Редактировать блюдо") : L("Новое блюдо"),
+                  subtitle: L("Состав, вес и КБЖУ"), close: { if !model.saving { dismiss() } }, closeID: "recipe.close") {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Название блюда").expFont(.subheadline).foregroundStyle(.secondary)
-                    TextField("Рагу из лосося", text: Binding(
+                    Text(L("Название блюда")).expFont(.subheadline).foregroundStyle(.secondary)
+                    TextField(L("Рагу из лосося"), text: Binding(
                         get: { model.name },
                         set: model.setName
                     ))
@@ -50,12 +50,12 @@ struct RecipeEditorView: View {
                     if per100g.isValidPer100g {
                         nutritionSummary(totals, per100g: per100g)
                     } else {
-                        Text("Проверь вес готового блюда. \(APIError.invalidProductNutrition.localizedDescription)")
+                        Text(L("Проверь вес готового блюда. %@", APIError.invalidProductNutrition.localizedDescription))
                             .expFont(.footnote).foregroundStyle(.red)
                     }
                 }
                 if let error = model.error { Label(error, fixedSymbol: "exclamationmark.circle").foregroundStyle(.red) }
-                ExpPrimaryButton(title: model.saving ? "Сохраняем…" : (model.isEditing ? "Сохранить" : "Создать блюдо")) {
+                ExpPrimaryButton(title: model.saving ? L("Сохраняем…") : (model.isEditing ? L("Сохранить") : L("Создать блюдо"))) {
                     Task { await save() }
                 }
                 .disabled(!model.canSave)
@@ -68,7 +68,7 @@ struct RecipeEditorView: View {
         .background(FoodSurface.canvas.ignoresSafeArea())
         .sheet(item: $selection) { item in
             if item.editing, let ingredient = item.ingredient {
-                FoodAmountForm(product: ingredient.product, title: "Порция", buttonTitle: "Готово",
+                FoodAmountForm(product: ingredient.product, title: L("Порция"), buttonTitle: L("Готово"),
                                initialGrams: ingredient.weight, showsMealPicker: false,
                                diary: PortionDiary(api: api, day: day), onClose: { selection = nil }) { product, grams, _ in
                     model.update(id: ingredient.id, product: product, grams: grams)
@@ -94,21 +94,21 @@ struct RecipeEditorView: View {
     private var ingredientsSection: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("Ингредиенты").expFont(.subheadline)
+                Text(L("Ингредиенты")).expFont(.subheadline)
                 Spacer()
-                Text("\(diaryNumber(model.rawWeight)) г сырья").expFont(.caption)
+                Text(L("%@ г сырья", diaryNumber(model.rawWeight))).expFont(.caption)
             }
             .foregroundStyle(.secondary)
             ForEach($model.ingredients) { $ingredient in
                 MealProductCard(product: ingredient.product, grams: ingredient.weight,
-                                error: ingredient.nutrition == nil ? "КБЖУ недоступны. Замени ингредиент." : nil,
+                                error: ingredient.nutrition == nil ? L("КБЖУ недоступны. Замени ингредиент.") : nil,
                                 inlinePortion: QuickPortionField(product: ingredient.product, api: api, draft: $ingredient.portion),
                                 edit: { selection = Selection(ingredient: ingredient, editing: true) },
                                 search: { selection = Selection(ingredient: ingredient) },
                                 remove: { model.remove(id: ingredient.id) })
             }
             Button { selection = Selection() } label: {
-                Label(model.ingredients.isEmpty ? "Найти продукт" : "Добавить ингредиент", fixedSymbol: "plus")
+                Label(model.ingredients.isEmpty ? L("Найти продукт") : L("Добавить ингредиент"), fixedSymbol: "plus")
                     .frame(maxWidth: .infinity, minHeight: 35)
             }
             .buttonStyle(.glass)
@@ -120,10 +120,10 @@ struct RecipeEditorView: View {
     private var weightSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Вес готового блюда").expFont(.subheadline).foregroundStyle(.secondary)
+                Text(L("Вес готового блюда")).expFont(.subheadline).foregroundStyle(.secondary)
                 Spacer()
                 if !model.finishedWeight.isEmpty {
-                    Button("Взять сумму ингредиентов") { model.finishedWeight = "" }
+                    Button(L("Взять сумму ингредиентов")) { model.finishedWeight = "" }
                         .expFont(.caption)
                         .buttonStyle(.borderless)
                         .tint(.primary)
@@ -132,11 +132,11 @@ struct RecipeEditorView: View {
             HStack {
                 TextField(model.rawWeight > 0 ? diaryNumber(model.rawWeight) : "0", text: $model.finishedWeight)
                     .keyboardType(.decimalPad)
-                    .accessibilityLabel("Вес готового блюда")
-                Text("г").foregroundStyle(.secondary)
+                    .accessibilityLabel(L("Вес готового блюда"))
+                Text(L("г")).foregroundStyle(.secondary)
             }
             .expInputSurface()
-            Text("После готовки вес может измениться из-за воды. Взвесь готовое блюдо для точного расчёта на 100 г.")
+            Text(L("После готовки вес может измениться из-за воды. Взвесь готовое блюдо для точного расчёта на 100 г."))
                 .expFont(.caption).foregroundStyle(.secondary)
         }
     }
@@ -144,12 +144,12 @@ struct RecipeEditorView: View {
     private func nutritionSummary(_ totals: RecipeNutrition, per100g: RecipeNutrition) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 10) {
-                nutritionBlock("Всё блюдо", values: totals)
-                nutritionBlock("На 100 г", values: per100g)
+                nutritionBlock(L("Всё блюдо"), values: totals)
+                nutritionBlock(L("На 100 г"), values: per100g)
             }
             VStack(spacing: 10) {
-                nutritionBlock("Всё блюдо", values: totals)
-                nutritionBlock("На 100 г", values: per100g)
+                nutritionBlock(L("Всё блюдо"), values: totals)
+                nutritionBlock(L("На 100 г"), values: per100g)
             }
         }
     }
@@ -157,9 +157,9 @@ struct RecipeEditorView: View {
     private func nutritionBlock(_ title: String, values: RecipeNutrition) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).expFont(.caption, weight: .semibold).foregroundStyle(.secondary)
-            Text("\(diaryNumber(values.calories, digits: 0...0)) ккал")
+            Text(L("%@ ккал", diaryNumber(values.calories, digits: 0...0)))
                 .expFont(.title3, weight: .semibold).monospacedDigit()
-            Text("Б \(diaryNumber(values.protein, digits: 1...1)) · Ж \(diaryNumber(values.fat, digits: 1...1)) · У \(diaryNumber(values.carbs, digits: 1...1))")
+            Text(L("Б %@ · Ж %@ · У %@", diaryNumber(values.protein, digits: 1...1), diaryNumber(values.fat, digits: 1...1), diaryNumber(values.carbs, digits: 1...1)))
                 .expFont(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

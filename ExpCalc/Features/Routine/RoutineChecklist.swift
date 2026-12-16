@@ -6,16 +6,16 @@ struct RoutineChecklist: View {
     let onMutation: () -> Void
     @Binding var editor: RoutineEditorRoute?
     @Binding var archiveItem: RoutineItem?
-    private let locale = Locale(identifier: "ru_RU")
+    private let locale = Locale.current
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(model.calendar.isDateInToday(model.selectedDay) ? "Сегодня" : model.selectedDay.formatted(.dateTime.day().month(.wide).locale(locale)))
+                Text(model.calendar.isDateInToday(model.selectedDay) ? L("Сегодня") : model.selectedDay.formatted(.dateTime.day().month(.wide).locale(locale)))
                     .expFont(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !model.calendar.isDateInToday(model.selectedDay) {
-                    Button("Сегодня") { model.selectedDay = .now }
+                    Button(L("Сегодня")) { model.selectedDay = .now }
                         .buttonStyle(.glass)
                         .tint(.primary)
                         .controlSize(.small)
@@ -23,15 +23,15 @@ struct RoutineChecklist: View {
                 }
                 if !model.selectedItems.isEmpty {
                     let completed = model.selectedItems.filter { model.checked($0, on: model.selectedKey) }.count
-                    Text("\(completed) из \(model.selectedItems.count)")
+                    Text(L("%lld из %lld", completed, model.selectedItems.count))
                         .expFont(.caption, weight: .semibold).monospacedDigit()
                         .foregroundStyle(.secondary)
-                        .accessibilityLabel("Выполнено \(completed) из \(model.selectedItems.count)")
+                        .accessibilityLabel(L("Выполнено %lld из %lld", completed, model.selectedItems.count))
                 }
             }
 
             if model.selectedItems.isEmpty {
-                Text("На этот день пока нет целей")
+                Text(L("На этот день пока нет целей"))
                     .expFont(.subheadline).foregroundStyle(.secondary)
             } else {
                 ForEach(model.selectedItems) { item in
@@ -52,12 +52,12 @@ struct RoutineChecklist: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!model.canCheck(item))
-                    .accessibilityValue(model.checked(item, on: model.selectedKey) ? "Выполнено" : "Не выполнено")
+                    .accessibilityValue(model.checked(item, on: model.selectedKey) ? L("Выполнено") : L("Не выполнено"))
                     .accessibilityIdentifier("routine.item.\(item.id)")
                     .contextMenu {
-                        Button("Переименовать", systemImage: "pencil") { editor = RoutineEditorRoute(date: model.selectedDay, item: item) }
+                        Button(L("Переименовать"), systemImage: "pencil") { editor = RoutineEditorRoute(date: model.selectedDay, item: item) }
                             .disabled(!model.canEdit)
-                        Button("Убрать из рутины", systemImage: "archivebox", role: .destructive) { archiveItem = item }
+                        Button(L("Убрать из рутины"), systemImage: "archivebox", role: .destructive) { archiveItem = item }
                             .disabled(!model.canEdit)
                     }
                 }

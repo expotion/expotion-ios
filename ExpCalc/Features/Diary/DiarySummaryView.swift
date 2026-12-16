@@ -31,7 +31,7 @@ struct DiarySummaryView: View {
                 HStack(alignment: .top, spacing: 10) { macros }
             }
             if entries.contains(where: { $0.product.hasInvalidDiaryNutrition }) {
-                Text("Некорректные значения КБЖУ исключены из итогов")
+                Text(L("Некорректные значения КБЖУ исключены из итогов"))
                     .expFont(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -42,7 +42,7 @@ struct DiarySummaryView: View {
     private func calorieTotal(_ calories: Double) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Button(action: editGoals) {
-                Label("Цель: \(format(goals.cal, 0)) ккал", fixedSymbol: "pencil", size: 14)
+                Label(L("Цель: %@ ккал", format(goals.cal, 0)), fixedSymbol: "pencil", size: 14)
                     .expFont(.caption, weight: .medium)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.75)
@@ -52,7 +52,7 @@ struct DiarySummaryView: View {
             .accessibilityIdentifier("diary.calorieGoal")
             Text(format(calories, 0)).expFont(.calorieTotal, weight: .semibold)
                 .monospacedDigit().tracking(-1.5).lineLimit(1).minimumScaleFactor(0.55)
-            Text("из \(format(goals.cal, 0)) · осталось \(format(max(0, goals.cal - calories), 0))")
+            Text(L("из %@ · осталось %@", format(goals.cal, 0), format(max(0, goals.cal - calories), 0)))
                 .expFont(.footnote).foregroundStyle(.secondary)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 .minimumScaleFactor(0.75)
@@ -75,15 +75,15 @@ struct DiarySummaryView: View {
         }
         .frame(width: 110, height: 110)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Дневная цель по калориям")
+        .accessibilityLabel(L("Дневная цель по калориям"))
         .accessibilityIdentifier("diary.calorieRing")
         .accessibilityValue(diaryPercent(progress.ratio))
     }
 
     @ViewBuilder private var macros: some View {
-        macro("Белки", icon: "MacroProtein", total(\.proteinPer100g), goals.prot, ExpCalcStyle.green)
-        macro("Жиры", icon: "MacroFat", total(\.fatPer100g), goals.fat, ExpCalcStyle.orange)
-        macro("Углеводы", icon: "MacroCarbs", total(\.carbsPer100g), goals.carb, ExpCalcStyle.purple)
+        macro(L("Белки"), icon: "MacroProtein", total(\.proteinPer100g), goals.prot, ExpCalcStyle.green)
+        macro(L("Жиры"), icon: "MacroFat", total(\.fatPer100g), goals.fat, ExpCalcStyle.orange)
+        macro(L("Углеводы"), icon: "MacroCarbs", total(\.carbsPer100g), goals.carb, ExpCalcStyle.purple)
     }
 
     private func macro(_ name: String, icon: String, _ value: Double, _ goal: Double, _ color: Color) -> some View {
@@ -104,13 +104,13 @@ struct DiarySummaryView: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                Text("г").expFont(.caption).foregroundStyle(.secondary)
+                Text(L("г")).expFont(.caption).foregroundStyle(.secondary)
             }
             NutritionProgressBar(
                 progress: NutritionProgress(value: value, goal: goal, mode: goals.goalMode),
                 color: color, track: Color.primary.opacity(0.06), height: 6.8
             )
-            Text("из \(format(goal, 0)) г").expFont(.caption2).foregroundStyle(.secondary)
+            Text(L("из %@ г", format(goal, 0))).expFont(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

@@ -38,7 +38,7 @@ final class RecordDeletionUndo {
         let seconds = duration.components
         let interval = Double(seconds.seconds) + Double(seconds.attoseconds) / 1e18
         let deadline = Date.now.addingTimeInterval(interval)
-        banner = Banner(title: pending.count == 1 ? title : "Удалено записей: \(pending.count)", deadline: deadline, interval: interval)
+        banner = Banner(title: pending.count == 1 ? title : L("Удалено записей: %lld", pending.count), deadline: deadline, interval: interval)
         timer?.cancel()
         timer = Task {
             do { try await Task.sleep(for: duration) }

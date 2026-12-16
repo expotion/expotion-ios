@@ -1,13 +1,13 @@
 nonisolated enum MealPhotoLabels {
     static let foodNames = [
-        "apple": "Яблоко", "banana": "Банан", "orange": "Апельсин", "pear": "Груша",
-        "grape": "Виноград", "strawberry": "Клубника", "watermelon": "Арбуз",
-        "pineapple": "Ананас", "avocado": "Авокадо", "tomato": "Помидор",
-        "potato": "Картофель", "cucumber": "Огурец", "carrot": "Морковь", "broccoli": "Брокколи",
-        "salad": "Салат", "bread": "Хлеб", "sandwich": "Сэндвич", "hamburger": "Гамбургер",
-        "pizza": "Пицца", "sushi": "Суши", "rice": "Рис", "pasta": "Макароны",
-        "spaghetti": "Спагетти", "noodle": "Лапша", "soup": "Суп", "steak": "Стейк",
-        "egg": "Яйцо", "cheese": "Сыр", "cake": "Торт", "cookie": "Печенье", "ice_cream": "Мороженое",
-        "pancake": "Блины", "waffle": "Вафли", "croissant": "Круассан", "coffee": "Кофе"
+        "apple": L("Яблоко"), "banana": L("Банан"), "orange": L("Апельсин"), "pear": L("Груша"),
+        "grape": L("Виноград"), "strawberry": L("Клубника"), "watermelon": L("Арбуз"),
+        "pineapple": L("Ананас"), "avocado": L("Авокадо"), "tomato": L("Помидор"),
+        "potato": L("Картофель"), "cucumber": L("Огурец"), "carrot": L("Морковь"), "broccoli": L("Брокколи"),
+        "salad": L("Салат"), "bread": L("Хлеб"), "sandwich": L("Сэндвич"), "hamburger": L("Гамбургер"),
+        "pizza": L("Пицца"), "sushi": L("Суши"), "rice": L("Рис"), "pasta": L("Макароны"),
+        "spaghetti": L("Спагетти"), "noodle": L("Лапша"), "soup": L("Суп"), "steak": L("Стейк"),
+        "egg": L("Яйцо"), "cheese": L("Сыр"), "cake": L("Торт"), "cookie": L("Печенье"), "ice_cream": L("Мороженое"),
+        "pancake": L("Блины"), "waffle": L("Вафли"), "croissant": L("Круассан"), "coffee": L("Кофе")
     ]
 }

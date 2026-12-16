@@ -52,7 +52,7 @@ struct ConnectionSuccess: View {
                     }
                 }
                 .accessibilityHidden(true)
-            Text("Подключение восстановлено")
+            Text(L("Подключение восстановлено"))
                 .font(.title3.bold()).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -22,7 +22,7 @@ struct HomeSmallView: View {
                                 .foregroundStyle(Color(red: 0, green: 0.68, blue: 0.31))
                             Text(diaryPercent(progress.ratio))
                                 .font(.system(size: size * 0.225, weight: .bold))
-                            Text("\(WidgetFormat.integer(nutrition.calories)) ккал")
+                            Text(L("%@ ккал", WidgetFormat.integer(nutrition.calories)))
                                 .font(.system(size: size * 0.092, weight: .semibold))
                                 .foregroundStyle(.secondary)
                         }
@@ -35,19 +35,19 @@ struct HomeSmallView: View {
                     .frame(width: size, height: size)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityElement(children: .combine)
-                    .accessibilityHint("Добавить приём пищи")
+                    .accessibilityHint(L("Добавить приём пищи"))
                 }
                 Text(entry.calorieBalance)
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             } else {
                 let isWeight = entry.smallContent == .weight
-                Text(isWeight ? "Вес" : HomeEntry.names[entry.mealIndex]).font(.system(size: 17, weight: .semibold))
+                Text(isWeight ? L("Вес") : HomeEntry.names[entry.mealIndex]).font(.system(size: 17, weight: .semibold))
                 Spacer(minLength: 0)
                 let last = data.weights.compactMap { $0 }.last
-                Text(isWeight ? last.map { "\($0.formatted(.number.precision(.fractionLength(1)))) кг" } ?? "Нет замеров" : entry.mealTotal)
+                Text(isWeight ? last.map { L("%@ кг", $0.formatted(.number.precision(.fractionLength(1)))) } ?? L("Нет замеров") : entry.mealTotal)
                     .font(.system(size: 24, weight: .bold)).monospacedDigit()
                 Spacer(minLength: 0)
-                Label("Добавить", systemImage: "plus")
+                Label(L("Добавить"), systemImage: "plus")
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity).frame(height: 34)
                     .background(Color(red: 0, green: 0.66, blue: 0.29), in: Capsule())
@@ -71,12 +71,12 @@ struct HomeMediumView: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    if entry.data.features?.voice != false { WidgetAction(.voice, "mic", "Голос") }
-                    if entry.data.features?.barcode != false { WidgetAction(.barcode, "barcode.viewfinder", "Штрихкод") }
+                    if entry.data.features?.voice != false { WidgetAction(.voice, "mic", L("Голос")) }
+                    if entry.data.features?.barcode != false { WidgetAction(.barcode, "barcode.viewfinder", L("Штрихкод")) }
                     Link(destination: HomeEntry.routes[entry.mealIndex].url) {
                         Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 38 * scale, height: 38 * scale).background(.green, in: Circle())
-                    }.accessibilityLabel("Добавить продукт")
+                    }.accessibilityLabel(L("Добавить продукт"))
                 }.frame(height: 38 * scale)
                 WidgetStats(nutrition: entry.nutrition, tall: entry.tall, scale: scale).frame(maxHeight: .infinity)
             }.padding(.horizontal, 16 * scale).padding(.vertical, 11 * scale)

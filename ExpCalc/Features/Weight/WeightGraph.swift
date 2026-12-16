@@ -19,11 +19,11 @@ struct WeightGraph: View {
         Chart {
             ForEach(snapshot.points) { point in
                 let date = pointLabel(point)
-                LineMark(x: .value("Дата", point.date), y: .value("Вес", point.kg))
+                LineMark(x: .value(L("Дата"), point.date), y: .value(L("Вес"), point.kg))
                     .foregroundStyle(green)
                     .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                     .accessibilityHidden(true)
-                PointMark(x: .value("Дата", point.date), y: .value("Вес", point.kg))
+                PointMark(x: .value(L("Дата"), point.date), y: .value(L("Вес"), point.kg))
                     .symbol {
                         Circle()
                             .fill(Color(uiColor: .secondarySystemGroupedBackground))
@@ -58,6 +58,6 @@ struct WeightGraph: View {
             }
         }
         .frame(height: 210)
-        .accessibilityLabel("График веса")
+        .accessibilityLabel(L("График веса"))
     }
 }

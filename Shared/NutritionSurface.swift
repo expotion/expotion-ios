@@ -19,7 +19,7 @@ struct NutritionSnapshot: Codable, Hashable, Sendable {
 
     static let preview = Self(day: .now, calories: 1500, calorieGoal: 2000,
                               protein: 100, proteinGoal: 150, fat: 48, fatGoal: 67, carbs: 165, carbGoal: 250,
-                              upcomingRoutines: ["Тренировка", "Читать 30 минут", "Подвести итоги дня"])
+                              upcomingRoutines: [L("Тренировка"), L("Читать 30 минут"), L("Подвести итоги дня")])
     static var empty: Self { empty(on: .now) }
 
     static func empty(on day: Date) -> Self {

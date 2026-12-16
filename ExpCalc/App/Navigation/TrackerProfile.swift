@@ -19,13 +19,14 @@ struct TrackerProfile<Header: View>: View {
     @ViewBuilder let header: () -> Header
     @Environment(AccountSettings.self) private var account
     @Environment(\.featureAccess) private var features
+    @Environment(\.openURL) private var openURL
     @State private var support = false
     @Environment(RecordDeletionUndo.self) private var deletionUndo
 
     var body: some View {
         NavigationStack(path: $profilePath) {
             profile
-                .navigationTitle("Профиль")
+                .navigationTitle(L("Профиль"))
                 .toolbar(isProMode ? .hidden : .visible, for: .navigationBar)
                 .navigationDestination(for: ProfileRoute.self) { route in
                     switch route {
@@ -55,10 +56,10 @@ struct TrackerProfile<Header: View>: View {
                 }
         }
         .sheet(isPresented: $support) { SupportChatView(accountID: account.scope) }
-        .alert("Не удалось сохранить", isPresented: Binding(
+        .alert(L("Не удалось сохранить"), isPresented: Binding(
             get: { account.error != nil }, set: { if !$0 { account.error = nil } }
         )) {
-            Button("ОК", role: .cancel) {}
+            Button(L("ОК"), role: .cancel) {}
         } message: { Text(account.error ?? "") }
     }
 
@@ -73,8 +74,8 @@ struct TrackerProfile<Header: View>: View {
             Section {
                 if let onLogin {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Войдите, чтобы сохранить данные").expFont(.headline)
-                        ExpPrimaryButton(title: "Войти") {
+                        Text(L("Войдите, чтобы сохранить данные")).expFont(.headline)
+                        ExpPrimaryButton(title: L("Войти")) {
                             Task {
                                 await deletionUndo.finishBeforeLogin()
                                 onLogin()
@@ -95,13 +96,13 @@ struct TrackerProfile<Header: View>: View {
             MembershipSection(dismissible: true)
             Section {
                 Button(action: editGoals) {
-                    ProfileSettingRow(title: "Цели", icon: "target", color: ExpCalcStyle.green, showsChevron: true)
+                    ProfileSettingRow(title: L("Цели"), icon: "target", color: ExpCalcStyle.green, showsChevron: true)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canEditGoals)
                 if let goalsError {
                     Button(action: retryGoals) {
-                        ProfileSettingRow(title: "Повторить загрузку целей", icon: "arrow.clockwise", color: .blue)
+                        ProfileSettingRow(title: L("Повторить загрузку целей"), icon: "arrow.clockwise", color: .blue)
                     }
                     .buttonStyle(.plain)
                     Text(goalsError).expFont(.footnote).foregroundStyle(.secondary)
@@ -109,30 +110,38 @@ struct TrackerProfile<Header: View>: View {
             }
             Section {
                 NavigationLink(value: ProfileRoute.proSettings) {
-                    ProfileSettingRow(title: "Функции", icon: "slider.horizontal.3", color: .blue)
+                    ProfileSettingRow(title: L("Функции"), icon: "slider.horizontal.3", color: .blue)
                 }
                 .accessibilityIdentifier("profile.proSettings")
                 NavigationLink(value: ProfileRoute.cache) {
-                    ProfileSettingRow(title: "Использование памяти", icon: "internaldrive.fill", color: .indigo)
+                    ProfileSettingRow(title: L("Использование памяти"), icon: "internaldrive.fill", color: .indigo)
                 }
                 .accessibilityIdentifier("profile.cache")
+                Button {
+                    if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+                } label: {
+                    ProfileSettingRow(title: L("Язык"), icon: "globe", color: .blue, external: true,
+                                      status: appUsesEnglish ? "English" : "Русский")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.language")
             }
             Section {
                 Button { support = true } label: {
-                    ProfileSettingRow(title: "Техподдержка", icon: "bubble.left.and.bubble.right.fill",
+                    ProfileSettingRow(title: L("Техподдержка"), icon: "bubble.left.and.bubble.right.fill",
                                       color: .purple, showsChevron: true)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("profile.support")
                 NavigationLink(value: ProfileRoute.consents) {
-                    ProfileSettingRow(title: "Документы и согласия", icon: "hand.raised.fill", color: .teal)
+                    ProfileSettingRow(title: L("Документы и согласия"), icon: "hand.raised.fill", color: .teal)
                 }
                 .accessibilityIdentifier("profile.consents")
             }
             if onLogin == nil {
                 Section {
                     Button(role: .destructive, action: signOut) {
-                        ProfileSettingRow(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .red)
+                        ProfileSettingRow(title: L("Выйти"), icon: "rectangle.portrait.and.arrow.right", color: .red)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("profile.logout")
@@ -157,7 +166,7 @@ private struct ProfileIdentityRow: View {
             icon.resizable().scaledToFit().frame(width: 48, height: 48)
                 .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(account.nickname).expFont(.headline)
+                Text(account.nickname == "Expotion юнит" ? L("Expotion юнит") : account.nickname).expFont(.headline)
                 if !email.isEmpty {
                     Text(email).expFont(.subheadline).foregroundStyle(.secondary)
                 }
@@ -190,19 +199,20 @@ private struct ProfileAccountView: View {
                     draft = account.nickname
                     editing = true
                 } label: {
-                    ProfileSettingRow(title: "Изменить никнейм", icon: "pencil", color: .blue)
+                    ProfileSettingRow(title: L("Изменить никнейм"), icon: "pencil", color: .blue)
                 }
-                .tint(ExpCalcStyle.green)
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
                 .accessibilityIdentifier("account.nickname")
                 .disabled(account.saving || account.info == nil)
                 if account.unavailable {
-                    Button("Повторить загрузку профиля") { Task { await account.refresh() } }
+                    Button(L("Повторить загрузку профиля")) { Task { await account.refresh() } }
                 }
             }
             if let onLogout {
                 Section {
                     Button(role: .destructive, action: onLogout) {
-                        ProfileSettingRow(title: "Выйти из аккаунта", icon: "rectangle.portrait.and.arrow.right", color: .red)
+                        ProfileSettingRow(title: L("Выйти из аккаунта"), icon: "rectangle.portrait.and.arrow.right", color: .red)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("account.logout")
@@ -210,16 +220,16 @@ private struct ProfileAccountView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Аккаунт")
+        .navigationTitle(L("Аккаунт"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(deleting)
         .safeAreaInset(edge: .bottom) {
             if deleting {
-                ProgressView("Удаляем аккаунт…").padding()
+                ProgressView(L("Удаляем аккаунт…")).padding()
             } else {
-                Button("Удалить аккаунт", role: .destructive) { confirmingDeletion = true }
+                Button(L("Удалить аккаунт"), role: .destructive) { confirmingDeletion = true }
                     .buttonStyle(.borderless)
                     .tint(.red)
                     .frame(minHeight: 44)
@@ -228,17 +238,17 @@ private struct ProfileAccountView: View {
             }
         }
         .disabled(deleting || account.saving)
-        .alert("Никнейм", isPresented: $editing) {
-            TextField("Никнейм", text: $draft).autocorrectionDisabled()
-            Button("Сохранить") {
+        .alert(L("Никнейм"), isPresented: $editing) {
+            TextField(L("Никнейм"), text: $draft).autocorrectionDisabled()
+            Button(L("Сохранить")) {
                 let value = name
                 editing = false
                 Task { await account.save(.name(value)) }
             }.disabled(name.isEmpty || name.count > 40 || name == account.nickname)
-            Button("Отмена", role: .cancel) {}
-        } message: { Text("От 1 до 40 символов.") }
-        .alert("Удалить аккаунт?", isPresented: $confirmingDeletion) {
-            Button("Удалить аккаунт", role: .destructive) {
+            Button(L("Отмена"), role: .cancel) {}
+        } message: { Text(L("От 1 до 40 символов.")) }
+        .alert(L("Удалить аккаунт?"), isPresented: $confirmingDeletion) {
+            Button(L("Удалить аккаунт"), role: .destructive) {
                 guard !deleting else { return }
                 account.beginDeletion()
                 Task {
@@ -251,14 +261,14 @@ private struct ProfileAccountView: View {
                     }
                 }
             }
-            Button("Отмена", role: .cancel) {}
+            Button(L("Отмена"), role: .cancel) {}
         } message: {
-            Text("Аккаунт, дневник, история веса и несинхронизированные записи будут удалены без возможности восстановления.")
+            Text(L("Аккаунт, дневник, история веса и несинхронизированные записи будут удалены без возможности восстановления."))
         }
-        .alert("Не удалось удалить аккаунт", isPresented: Binding(
+        .alert(L("Не удалось удалить аккаунт"), isPresented: Binding(
             get: { failure != nil }, set: { if !$0 { failure = nil } }
         )) {
-            Button("ОК", role: .cancel) {}
+            Button(L("ОК"), role: .cancel) {}
         } message: { Text(failure ?? "") }
     }
 }
@@ -277,27 +287,27 @@ private struct ConsentSettings: View {
     var body: some View {
         List {
             Section {
-                document(.terms, title: "Пользовательское соглашение", icon: "doc.text.fill", color: .blue)
-                document(.privacy, title: "Политика конфиденциальности", icon: "lock.fill", color: .indigo)
-                document(.consent, title: "Согласие на обработку персональных данных", icon: "hand.raised.fill", color: .teal)
-            } header: { Text("Документы").font(.subheadline) }
+                document(.terms, title: L("Пользовательское соглашение"), icon: "doc.text.fill", color: .blue)
+                document(.privacy, title: L("Политика конфиденциальности"), icon: "lock.fill", color: .indigo)
+                document(.consent, title: L("Согласие на обработку персональных данных"), icon: "hand.raised.fill", color: .teal)
+            } header: { Text(L("Документы")).font(.subheadline) }
             Section {
                 if let info = account.info {
-                    consent("Принимаю условия соглашения", "terms", info.termsAccepted, .terms(!info.termsAccepted))
-                    consent("Разрешаю обработку персональных данных", "personalData", info.personalDataAccepted, .processing(!info.personalDataAccepted))
+                    consent(L("Принимаю условия соглашения"), "terms", info.termsAccepted, .terms(!info.termsAccepted))
+                    consent(L("Разрешаю обработку персональных данных"), "personalData", info.personalDataAccepted, .processing(!info.personalDataAccepted))
                 } else if !account.unavailable {
                     ProgressView()
                 }
                 if account.unavailable {
-                    Button("Повторить загрузку") { Task { await account.refresh() } }
+                    Button(L("Повторить загрузку")) { Task { await account.refresh() } }
                 }
-            } header: { Text("Мои согласия").font(.subheadline) }
+            } header: { Text(L("Мои согласия")).font(.subheadline) }
             footer: {
-                Text("После отзыва согласия мы запросим его снова при следующем входе.")
+                Text(L("После отзыва согласия мы запросим его снова при следующем входе."))
                     .font(.footnote)
             }
             Section {
-                Toggle("Обработка с помощью ИИ", isOn: Binding(
+                Toggle(L("Обработка с помощью ИИ"), isOn: Binding(
                     get: { account.aiSharingAllowed }, set: { account.setAISharing($0) }
                 ))
                 .accessibilityIdentifier("consent.ai")
@@ -306,11 +316,11 @@ private struct ConsentSettings: View {
             }
             if showsAnalytics, account.info?.personalDataAccepted == true || account.analyticsEnabled {
                 Section {
-                    Toggle("Аналитика приложения", isOn: Binding(
+                    Toggle(L("Аналитика приложения"), isOn: Binding(
                         get: { account.analyticsEnabled }, set: { account.setAnalytics($0) }
                     ))
                 } footer: {
-                    Text("Яндекс AppMetrica получает технические данные устройства, статистику сеансов и способ ввода еды. Дневник и записи голоса не передаются.")
+                    Text(L("Яндекс AppMetrica получает технические данные устройства, статистику сеансов и способ ввода еды. Дневник и записи голоса не передаются."))
                         .font(.footnote)
                 }
             }
@@ -318,16 +328,16 @@ private struct ConsentSettings: View {
         .listStyle(.insetGrouped)
         .listSectionSpacing(16)
         .tint(ExpCalcStyle.green)
-        .navigationTitle("Документы и согласия")
+        .navigationTitle(L("Документы и согласия"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
-        .alert("Отозвать согласие?", isPresented: Binding(
+        .alert(L("Отозвать согласие?"), isPresented: Binding(
             get: { revoking != nil }, set: { if !$0 { revoking = nil } }
         ), presenting: revoking) { change in
-            Button("Отозвать", role: .destructive) { Task { await account.save(change) } }
-            Button("Отмена", role: .cancel) {}
-        } message: { _ in Text("Записи дневника сохранятся. При следующем входе приложение снова запросит согласие.") }
+            Button(L("Отозвать"), role: .destructive) { Task { await account.save(change) } }
+            Button(L("Отмена"), role: .cancel) {}
+        } message: { _ in Text(L("Записи дневника сохранятся. При следующем входе приложение снова запросит согласие.")) }
     }
 
     private func document(_ page: LegalDocument, title: String, icon: String, color: Color) -> some View {

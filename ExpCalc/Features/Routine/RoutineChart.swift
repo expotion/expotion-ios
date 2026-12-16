@@ -9,19 +9,19 @@ enum RoutinePeriod: CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .week: "Неделя"
-        case .month: "Мес"
-        case .sixMonths: "6М"
-        case .year: "Год"
+        case .week: L("Неделя")
+        case .month: L("Мес")
+        case .sixMonths: L("6М")
+        case .year: L("Год")
         }
     }
 
     var accessibleTitle: String {
         switch self {
-        case .week: "Неделя"
-        case .month: "Месяц"
-        case .sixMonths: "Шесть месяцев"
-        case .year: "Год"
+        case .week: L("Неделя")
+        case .month: L("Месяц")
+        case .sixMonths: L("Шесть месяцев")
+        case .year: L("Год")
         }
     }
 
@@ -67,7 +67,7 @@ struct RoutineChart<Controls: View>: View {
     @State private var scrollPosition: Date
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private let locale = Locale(identifier: "ru_RU")
+    private let locale = Locale.current
     private let calendar: Calendar
 
     init(points: [RoutineChartPoint], period: RoutinePeriod, anchor: Date, @ViewBuilder controls: @escaping () -> Controls) {
@@ -112,7 +112,7 @@ struct RoutineChart<Controls: View>: View {
         let planned = selected?.planned ?? visible.reduce(0) { $0 + $1.planned }
 
         VStack(alignment: .leading, spacing: 12) {
-            Text("Выполнение").expFont(.headline).accessibilityAddTraits(.isHeader)
+            Text(L("Выполнение")).expFont(.headline).accessibilityAddTraits(.isHeader)
             controls()
             VStack(alignment: .leading, spacing: 4) {
                 Text(selected.map { bucketLabel($0.date) } ?? visiblePeriodLabel(start: start, end: end))
@@ -123,7 +123,7 @@ struct RoutineChart<Controls: View>: View {
                     .expFont(.title2, weight: .semibold)
                     .monospacedDigit()
                     .accessibilityIdentifier("routine.progress.value")
-                Text(planned > 0 ? "Выполнено \(completed) из \(planned)" : "Нет запланированных целей")
+                Text(planned > 0 ? L("Выполнено %lld из %lld", completed, planned) : L("Нет запланированных целей"))
                     .expFont(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -177,35 +177,35 @@ struct RoutineChart<Controls: View>: View {
 
         return Chart {
             ForEach(buckets) { point in
-                let position = PlottableValue.value("Период", point.date, unit: period.unit, calendar: calendar)
+                let position = PlottableValue.value(L("Период"), point.date, unit: period.unit, calendar: calendar)
                 let label = bucketLabel(point.date)
                 if point.planned > 0 {
-                    RectangleMark(x: position, yStart: .value("Выполнение", 0.0),
-                                  yEnd: .value("Выполнение", 1.0), width: .fixed(width))
+                    RectangleMark(x: position, yStart: .value(L("Выполнение"), 0.0),
+                                  yEnd: .value(L("Выполнение"), 1.0), width: .fixed(width))
                         .cornerRadius(4)
                         .foregroundStyle(.secondary.opacity(0.12))
                         .accessibilityHidden(point.fraction > 0)
                         .accessibilityLabel(label)
-                        .accessibilityValue("Выполнено 0 из \(point.planned)")
+                        .accessibilityValue(L("Выполнено %lld из %lld", 0, point.planned))
                     if point.fraction > 0 {
-                        RectangleMark(x: position, yStart: .value("Выполнение", 0.0),
-                                      yEnd: .value("Выполнение", point.fraction), width: .fixed(width))
+                        RectangleMark(x: position, yStart: .value(L("Выполнение"), 0.0),
+                                      yEnd: .value(L("Выполнение"), point.fraction), width: .fixed(width))
                             .cornerRadius(4)
                             .foregroundStyle(ExpCalcStyle.green)
                             .accessibilityLabel(label)
-                            .accessibilityValue("Выполнено \(point.completed) из \(point.planned), \(percentage(point.fraction))")
+                            .accessibilityValue(L("Выполнено %lld из %lld, %@", point.completed, point.planned, percentage(point.fraction)))
                     }
                 } else {
-                    PointMark(x: position, y: .value("Выполнение", 0.015))
+                    PointMark(x: position, y: .value(L("Выполнение"), 0.015))
                         .symbol {
                             Capsule().fill(.secondary.opacity(0.4)).frame(width: min(8, width), height: 2)
                         }
                         .accessibilityLabel(label)
-                        .accessibilityValue("Нет запланированных целей")
+                        .accessibilityValue(L("Нет запланированных целей"))
                 }
             }
             if let selected, let bucket = calendar.dateInterval(of: period.unit, for: selected.date) {
-                RuleMark(x: .value("Выбранный период", bucket.start + bucket.duration / 2))
+                RuleMark(x: .value(L("Выбранный период"), bucket.start + bucket.duration / 2))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     .foregroundStyle(.primary.opacity(0.25))
                     .zIndex(-1)
@@ -234,7 +234,7 @@ struct RoutineChart<Controls: View>: View {
             }
         }
         .frame(height: typeSize.isAccessibilitySize ? 210 : 160)
-        .accessibilityLabel("График выполнения")
+        .accessibilityLabel(L("График выполнения"))
         .accessibilityIdentifier("routine.progress.chart")
     }
 

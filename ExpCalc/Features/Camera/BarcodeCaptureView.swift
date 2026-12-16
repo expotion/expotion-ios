@@ -32,11 +32,11 @@ struct BarcodeCaptureView: View {
         }
         .overlay(alignment: .top) {
             HStack(spacing: 12) {
-                ExpIconButton(title: "Назад", icon: "chevron.left", action: onBack)
+                ExpIconButton(title: L("Назад"), icon: "chevron.left", action: onBack)
                     .accessibilityIdentifier("barcode.camera.back")
                 Spacer(minLength: 0)
                 Button(action: onManual) {
-                    Label("Ручной ввод", fixedSymbol: "pencil", size: 16)
+                    Label(L("Ручной ввод"), fixedSymbol: "pencil", size: 16)
                         .expFont(.subheadline, weight: .semibold)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -56,7 +56,7 @@ struct BarcodeCaptureView: View {
                     zoomMenu
                     Spacer()
                     ExpIconButton(
-                        title: camera.status.torchOn ? "Выключить фонарик" : "Включить фонарик",
+                        title: camera.status.torchOn ? L("Выключить фонарик") : L("Включить фонарик"),
                         icon: camera.status.torchOn ? "bolt.fill" : "bolt.slash"
                     ) {
                         camera.worker?.toggleTorch()
@@ -83,10 +83,10 @@ struct BarcodeCaptureView: View {
                 Label(cameraProblem, fixedSymbol: "camera")
                     .multilineTextAlignment(.center)
                 if access.needsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
-                    Button("Открыть настройки") { openURL(url) }
+                    Button(L("Открыть настройки")) { openURL(url) }
                         .buttonStyle(.glass)
                 } else if access.canRetry {
-                    Button("Подключить камеру снова") { access.retry() }
+                    Button(L("Подключить камеру снова")) { access.retry() }
                         .buttonStyle(.glass)
                 }
             }
@@ -100,12 +100,12 @@ struct BarcodeCaptureView: View {
                 scannedCode = nil
                 camera.worker?.resetCodeDelivery()
             } label: {
-                Label("Сканировать ещё раз", fixedSymbol: "barcode.viewfinder")
+                Label(L("Сканировать ещё раз"), fixedSymbol: "barcode.viewfinder")
             }
             .buttonStyle(.glass)
             .accessibilityIdentifier("barcode.camera.retry")
         } else if !access.isReady {
-            ProgressView("Подключаем камеру")
+            ProgressView(L("Подключаем камеру"))
         }
     }
 
@@ -134,7 +134,7 @@ struct BarcodeCaptureView: View {
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)
         .disabled(camera.status.zoomOptions.count < 2)
-        .accessibilityLabel("Масштаб")
+        .accessibilityLabel(L("Масштаб"))
         .accessibilityValue(zoomLabel(camera.status.zoom))
         .accessibilityIdentifier("barcode.camera.zoom")
     }

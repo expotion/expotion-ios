@@ -36,7 +36,7 @@ struct QuickPortion: View {
             QuickPortionField(product: product, api: api, draft: $draft, onConfirm: onAdd)
                 .padding(.horizontal, 12)
                 .background(Color.primary.opacity(0.055), in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
-            ExpPrimaryButton(title: "Добавить в список", icon: "checkmark", iconOnly: true, diameter: 44) {
+            ExpPrimaryButton(title: L("Добавить в список"), icon: "checkmark", iconOnly: true, diameter: 44) {
                 if let grams = draft.grams { onAdd(grams) }
             }
             .disabled(draft.grams == nil)
@@ -69,7 +69,7 @@ struct QuickPortionField: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(spacing: 8))
         layout {
-            TextField(draft.selected == nil ? "Граммы" : "Количество", text: $draft.input)
+            TextField(draft.selected == nil ? L("Граммы") : L("Количество"), text: $draft.input)
                 .keyboardType(.decimalPad)
                 .focused($focused)
                 .expFont(.body, weight: .medium)
@@ -82,7 +82,7 @@ struct QuickPortionField: View {
                 }
             let units = options
             if units.isEmpty {
-                Text("г").foregroundStyle(.secondary)
+                Text(L("г")).foregroundStyle(.secondary)
             } else {
                 unitMenu(units)
             }
@@ -101,15 +101,15 @@ struct QuickPortionField: View {
 
     private func unitMenu(_ units: [ProductServing]) -> some View {
         Menu {
-            Picker("Единица порции", selection: Binding(get: { draft.selected }, set: { draft.select($0) })) {
-                Text("Граммы").tag(ProductServing?.none)
+            Picker(L("Единица порции"), selection: Binding(get: { draft.selected }, set: { draft.select($0) })) {
+                Text(L("Граммы")).tag(ProductServing?.none)
                 ForEach(units, id: \.self) { unit in
                     Text(unit.unitLabel).tag(Optional(unit))
                 }
             }
         } label: {
             HStack(spacing: 4) {
-                Text(draft.selected?.unitLabel ?? "г")
+                Text(draft.selected?.unitLabel ?? L("г"))
                     .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                     .minimumScaleFactor(0.85)
                 ExpSymbol("chevron.up.chevron.down", size: 11, weight: .semibold)
@@ -119,8 +119,8 @@ struct QuickPortionField: View {
             .contentShape(Rectangle())
         }
         .tint(.primary)
-        .accessibilityLabel("Единица порции")
-        .accessibilityValue(draft.selected?.unitLabel ?? "Граммы")
+        .accessibilityLabel(L("Единица порции"))
+        .accessibilityValue(draft.selected?.unitLabel ?? L("Граммы"))
         .accessibilityIdentifier("food.quick.unit")
     }
 }

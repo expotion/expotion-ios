@@ -7,6 +7,11 @@ struct FeatureAccess: Codable, Equatable, Sendable {
     // Optional storage keeps older preferences decodable.
     private(set) var verifiedMembership: Bool?
     private(set) var widgetPreference: Bool?
+    private(set) var waterPreference: Bool?
+    var water: Bool {
+        get { fullAccess && (waterPreference ?? true) }
+        set { waterPreference = newValue }
+    }
     var widgets: Bool {
         get { fullAccess && (widgetPreference ?? true) }
         set { widgetPreference = newValue }
@@ -185,7 +190,7 @@ final class AccountSettings {
         persist()
     }
 
-    static let aiDisclosure = "Для разбора еды Expotion передаёт описание, а если расшифровка на устройстве недоступна — аудиозапись, в OpenRouter и провайдеру модели. Для оценки КБЖУ передаются название и бренд продукта. Можно отказаться и заполнить вручную."
+    static let aiDisclosure = L("Для разбора еды Expotion передаёт описание, а если расшифровка на устройстве недоступна — аудиозапись, в OpenRouter и провайдеру модели. Для оценки КБЖУ передаются название и бренд продукта. Можно отказаться и заполнить вручную.")
 
     var aiSharingAllowed: Bool { preferences.aiSharingOptIn == true && !deleting }
 

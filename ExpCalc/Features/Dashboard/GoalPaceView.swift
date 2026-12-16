@@ -12,15 +12,15 @@ struct GoalPaceView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(growing ? "Плановый темп" : pace.title)
+                Text(growing ? L("Плановый темп") : pace.title)
                     .foregroundStyle(growing || pace.band == 0 ? Color.primary : colors[pace.band])
                 Spacer()
-                Text((growing || pace.weekly == 0 ? "" : "≈ ") + (pace.weekly > 0 ? "+" : "") + GoalsEditorModel.text(pace.weekly) + " кг/нед.")
+                Text((growing || pace.weekly == 0 ? "" : "≈ ") + (pace.weekly > 0 ? "+" : "") + GoalsEditorModel.text(pace.weekly) + L(" кг/нед."))
             }.expFont(.subheadline, weight: .semibold).minimumScaleFactor(0.8)
             HStack {
-                Text(growing ? "Темп не меняет норму калорий" : pace.note)
+                Text(growing ? L("Темп не меняет норму калорий") : pace.note)
                 Spacer()
-                Text(GoalsEditorModel.text(pace.percent) + "% веса")
+                Text(L("%@%% веса", GoalsEditorModel.text(pace.percent)))
             }.expFont(.caption).foregroundStyle(.secondary)
             PaceSlider(position: pace.sliderValue, tracking: $tracking, change: change)
                 .onDisappear { tracking = false }
@@ -38,9 +38,9 @@ struct GoalPaceView: View {
                     .frame(height: 7).clipShape(Capsule()).padding(.horizontal, 15)
                 }
             HStack {
-                Text("Похудение")
+                Text(L("Похудение"))
                 Spacer()
-                Text("Набор")
+                Text(L("Набор"))
             }.expFont(.caption).foregroundStyle(.secondary)
         }.padding(.vertical, 10)
     }
@@ -72,7 +72,7 @@ private struct PaceSlider: UIViewRepresentable {
         let slider = UISlider()
         slider.minimumTrackTintColor = .clear
         slider.maximumTrackTintColor = .clear
-        slider.accessibilityLabel = "Темп изменения веса"
+        slider.accessibilityLabel = L("Темп изменения веса")
         slider.accessibilityIdentifier = "goals.speed"
         slider.addTarget(context.coordinator, action: #selector(Coordinator.began), for: .touchDown)
         slider.addTarget(context.coordinator, action: #selector(Coordinator.ended),

@@ -62,7 +62,7 @@ struct FoodProductNutrients: View {
     }
 
     private func unit(inline: Bool) -> some View {
-        Text(serving?.defaultLabel ?? "100 г")
+        Text(serving?.defaultLabel ?? L("100 г"))
             .fixedSize(horizontal: inline, vertical: true)
             .foregroundStyle(.secondary)
     }
@@ -70,7 +70,7 @@ struct FoodProductNutrients: View {
     private func nutrients(inline: Bool) -> some View {
         ForEach(NutritionInput.allCases) { kind in
             let value = product.diaryNutrient(kind.nutrient, grams: grams).map { value in
-                "\(diaryNumber(value))\(kind == .energy ? " ккал" : "")"
+                "\(diaryNumber(value))\(kind == .energy ? L(" ккал") : "")"
             } ?? "—"
             Text(kind == .energy ? value : "\(kind.abbreviation) \(value)")
                 .fontWeight(kind == .energy ? .semibold : .regular)

@@ -28,7 +28,7 @@ struct TrackerComposer<Field: View>: View {
                     Button { isMenuOpen = true } label: { icon("ellipsis") }
                         .buttonStyle(.plain)
                         .glassEffect(.regular.interactive(), in: .circle)
-                        .accessibilityLabel("Действия")
+                        .accessibilityLabel(L("Действия"))
                         .accessibilityIdentifier("\(identifierPrefix).menu")
                         .onAppear {
                             guard opensMenuOnEntry, !openedInitialMenu else { return }
@@ -55,7 +55,7 @@ struct TrackerComposer<Field: View>: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Открыть камеру для сканирования штрихкода")
+                        .accessibilityLabel(L("Открыть камеру для сканирования штрихкода"))
                         .accessibilityIdentifier("\(identifierPrefix).openScanner")
                     }
                 }
@@ -68,13 +68,13 @@ struct TrackerComposer<Field: View>: View {
                     Button(action: createProduct) { icon("plus") }
                         .buttonStyle(.plain)
                         .glassEffect(.regular.interactive(), in: .circle)
-                        .accessibilityLabel("Создать продукт")
+                        .accessibilityLabel(L("Создать продукт"))
                         .accessibilityIdentifier("\(identifierPrefix).plus")
                 } else if showsQuickActions && features.voice {
                     Button { select(.voice) } label: { icon("mic") }
                         .buttonStyle(.plain)
                         .glassEffect(.regular.interactive(), in: .circle)
-                        .accessibilityLabel("Заполнить голосом")
+                        .accessibilityLabel(L("Заполнить голосом"))
                         .accessibilityIdentifier("\(identifierPrefix).voice")
                 }
             }

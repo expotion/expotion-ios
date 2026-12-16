@@ -4,9 +4,9 @@ import TipKit
 
 struct GuestDiaryTip: Tip {
     let id: String
-    var title: Text { Text("Ваш дневник привязан только к этому устройству") }
+    var title: Text { Text(L("Ваш дневник привязан только к этому устройству")) }
     var message: Text? {
-        Text("\(Text("Войдите в аккаунт").foregroundStyle(ExpCalcStyle.green).fontWeight(.semibold)), чтобы не потерять данные.")
+        Text("\(Text(L("Войдите в аккаунт")).foregroundStyle(ExpCalcStyle.green).fontWeight(.semibold))\(L(", чтобы не потерять данные."))")
     }
     var image: Image? { Image(systemName: "icloud") }
 }
@@ -51,7 +51,7 @@ struct GuestDiaryPrompt: View {
                     .contentShape(Rectangle())
             }
             .padding(5)
-            .accessibilityLabel("Скрыть для этого дневника")
+            .accessibilityLabel(L("Скрыть для этого дневника"))
             .accessibilityIdentifier("diary.dismissGuestTip")
         }
         .buttonStyle(.plain)

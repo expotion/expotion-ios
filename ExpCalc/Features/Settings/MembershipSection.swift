@@ -51,7 +51,7 @@ struct MembershipSection: View {
            account.info?.telegramLoginEnabled == false {
             Section {
                 Button(action: openBot) {
-                    Label(account.linking ? "Открываем бота…" : "Проверить подписку в Telegram",
+                    Label(account.linking ? L("Открываем бота…") : L("Проверить подписку в Telegram"),
                           systemImage: "paperplane.fill")
                 }
                 .disabled(account.linking)
@@ -80,7 +80,7 @@ struct MembershipSection: View {
                     .padding(.leading, -10)
                     .padding(.vertical, -6)
                     .accessibilityHidden(true)
-                Text(reminder.days > 0 ? "Бесплатный\nполный доступ" : "Базовый доступ")
+                Text(reminder.days > 0 ? L("Бесплатный\nполный доступ") : L("Базовый доступ"))
                     .expFont(.title3, weight: .bold)
                     .foregroundStyle(ExpCalcStyle.green)
                     .fixedSize(horizontal: false, vertical: true)
@@ -95,13 +95,13 @@ struct MembershipSection: View {
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .padding(.trailing, -10)
-                    .accessibilityLabel("Скрыть напоминание")
+                    .accessibilityLabel(L("Скрыть напоминание"))
                     .accessibilityIdentifier("membership.dismiss")
                 }
             }
-            Text("Чтобы пользоваться текущими функциями, бесплатно вступите в группу Expotion в Telegram.")
+            Text(L("Чтобы пользоваться текущими функциями, бесплатно вступите в группу Expotion в Telegram."))
             if reminder.days > 0 {
-                Text("Без подтверждения участия с \(end.formatted(date: .long, time: .omitted)) останутся только дневник и обычный поиск.")
+                Text(L("Без подтверждения участия с %@ останутся только дневник и обычный поиск.", end.formatted(date: .long, time: .omitted)))
                     .expFont(.caption)
                     .foregroundStyle(.secondary)
                 HStack(spacing: 10) {
@@ -111,7 +111,7 @@ struct MembershipSection: View {
                         .foregroundStyle(bar.active).accessibilityHidden(true)
                 }
             } else {
-                Text("Сейчас доступны дневник и обычный поиск.")
+                Text(L("Сейчас доступны дневник и обычный поиск."))
                     .expFont(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -122,7 +122,7 @@ struct MembershipSection: View {
                     Image("TelegramMark")
                         .resizable().scaledToFit().frame(width: 21, height: 21)
                         .accessibilityHidden(true)
-                    Text("Вступить в группу").expFont(.headline, weight: .semibold)
+                    Text(L("Вступить в группу")).expFont(.headline, weight: .semibold)
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16)
@@ -131,10 +131,10 @@ struct MembershipSection: View {
             }
             .buttonStyle(.plain)
             .glassEffect(.regular.tint(Self.telegramBlue).interactive(), in: .capsule)
-            .accessibilityHint("Открывает группу Expotion в Telegram")
+            .accessibilityHint(L("Открывает группу Expotion в Telegram"))
             .accessibilityIdentifier("membership.join")
             Button(action: openBot) {
-                Text(account.linking ? "Открываем бота…" : "Проверить")
+                Text(account.linking ? L("Открываем бота…") : L("Проверить"))
                     .expFont(.headline).frame(maxWidth: .infinity, minHeight: 48).contentShape(Capsule())
             }
             .buttonStyle(.plain).foregroundStyle(ExpCalcStyle.green)
@@ -156,7 +156,7 @@ struct MembershipSection: View {
                 account.waitingForTelegram = true
                 open(link.deepLink, fallback: link.url)
             } catch {
-                failure = "Не удалось получить ссылку. Попробуйте ещё раз."
+                failure = L("Не удалось получить ссылку. Попробуйте ещё раз.")
             }
         }
     }
@@ -165,7 +165,7 @@ struct MembershipSection: View {
         openURL(url) { success in
             if !success {
                 openURL(fallback) { opened in
-                    if !opened { failure = "Не удалось открыть Telegram." }
+                    if !opened { failure = L("Не удалось открыть Telegram.") }
                 }
             }
         }

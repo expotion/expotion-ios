@@ -6,12 +6,12 @@ enum MealSearchAction: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .search: "Поиск"
-        case .camera: "Камера"
-        case .barcode: "Штрихкод"
-        case .voice: "Голос"
-        case .product: "Создать"
-        case .recipe: "Блюдо"
+        case .search: L("Поиск")
+        case .camera: L("Камера")
+        case .barcode: L("Штрихкод")
+        case .voice: L("Голос")
+        case .product: L("Создать")
+        case .recipe: L("Блюдо")
         }
     }
 
@@ -153,7 +153,7 @@ struct MealSearchHeader: View {
                 }
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel("Выбранные продукты")
+                .accessibilityLabel(L("Выбранные продукты"))
                 .accessibilityValue("\(count)")
                 .accessibilityIdentifier("food.basket")
                 if count > 0 {
@@ -181,15 +181,15 @@ struct MealSearchHeader: View {
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: .capsule)
-                    .accessibilityLabel("Калорий в выбранных продуктах")
-                    .accessibilityValue("\(calories) ккал")
+                    .accessibilityLabel(L("Калорий в выбранных продуктах"))
+                    .accessibilityValue(L("%@ ккал", calories))
                     .accessibilityIdentifier("food.basket.calories")
                 }
             }
             .frame(minWidth: centered ? 104 : nil, alignment: .leading)
             Spacer(minLength: 0)
             Menu {
-                Picker("Приём пищи", selection: $meal) {
+                Picker(L("Приём пищи"), selection: $meal) {
                     ForEach(MealType.allCases, id: \.self) { value in
                         Text(value.title).tag(value)
                     }
@@ -214,7 +214,7 @@ struct MealSearchHeader: View {
                     Button(action: finish) {
                         HStack(spacing: 5) {
                             ExpSymbol("checkmark", size: 15, weight: .semibold)
-                            Text("Готово")
+                            Text(L("Готово"))
                                 .expFont(.subheadline, weight: .semibold)
                                 .lineLimit(1).minimumScaleFactor(0.65)
                         }
@@ -225,8 +225,8 @@ struct MealSearchHeader: View {
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.tint(ExpCalcStyle.green).interactive(), in: .capsule)
-                    .accessibilityLabel("Готово")
-                    .accessibilityHint(count == 0 ? "Завершить" : "Сохранить в дневник")
+                    .accessibilityLabel(L("Готово"))
+                    .accessibilityHint(count == 0 ? L("Завершить") : L("Сохранить в дневник"))
                     .accessibilityIdentifier("food.finish")
                 }
             }

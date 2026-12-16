@@ -29,9 +29,9 @@ struct CalorieRing: View {
             .padding(.horizontal, compact ? 7 : 13)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Калории")
+        .accessibilityLabel(L("Калории"))
         .accessibilityValue(
-            "\(diaryPercent(progress.ratio)) от дневной цели, \(WidgetFormat.integer(nutrition.calories)) из \(WidgetFormat.integer(nutrition.calorieGoal)) ккал"
+            L("%@ от дневной цели, %@ из %@ ккал", diaryPercent(progress.ratio), WidgetFormat.integer(nutrition.calories), WidgetFormat.integer(nutrition.calorieGoal))
         )
     }
 }
@@ -67,7 +67,7 @@ private struct MacroBar: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
-        .accessibilityValue("\(WidgetFormat.integer(value)) из \(WidgetFormat.integer(goal)) г")
+        .accessibilityValue(L("%@ из %@ г", WidgetFormat.integer(value), WidgetFormat.integer(goal)))
     }
 }
 
@@ -85,9 +85,9 @@ struct WidgetMacros: View {
 
     var body: some View {
         VStack(spacing: spacing) {
-            bar("Белки", nutrition.protein, nutrition.proteinGoal, style == .home ? .green : .blue)
-            bar("Жиры", nutrition.fat, nutrition.fatGoal, .orange)
-            bar("Углеводы", nutrition.carbs, nutrition.carbGoal, .purple)
+            bar(L("Белки"), nutrition.protein, nutrition.proteinGoal, style == .home ? .green : .blue)
+            bar(L("Жиры"), nutrition.fat, nutrition.fatGoal, .orange)
+            bar(L("Углеводы"), nutrition.carbs, nutrition.carbGoal, .purple)
         }
     }
 

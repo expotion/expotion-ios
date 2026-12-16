@@ -48,17 +48,17 @@ struct VoiceMealEditorView: View {
                     .font(.largeTitle)
                     .foregroundStyle(ExpCalcStyle.green)
                     .accessibilityHidden(true)
-                Text("Разрешить обработку с помощью ИИ?")
+                Text(L("Разрешить обработку с помощью ИИ?"))
                     .expFont(.title2, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
                 Text(AccountSettings.aiDisclosure)
                     .expFont(.subheadline)
                     .foregroundStyle(.secondary)
                 VStack(spacing: 8) {
-                    ExpPrimaryButton(title: "Разрешить") { account.setAISharing(true) }
+                    ExpPrimaryButton(title: L("Разрешить")) { account.setAISharing(true) }
                         .accessibilityIdentifier("ai.allow")
                     Button(role: .cancel, action: close) {
-                        Text("Не разрешать")
+                        Text(L("Не разрешать"))
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -80,8 +80,8 @@ struct VoiceMealEditorView: View {
             if !account.aiSharingAllowed {
                 permission
             } else if model.reviewing {
-                MealPopup(title: onCollect == nil ? "Голосовая запись" : "Голос / Текст",
-                          subtitle: onCollect == nil ? "Проверь и сохрани" : "Проверь продукты и порции", close: {
+                MealPopup(title: onCollect == nil ? L("Голосовая запись") : L("Голос / Текст"),
+                          subtitle: onCollect == nil ? L("Проверь и сохрани") : L("Проверь продукты и порции"), close: {
                     if !model.saving { close() }
                 }) {
                     review
@@ -93,20 +93,20 @@ struct VoiceMealEditorView: View {
             } else {
                 VStack(spacing: 10) {
                     HStack {
-                        Text("Запись голосом")
+                        Text(L("Запись голосом"))
                             .expFont(.title2, weight: .semibold)
                             .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 8)
-                        ExpIconButton(title: "Ввести текст", icon: "keyboard") {
+                        ExpIconButton(title: L("Ввести текст"), icon: "keyboard") {
                             if !model.transcript.isEmpty { model.typedText = model.transcript }
                             model.isDictating = false
                             model.usingVoice = false
                         }
                         .disabled(model.extracting)
-                        ExpIconButton(title: "Закрыть", icon: "xmark", action: close)
+                        ExpIconButton(title: L("Закрыть"), icon: "xmark", action: close)
                     }
                     if model.hasPrevious && !model.isDictating && !model.extracting && !model.hasRecording {
-                        Button("Вернуться к продуктам") { model.returnToReview() }
+                        Button(L("Вернуться к продуктам")) { model.returnToReview() }
                     }
                     liveRecording
                         .environment(\.voiceLightMeter, meter)
@@ -127,7 +127,7 @@ struct VoiceMealEditorView: View {
         .sheet(item: $selecting) { selection in
             let diary = PortionDiary(api: api, day: day, pending: pendingItems)
             if let product = selection.editing {
-                FoodAmountForm(product: product, title: "Порция", buttonTitle: "Готово",
+                FoodAmountForm(product: product, title: L("Порция"), buttonTitle: L("Готово"),
                                initialGrams: selection.grams, initialMeal: model.chosenMeal ?? initialMeal,
                                showsMealPicker: false, diary: diary, onClose: { selecting = nil }) { product, grams, meal in
                     model.setPortion(product, grams: grams, id: selection.id, meal: meal)
@@ -167,7 +167,7 @@ struct VoiceMealEditorView: View {
             if model.isDictating || !model.transcript.isEmpty {
                 Group {
                     if model.transcript.isEmpty {
-                        Text("Слушаю…")
+                        Text(L("Слушаю…"))
                             .expFont(.body)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -178,7 +178,7 @@ struct VoiceMealEditorView: View {
                             isDictating: model.isDictating,
                             maxHeight: typeSize.isAccessibilitySize ? 184 : 104
                         )
-                        .accessibilityLabel("Расшифровка")
+                        .accessibilityLabel(L("Расшифровка"))
                         .accessibilityValue(model.isDictating ? model.committedText : model.transcript)
                     }
                 }
@@ -222,26 +222,26 @@ struct VoiceMealEditorView: View {
 
     private var input: some View {
         @Bindable var model = model
-        return MealPopup(title: "Голос / Текст", subtitle: "Расскажи или напиши, что съел", close: close) {
+        return MealPopup(title: L("Голос / Текст"), subtitle: L("Расскажи или напиши, что съел"), close: close) {
             VStack(spacing: 14) {
-                ExpPrimaryButton(title: "Записать голосом", icon: "mic.fill") {
+                ExpPrimaryButton(title: L("Записать голосом"), icon: "mic.fill") {
                     model.transcript = ""
                     model.error = nil
                     model.usingVoice = true
                 }
-                TextField("Например, рис 150 г и два яйца", text: $model.typedText, axis: .vertical)
+                TextField(L("Например, рис 150 г и два яйца"), text: $model.typedText, axis: .vertical)
                     .lineLimit(1...4)
                     .expInputSurface()
                     .voiceRecognitionGlow(active: model.parsing || !model.typedText.isEmpty,
                                           cornerRadius: ExpCalcStyle.smallCardRadius)
-                    .accessibilityLabel("Описание приёма пищи")
+                    .accessibilityLabel(L("Описание приёма пищи"))
                 if let error = model.error {
                     Text(error).expFont(.footnote).foregroundStyle(.red)
                 }
                 Button {
                     model.parsing = true
                 } label: {
-                    Label(model.parsing ? "Разбираю…" : "Разобрать текст", fixedSymbol: "text.magnifyingglass", size: 13)
+                    Label(model.parsing ? L("Разбираю…") : L("Разобрать текст"), fixedSymbol: "text.magnifyingglass", size: 13)
                         .frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.glass)
@@ -268,10 +268,10 @@ struct VoiceMealEditorView: View {
                 Label(error, fixedSymbol: "exclamationmark.circle").foregroundStyle(.red)
             }
             if model.rows.isEmpty {
-                Text("Все строки удалены.").foregroundStyle(.secondary)
+                Text(L("Все строки удалены.")).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
             }
-            secondaryAction("Добавить продукт", symbol: "plus") {
+            secondaryAction(L("Добавить продукт"), symbol: "plus") {
                 selecting = Selection(id: UUID(), query: "", adding: true)
             }
             .disabled(model.saving)
@@ -284,10 +284,10 @@ struct VoiceMealEditorView: View {
 
     @ViewBuilder
     private var reviewActions: some View {
-        secondaryAction("Дополнить", symbol: "waveform", action: model.supplement)
+        secondaryAction(L("Дополнить"), symbol: "waveform", action: model.supplement)
             .disabled(model.saving || model.rows.contains { $0.saved })
         ExpPrimaryButton(
-            title: model.saving ? "Сохраняю…" : "Сохранить",
+            title: model.saving ? L("Сохраняю…") : L("Сохранить"),
             icon: "checkmark", diameter: ExpCalcStyle.minimumTapSize
         ) {
             Task { await save() }

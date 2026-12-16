@@ -25,7 +25,7 @@ struct DisabledWidgetView: View {
             Image(systemName: "pause.circle")
                 .font(.system(size: family == .accessoryRectangular ? 16 : 24))
             if family != .accessoryCircular {
-                Text("Виджеты выключены")
+                Text(L("Виджеты выключены"))
                     .font(.caption.weight(.medium))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 6)
@@ -33,6 +33,6 @@ struct DisabledWidgetView: View {
         }
         .foregroundStyle(.secondary)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Виджеты выключены")
+        .accessibilityLabel(L("Виджеты выключены"))
     }
 }

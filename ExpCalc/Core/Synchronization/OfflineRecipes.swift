@@ -79,7 +79,7 @@ actor OfflineRecipes {
         var state = try read(api)
         guard !syncing.contains(file), let index = state.queue.firstIndex(where: { $0.local.id == id }),
               state.queue[index].baseline == nil else {
-            throw APIError.failed(status: 409, message: "Дождитесь синхронизации блюда и откройте его снова.")
+            throw APIError.failed(status: 409, message: L("Дождитесь синхронизации блюда и откройте его снова."))
         }
         let original = state.queue[index].local
         let product = Product(id: original.product.id, name: updated.name, brand: updated.product.brand,

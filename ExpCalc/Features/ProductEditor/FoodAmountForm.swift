@@ -114,7 +114,7 @@ struct FoodAmountForm: View {
                 Label(recipeFailure, fixedSymbol: "arrow.clockwise")
             }
         } else {
-            ProgressView("Загружаем состав…")
+            ProgressView(L("Загружаем состав…"))
         }
     }
 
@@ -126,7 +126,7 @@ struct FoodAmountForm: View {
                         FoodProductTitle(product: product)
                         Spacer(minLength: 0)
                         if !isDish && features.products {
-                            ExpIconButton(title: ownsProduct ? "Редактировать продукт" : "Редактировать копию продукта",
+                            ExpIconButton(title: ownsProduct ? L("Редактировать продукт") : L("Редактировать копию продукта"),
                                           icon: "pencil", size: ExpCalcStyle.dayControlSize, action: openEditor)
                             .accessibilityIdentifier(ownsProduct ? "product.editPencil" : "food.editCopy")
                             .disabled(saving)
@@ -144,21 +144,21 @@ struct FoodAmountForm: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(onDelete == nil ? "Граммовка" : "Граммы")
+                    Text(onDelete == nil ? L("Граммовка") : L("Граммы"))
                         .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                     if !servingOptions.isEmpty {
                         quickServingButtons
                     }
                     HStack(spacing: 8) {
-                        TextField(selection.selectedServing == nil ? "Граммы" : "Количество", text: $selection.grams, prompt: Text("0"))
+                        TextField(selection.selectedServing == nil ? L("Граммы") : L("Количество"), text: $selection.grams, prompt: Text("0"))
                             .keyboardType(.decimalPad)
                             .focused($amountFocused)
                             .multilineTextAlignment(.center)
                             .expFont(.title2, weight: .semibold).monospacedDigit()
                             .accessibilityIdentifier("foodAmount")
                         if servingOptions.isEmpty {
-                            Text("г").foregroundStyle(.secondary)
+                            Text(L("г")).foregroundStyle(.secondary)
                         } else {
                             servingPicker
                         }
@@ -167,7 +167,7 @@ struct FoodAmountForm: View {
                 }
 
                 if let failure { Text(failure).expFont(.footnote).foregroundStyle(.red) }
-                ExpPrimaryButton(title: saving ? "Сохраняем…" : buttonTitle, action: save)
+                ExpPrimaryButton(title: saving ? L("Сохраняем…") : buttonTitle, action: save)
                 .disabled(amount == nil || saving)
                 .accessibilityIdentifier("saveFoodAmount")
                 if let amount {
@@ -182,7 +182,7 @@ struct FoodAmountForm: View {
                 if isDish { composition }
                 if features.products && ownsProduct {
                     Button(action: openEditor) {
-                        Label("Редактировать продукт", fixedSymbol: "pencil")
+                        Label(L("Редактировать продукт"), fixedSymbol: "pencil")
                             .frame(maxWidth: .infinity, minHeight: 36)
                     }
                     .buttonStyle(.glass)
@@ -191,13 +191,13 @@ struct FoodAmountForm: View {
                 }
                 if let onDelete {
                     Button(role: .destructive) { confirmingDelete = true } label: {
-                        Text("Удалить").frame(maxWidth: .infinity, minHeight: 36)
+                        Text(L("Удалить")).frame(maxWidth: .infinity, minHeight: 36)
                     }
                     .buttonStyle(.glass)
                     .tint(.primary)
                     .disabled(saving)
-                    .confirmationDialog("Удалить запись?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                        Button("Удалить", role: .destructive) { submit(onDelete) }
+                    .confirmationDialog(L("Удалить запись?"), isPresented: $confirmingDelete, titleVisibility: .visible) {
+                        Button(L("Удалить"), role: .destructive) { submit(onDelete) }
                     }
                 }
             }
@@ -219,7 +219,7 @@ struct FoodAmountForm: View {
         VStack(spacing: 8) {
             FoodPageHeader(title: title, dish: isDish, editDish: recipeAction, editProduct: productAction) {
                 if let onBack {
-                    FoodIconButton(title: backToDraft ? "Назад" : "Заменить", icon: backToDraft ? "chevron.left" : "arrow.left.arrow.right") {
+                    FoodIconButton(title: backToDraft ? L("Назад") : L("Заменить"), icon: backToDraft ? "chevron.left" : "arrow.left.arrow.right") {
                         draftMeal = chosenMeal
                         draftGrams = selection.selectedServing == nil ? selection.grams : amount.map(formatServingNumber)
                         amountFocused = false
@@ -228,7 +228,7 @@ struct FoodAmountForm: View {
                     .accessibilityIdentifier(backToDraft ? "newProduct.portionBack" : "food.changeProduct")
                     .disabled(saving)
                 }
-                FoodIconButton(title: "Закрыть", icon: "xmark", action: onClose)
+                FoodIconButton(title: L("Закрыть"), icon: "xmark", action: onClose)
                     .accessibilityIdentifier("food.close")
                     .disabled(saving)
             }
@@ -253,7 +253,7 @@ struct FoodAmountForm: View {
             }
         }
         .sheet(item: $ingredient) { line in
-            FoodAmountForm(product: line.product, title: "Продукт", buttonTitle: "Добавить",
+            FoodAmountForm(product: line.product, title: L("Продукт"), buttonTitle: L("Добавить"),
                            initialGrams: line.grams, initialMeal: chosenMeal ?? initialMeal,
                            diary: diary, onClose: { ingredient = nil }) { item, grams, meal in
                 if onDelete == nil {
@@ -274,7 +274,7 @@ struct FoodAmountForm: View {
                 recipe = detail
                 edited = detail.product
             } catch {
-                if !Task.isCancelled { recipeFailure = "Повторить загрузку состава" }
+                if !Task.isCancelled { recipeFailure = L("Повторить загрузку состава") }
             }
         }
     }
@@ -339,8 +339,8 @@ struct FoodAmountForm: View {
             Button {
                 selection.applyServing(nil)
             } label: {
-                if selection.selectedServing == nil { Label("Граммы", fixedSymbol: "checkmark", size: 12) }
-                else { Text("Граммы") }
+                if selection.selectedServing == nil { Label(L("Граммы"), fixedSymbol: "checkmark", size: 12) }
+                else { Text(L("Граммы")) }
             }
             ForEach(servingOptions, id: \.self) { serving in
                 Button {
@@ -352,7 +352,7 @@ struct FoodAmountForm: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(selection.selectedServing?.name ?? "г")
+                Text(selection.selectedServing?.name ?? L("г"))
                     .lineLimit(1)
                 ExpSymbol("chevron.up.chevron.down", size: 11, weight: .semibold)
             }
@@ -362,8 +362,8 @@ struct FoodAmountForm: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel("Единица порции")
-        .accessibilityValue(selection.selectedServing?.unitLabel ?? "Граммы")
+        .accessibilityLabel(L("Единица порции"))
+        .accessibilityValue(selection.selectedServing?.unitLabel ?? L("Граммы"))
         .accessibilityIdentifier("food.serving")
     }
 
@@ -384,7 +384,7 @@ struct FoodAmountForm: View {
         return Button {
             selection.applyServing(serving)
         } label: {
-            Text(serving?.unitLabel ?? "Граммы")
+            Text(serving?.unitLabel ?? L("Граммы"))
                 .expFont(.subheadline, weight: .medium)
                 .fixedSize(horizontal: true, vertical: false)
         }

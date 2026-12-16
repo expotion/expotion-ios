@@ -122,7 +122,7 @@ struct ProductEditorView: View {
             .animation(.easeInOut(duration: 0.24), value: showsBarcodeCamera)
             .interactiveDismissDisabled(model.saving || showingBarcodeFlow)
             .onDisappear { barcodeTask?.cancel() }
-            .alert("Не удалось проверить штрихкод", isPresented: Binding(
+            .alert(L("Не удалось проверить штрихкод"), isPresented: Binding(
                 get: { barcodeFailure != nil },
                 set: { if !$0 { barcodeFailure = nil } }
             )) {
@@ -133,14 +133,14 @@ struct ProductEditorView: View {
     }
 
     private var title: String {
-        if model.form.editingID != nil { return "Редактировать продукт" }
-        return model.form.copyOf == nil ? "Новый продукт" : "Копия продукта"
+        if model.form.editingID != nil { return L("Редактировать продукт") }
+        return model.form.copyOf == nil ? L("Новый продукт") : L("Копия продукта")
     }
 
     private var saveTitle: String {
-        if model.saving { return "Сохраняем…" }
-        if model.form.editingID != nil { return "Сохранить изменения" }
-        return model.form.copyOf == nil ? "Создать продукт" : "Создать копию"
+        if model.saving { return L("Сохраняем…") }
+        if model.form.editingID != nil { return L("Сохранить изменения") }
+        return model.form.copyOf == nil ? L("Создать продукт") : L("Создать копию")
     }
 
     private var editor: some View {
@@ -149,33 +149,33 @@ struct ProductEditorView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title).expFont(.title2, weight: .semibold).accessibilityAddTraits(.isHeader)
-                        Text("Калорийность и БЖУ на 100 грамм").expFont(.subheadline).foregroundStyle(.secondary)
+                        Text(L("Калорийность и БЖУ на 100 грамм")).expFont(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
-                    FoodIconButton(title: "Закрыть", icon: "xmark") { dismiss() }
+                    FoodIconButton(title: L("Закрыть"), icon: "xmark") { dismiss() }
                         .disabled(model.saving)
                 }
-                labeledField("Название") {
-                    TextField("Название", text: Binding(
+                labeledField(L("Название")) {
+                    TextField(L("Название"), text: Binding(
                         get: { model.form.name },
                         set: { model.form.name = ProductLimits.limitInput($0, maximumLength: ProductLimits.maxNameLength) }
-                    ), prompt: Text("Гречка варёная"))
+                    ), prompt: Text(L("Гречка варёная")))
                         .textInputAutocapitalization(.sentences)
                         .focused($focusedField, equals: .name)
                         .accessibilityIdentifier("newProduct.name")
                 }
-                labeledField("Бренд / производитель") {
-                    TextField("Бренд", text: Binding(
+                labeledField(L("Бренд / производитель")) {
+                    TextField(L("Бренд"), text: Binding(
                         get: { model.form.brand },
                         set: { model.form.brand = ProductLimits.limitInput($0, maximumLength: ProductLimits.maxBrandLength) }
-                    ), prompt: Text("Необязательно"))
+                    ), prompt: Text(L("Необязательно")))
                         .focused($focusedField, equals: .brand)
-                        .accessibilityLabel("Бренд")
+                        .accessibilityLabel(L("Бренд"))
                 }
                 if model.form.copyOf == nil {
-                    labeledField("Штрихкод") {
+                    labeledField(L("Штрихкод")) {
                         HStack(spacing: 10) {
-                            TextField("Штрихкод", text: $model.form.barcode, prompt: Text("Необязательно"))
+                            TextField(L("Штрихкод"), text: $model.form.barcode, prompt: Text(L("Необязательно")))
                                 .keyboardType(.numberPad)
                                 .monospacedDigit()
                                 .focused($focusedField, equals: .barcode)
@@ -191,7 +191,7 @@ struct ProductEditorView: View {
                                 .padding(.vertical, -7)
                                 .padding(.trailing, -10)
                                 .disabled(model.saving || model.estimating)
-                                .accessibilityLabel("Сканировать штрихкод или упаковку")
+                                .accessibilityLabel(L("Сканировать штрихкод или упаковку"))
                                 .accessibilityIdentifier("newProduct.scanBarcode")
                             }
                         }
@@ -202,8 +202,8 @@ struct ProductEditorView: View {
                     Task { await model.estimate() }
                 } label: {
                     Group {
-                        if model.estimating { ProgressView("AI считает КБЖУ…") }
-                        else { Label("Заполнить через AI", fixedSymbol: "sparkles") }
+                        if model.estimating { ProgressView(L("AI считает КБЖУ…")) }
+                        else { Label(L("Заполнить через AI"), fixedSymbol: "sparkles") }
                     }
                     .frame(maxWidth: .infinity, minHeight: 29)
                 }
@@ -211,17 +211,17 @@ struct ProductEditorView: View {
                 .tint(.primary)
                 .disabled(model.form.cleanName.count < 2 || model.saving || model.estimating || ConnectionPresenter.shared.isOffline)
 
-                .alert("Разрешить обработку с помощью ИИ?", isPresented: $requestAI) {
-                    Button("Разрешить") {
+                .alert(L("Разрешить обработку с помощью ИИ?"), isPresented: $requestAI) {
+                    Button(L("Разрешить")) {
                         account.setAISharing(true)
                         Task { await model.estimate() }
                     }
-                    Button("Не разрешать", role: .cancel) {}
+                    Button(L("Не разрешать"), role: .cancel) {}
                 } message: { Text(AccountSettings.aiDisclosure) }
 
                 if let estimateNote = model.form.estimateNote { Text(estimateNote).expFont(.footnote).foregroundStyle(.secondary) }
                 VStack(alignment: .leading, spacing: 9) {
-                    Text("Пищевая ценность на 100 г")
+                    Text(L("Пищевая ценность на 100 г"))
                         .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
                         .accessibilityAddTraits(.isHeader)
                     LazyVGrid(
@@ -241,8 +241,8 @@ struct ProductEditorView: View {
                             }
                         }
                     }
-                    Text(model.form.inferredField.map { "Рассчитано автоматически: \($0.title)" }
-                         ?? "Введи любые три значения, и четвёртое рассчитается автоматически.")
+                    Text(model.form.inferredField.map { L("Рассчитано автоматически: %@", $0.title) }
+                         ?? L("Введи любые три значения, и четвёртое рассчитается автоматически."))
                         .expFont(.footnote).foregroundStyle(.secondary)
                     if let validation = model.form.nutritionValidationMessage {
                         Text(validation).expFont(.footnote).foregroundStyle(.red)
@@ -314,7 +314,7 @@ struct ProductEditorView: View {
                 checkedCode = code
                 model.form.barcode = code
             } else {
-                barcodeFailure = "Этот штрихкод уже используется другим продуктом."
+                barcodeFailure = L("Этот штрихкод уже используется другим продуктом.")
             }
             return
         }
@@ -326,8 +326,8 @@ struct ProductEditorView: View {
         let diary = PortionDiary(api: api, day: day)
         return FoodAmountForm(
             product: product,
-            title: "Порция",
-            buttonTitle: "Добавить в дневник",
+            title: L("Порция"),
+            buttonTitle: L("Добавить в дневник"),
             diary: diary,
             onBack: { existingProduct = nil },
             backToDraft: true,

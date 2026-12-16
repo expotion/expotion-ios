@@ -8,7 +8,7 @@ struct RoutineGoalList: View {
         let visibleTitles = Array(titles.prefix(compact ? 3 : HomeData.activityTaskLimit))
         VStack(alignment: .leading, spacing: compact ? 2 : 4) {
             if visibleTitles.isEmpty {
-                Text("Нет незакрытых целей")
+                Text(L("Нет незакрытых целей"))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             } else {
@@ -27,7 +27,7 @@ struct RoutineGoalList: View {
         .font(.system(size: compact ? 10 : 14, weight: .medium))
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Цели рутины")
-        .accessibilityValue(visibleTitles.isEmpty ? "Нет незакрытых целей" : visibleTitles.joined(separator: ", "))
+        .accessibilityLabel(L("Цели рутины"))
+        .accessibilityValue(visibleTitles.isEmpty ? L("Нет незакрытых целей") : visibleTitles.joined(separator: ", "))
     }
 }

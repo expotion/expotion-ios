@@ -24,9 +24,9 @@ struct WeightArchive: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("История веса").expFont(.title3, weight: .semibold).accessibilityAddTraits(.isHeader)
+                Text(L("История веса")).expFont(.title3, weight: .semibold).accessibilityAddTraits(.isHeader)
                 Spacer()
-                ExpIconButton(title: "Закрыть историю веса", icon: "xmark") { dismiss() }
+                ExpIconButton(title: L("Закрыть историю веса"), icon: "xmark") { dismiss() }
                     .accessibilityIdentifier("weight.archive.close")
             }
             .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 8)
@@ -34,7 +34,7 @@ struct WeightArchive: View {
                 VStack(spacing: 14) {
                     VStack(spacing: 4) {
                         NativeWeightCalendar(day: $day, latest: history.latestByDate)
-                        Text("Под датой — последний вес за день, кг").expFont(.footnote).foregroundStyle(.secondary)
+                        Text(L("Под датой — последний вес за день, кг")).expFont(.footnote).foregroundStyle(.secondary)
                     }
                     .weightCard(padding: 12)
                     details(history.days[DiaryDay.key(day)] ?? [])
@@ -60,20 +60,20 @@ struct WeightArchive: View {
                 Text(day.formatted(.dateTime.day().month(.wide).year().locale(weightLocale)))
                     .expFont(.headline)
                 Spacer()
-                Button { editor = .add } label: { Label("Добавить", systemImage: "plus") }
+                Button { editor = .add } label: { Label(L("Добавить"), systemImage: "plus") }
                     .foregroundStyle(ExpCalcStyle.green)
                     .accessibilityIdentifier("weight.archive.add")
             }
             if let average = WeightHistory.average(in: values) {
                 HStack {
-                    metric("Средний вес", weightValue(average))
-                    metric("За день", WeightHistory.change(in: values).map { weightValue($0, signed: true) } ?? "—")
+                    metric(L("Средний вес"), weightValue(average))
+                    metric(L("За день"), WeightHistory.change(in: values).map { weightValue($0, signed: true) } ?? "—")
                 }
                 ForEach(values.reversed()) { weight in
                     Divider()
                     Button { editor = .edit(weight) } label: {
                         HStack {
-                            Text(weight.time ?? "Без времени")
+                            Text(weight.time ?? L("Без времени"))
                             Spacer()
                             Text(weightValue(weight.kg)).expFont(.body, weight: .semibold)
                             ExpSymbol("pencil", size: 16).foregroundStyle(.secondary)
@@ -85,7 +85,7 @@ struct WeightArchive: View {
                     .recordSwipeDelete(.weight(weight.id), radius: 12) { delete(weight) }
                 }
             } else {
-                Text("Замеров нет").foregroundStyle(.secondary).padding(.vertical)
+                Text(L("Замеров нет")).foregroundStyle(.secondary).padding(.vertical)
             }
         }
         .weightCard()

@@ -45,22 +45,22 @@ struct DashboardView<Header: View>: View {
         .background(weightCanvas.ignoresSafeArea())
         .task(id: "\(revision):\(isProMode)") { await model.load(weights: weights, diary: diary) }
         .refreshable { await model.load(weights: weights, diary: diary) }
-        .alert("Не удалось обновить вес", isPresented: Binding(
+        .alert(L("Не удалось обновить вес"), isPresented: Binding(
             get: { model.issue != nil }, set: { if !$0 { model.issue = nil } }
         )) {
-            Button("ОК", role: .cancel) { model.issue = nil }
+            Button(L("ОК"), role: .cancel) { model.issue = nil }
         } message: { Text(model.issue ?? "") }
     }
 
     private var weightHeader: some View {
         HStack(spacing: 12) {
-            ExpIconButton(title: "Назад", icon: "chevron.left", action: back)
+            ExpIconButton(title: L("Назад"), icon: "chevron.left", action: back)
                 .accessibilityIdentifier("dashboard.back")
-            Text("Вес")
+            Text(L("Вес"))
                 .expFont(.headline, weight: .semibold)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
-            ExpIconButton(title: "Добавить вес", icon: "plus") { addWeight(range == .day ? chartDay : nil) }
+            ExpIconButton(title: L("Добавить вес"), icon: "plus") { addWeight(range == .day ? chartDay : nil) }
                 .accessibilityIdentifier("dashboard.addWeight")
         }
     }
@@ -71,11 +71,11 @@ struct DashboardView<Header: View>: View {
         let todayCalories = model.calories { deletionUndo.isHidden(.meal($0)) }
         let count = dynamicTypeSize.isAccessibilitySize ? 1 : horizontalSizeClass == .regular ? 4 : 2
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: count), spacing: 12) {
-            WeightStat(label: "Текущий вес", value: sorted.last.map { weightValue($0.kg) } ?? "—")
-            WeightStat(label: range == .day ? "За всё время" : "Изменение", value: delta.map { weightValue($0, signed: true) } ?? "—",
+            WeightStat(label: L("Текущий вес"), value: sorted.last.map { weightValue($0.kg) } ?? "—")
+            WeightStat(label: range == .day ? L("За всё время") : L("Изменение"), value: delta.map { weightValue($0, signed: true) } ?? "—",
                        color: delta.map { $0 < 0 ? .green : $0 > 0 ? .orange : .primary } ?? .primary)
-            WeightStat(label: "Записей", value: model.loaded ? sorted.count.formatted() : "—")
-            WeightStat(label: "Калорий сегодня", value: todayCalories.map { diaryNumber($0, digits: 0...0) } ?? "—")
+            WeightStat(label: L("Записей"), value: model.loaded ? sorted.count.formatted() : "—")
+            WeightStat(label: L("Калорий сегодня"), value: todayCalories.map { diaryNumber($0, digits: 0...0) } ?? "—")
         }
     }
 
@@ -84,15 +84,15 @@ struct DashboardView<Header: View>: View {
         return VStack(alignment: .leading, spacing: 16) {
             rangePicker
             if range == .day {
-                DatePicker("День", selection: $chartDay, in: ...Date.now, displayedComponents: .date)
+                DatePicker(L("День"), selection: $chartDay, in: ...Date.now, displayedComponents: .date)
             }
             if !model.loaded {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 180)
             } else if sorted.isEmpty {
                 ContentUnavailableView {
-                    Label("Пока нет данных", fixedSymbol: "scalemass", size: 48)
+                    Label(L("Пока нет данных"), fixedSymbol: "scalemass", size: 48)
                 } description: {
-                    Text("Добавь первую запись, чтобы построить график.")
+                    Text(L("Добавь первую запись, чтобы построить график."))
                 }
             } else {
                 if let average = snapshot.average {
@@ -103,7 +103,7 @@ struct DashboardView<Header: View>: View {
                     }
                     WeightGraph(snapshot: snapshot, range: range)
                 } else {
-                    Text(range == .day ? "Нет замеров с указанием времени" : "Нет данных за выбранный период")
+                    Text(range == .day ? L("Нет замеров с указанием времени") : L("Нет данных за выбранный период"))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 180)
                         .background(weightCanvas, in: RoundedRectangle(cornerRadius: 16))
@@ -117,11 +117,11 @@ struct DashboardView<Header: View>: View {
     private func daySummary(_ snapshot: WeightSnapshot) -> some View {
         if let first = snapshot.points.first, let last = snapshot.points.last {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Последний замер · " + WeightRange.day.axisLabel(for: last.date))
+                Text(L("Последний замер · ") + WeightRange.day.axisLabel(for: last.date))
                     .expFont(.footnote, weight: .semibold).foregroundStyle(.secondary)
                 Text(weightValue(last.kg)).expFont(.largeTitle, weight: .semibold, design: .rounded)
                 if let rate = snapshot.hourlyChange {
-                    Text("\(weightValue(last.kg - first.kg, signed: true)) с \(WeightRange.day.axisLabel(for: first.date)) · \(rate.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always()))) кг/ч")
+                    Text(L("%@ с %@ · %@ кг/ч", weightValue(last.kg - first.kg, signed: true), WeightRange.day.axisLabel(for: first.date), rate.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always()))))
                         .expFont(.subheadline).foregroundStyle(.secondary)
                 }
             }
@@ -132,7 +132,7 @@ struct DashboardView<Header: View>: View {
 
     private func chartSummary(average: Double, period: DateInterval) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Средний вес")
+            Text(L("Средний вес"))
                 .expFont(.footnote, weight: .semibold)
                 .foregroundStyle(.secondary)
             Text(weightValue(average))
@@ -156,7 +156,7 @@ struct DashboardView<Header: View>: View {
     }
 
     private var periodPicker: some View {
-        Picker("Период", selection: Binding(get: { range }, set: { selectedRange = $0 })) {
+        Picker(L("Период"), selection: Binding(get: { range }, set: { selectedRange = $0 })) {
             ForEach(WeightRange.allCases.filter { isProMode || $0 != .day }) { value in
                 Text(value.title).accessibilityLabel(value.accessibleTitle).tag(value)
             }
@@ -168,9 +168,9 @@ struct DashboardView<Header: View>: View {
         let recent = history.recentDays
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("История").expFont(.headline).accessibilityAddTraits(.isHeader)
+                Text(L("История")).expFont(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Вся история") { historyDay = .now; showingHistory = true }
+                Button(L("Вся история")) { historyDay = .now; showingHistory = true }
                     .foregroundStyle(ExpCalcStyle.green)
                     .accessibilityIdentifier("weight.archive")
             }
@@ -191,7 +191,7 @@ struct DashboardView<Header: View>: View {
                             .background(weightCanvas, in: RoundedRectangle(cornerRadius: 12))
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(dayTitle(date)).expFont(.body, weight: .medium)
-                                Text("Замеров: \(group.count)" + (last.time.map { " · " + $0 } ?? ""))
+                                Text(L("Замеров: %lld", group.count) + (last.time.map { " · " + $0 } ?? ""))
                                     .expFont(.footnote).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 0)
@@ -218,13 +218,13 @@ struct DashboardView<Header: View>: View {
     }
 
     private func dayTitle(_ date: Date) -> String {
-        if Calendar.current.isDateInToday(date) { return "Сегодня" }
-        if Calendar.current.isDateInYesterday(date) { return "Вчера" }
+        if Calendar.current.isDateInToday(date) { return L("Сегодня") }
+        if Calendar.current.isDateInYesterday(date) { return L("Вчера") }
         return date.formatted(.dateTime.day().month(.wide).locale(weightLocale))
     }
 
     private func delete(_ weight: Weight) {
-        deletionUndo.schedule(.weight(weight.id), title: "Запись веса удалена") {
+        deletionUndo.schedule(.weight(weight.id), title: L("Запись веса удалена")) {
             try await weights.deleteWeight(id: weight.id)
             onWeightChanged()
         }
