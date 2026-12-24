@@ -1,7 +1,13 @@
 What’s new in Expotion 1.3.7
 
-• Include a portion in your search. Type “chicken breast 200” to see calories and macros for 200 g right in the results. For “apple 2 pcs”, we’ll calculate the total if we know the weight of one apple.
-• Once you’ve entered your weight and age, the pace slider stays visible when you reopen your goals.
-• Tap anywhere on a row to edit your height, age or weight. Labels have more room at larger text sizes.
-• Tap an empty area to dismiss the keyboard. The apple in your diary is a little smaller, too.
-• Before using voice input, you can allow AI processing and training with one tap. Examples are sent when you’re online. We don’t save a recording of your voice, even on your device. You can withdraw consent in your profile.
+Search for “chicken breast 200” and you’ll see calories and macros for 200 g right in the results. Pick a product and the weight is already filled in.
+
+It works for individual items too. Type “apple 2 pcs” and we’ll show calories and macros for two apples if we know how much one weighs.
+
+Once you’ve entered your weight and age, the pace slider stays visible when you reopen your daily goals.
+
+Tap anywhere on a row to edit your height, age or weight. No need to aim for the number. We also adjusted the spacing for larger text sizes. Tap any empty space to dismiss the keyboard.
+
+Before using voice input, you can allow AI food analysis and the use of saved examples for AI training with one tap. With your permission, we save the transcript, the analysis and your corrections. If you lose your connection, we’ll send the examples when you’re back online. We don’t save a recording of your voice, even on your device. You can withdraw consent under Documents and Consents in your profile.
+
+And yes, we made the snack apple a little smaller.
