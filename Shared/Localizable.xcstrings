@@ -13397,40 +13397,6 @@
         }
       }
     },
-    "Для разбора еды Expotion передаёт описание в OpenRouter и провайдеру модели. Если расшифровка на устройстве недоступна, передаётся аудиозапись. Можно заполнить вручную.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Для разбора еды Expotion передаёт описание в OpenRouter и провайдеру модели. Если расшифровка на устройстве недоступна, передаётся аудиозапись. Можно заполнить вручную."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Expotion sends your meal description to OpenRouter and the model provider. If on-device transcription is unavailable, it sends the audio recording. You can log food manually."
-          }
-        }
-      }
-    },
-    "Разрешаю сохранять данные для дообучения ИИ": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Разрешаю сохранять данные для дообучения ИИ"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Allow data to be saved for AI training"
-          }
-        }
-      }
-    },
     "Дообучение ИИ": {
       "extractionState": "manual",
       "localizations": {
@@ -13512,6 +13478,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Collection stopped. Your withdrawal will be sent when the server is available."
+          }
+        }
+      }
+    },
+    "Разрешить обработку и дообучение ИИ?": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешить обработку и дообучение ИИ?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow AI processing and training?"
+          }
+        }
+      }
+    },
+    "Для разбора еды Expotion отправит описание в OpenRouter и провайдеру модели. Если устройство не сможет распознать речь, отправим аудиозапись.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для разбора еды Expotion отправит описание в OpenRouter и провайдеру модели. Если устройство не сможет распознать речь, отправим аудиозапись."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expotion sends your food description to OpenRouter and the model provider. If your device can’t transcribe your speech, we’ll send the audio recording."
+          }
+        }
+      }
+    },
+    "Для дообучения ИИ мы сохраним расшифровку, результат разбора и ваши исправления на устройстве и отправим их на сервер Expotion, когда появится связь. Аудио для обучения не сохраняем.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для дообучения ИИ мы сохраним расшифровку, результат разбора и ваши исправления на устройстве и отправим их на сервер Expotion, когда появится связь. Аудио для обучения не сохраняем."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For AI training, we’ll store the transcript, parsed foods and your corrections on your device and send them to Expotion when you’re online. We don’t save audio for training."
           }
         }
       }

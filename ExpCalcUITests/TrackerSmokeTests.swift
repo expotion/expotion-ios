@@ -782,6 +782,47 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testGoalParameterRowsAtLargeText() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-expcalcSmokeTest", "-expcalcGoalSetupTest", "-expcalc.proMode", "NO",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"
+        ]
+        app.launch()
+        let calculate = app.buttons["goals.calculate"]
+        XCTAssertTrue(calculate.waitForExistence(timeout: 8))
+        if !calculate.isHittable { app.swipeUp() }
+        calculate.tap()
+        let toggle = app.switches["goals.knowsMaintenance"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "GoalParametersLargeText"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        // Tap the unit, the title and the space above the value without closing the keyboard.
+        let taps: [(String, String, CGFloat, CGFloat)] = [
+            ("height", "183", app.frame.width - 46, 0),
+            ("age", "29", 50, 0),
+            ("weight", "104", app.frame.width - 88, -19)
+        ]
+        for (id, text, x, dy) in taps {
+            let field = app.textFields["goals." + id]
+            XCTAssertTrue(field.waitForExistence(timeout: 3))
+            let previous = field.value as? String ?? ""
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+                .withOffset(CGVector(dx: x - field.frame.minX, dy: dy)).tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
+            if !previous.isEmpty && previous != field.placeholderValue {
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count))
+            }
+            field.typeText(text)
+            XCTAssertEqual(field.value as? String, text)
+        }
+    }
+
+    @MainActor
     func testCalculatedGoalOnboarding() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -1144,7 +1185,6 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(microphone.isHittable)
         // XCTest can choose a corner of the rectangular frame outside the circular hit area.
         microphone.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        app.switches["ai.training"].firstMatch.tap()
         app.buttons["ai.allow"].tap()
         XCTAssertTrue(app.staticTexts["Запись голосом"].waitForExistence(timeout: 5))
         app.buttons["Закрыть"].firstMatch.tap()
@@ -1300,7 +1340,6 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertLessThan(diaryTab.frame.midY, openSearch.frame.midY)
 
         app.buttons["tracker.voice"].tap()
-        app.switches["ai.training"].firstMatch.tap()
         app.buttons["ai.allow"].tap()
         XCTAssertTrue(app.staticTexts["Запись голосом"].waitForExistence(timeout: 8))
         // Voice recording starts automatically when microphone permission is available.

@@ -159,11 +159,11 @@ struct GoalsEditorView: View {
         }.pickerStyle(.segmented)
         VStack(spacing: 0) {
             row(L("Рост"), L("см"), "height", $model.params.height, "100–250")
-            Divider()
+            Divider().padding(.horizontal, 14)
             row(L("Возраст"), L("лет"), "age", $model.params.age, "10–99")
-            Divider()
+            Divider().padding(.horizontal, 14)
             row(L("Вес сейчас"), L("кг"), "weight", $model.params.weight, model.params.growing ? "15–300" : "30–300")
-        }.expCard(padding: 2, horizontalPadding: 14, radius: 17)
+        }.expCard(padding: 2, horizontalPadding: 0, radius: 17)
         Menu {
             Picker(L("Активность"), selection: $model.params.activity) {
                 ForEach(GoalEstimate.Activity.allCases, id: \.self) { level in
@@ -181,20 +181,26 @@ struct GoalsEditorView: View {
             }.expCard(padding: 13, radius: 17)
         }.tint(.primary)
         VStack(spacing: 0) {
-            Toggle(L("Знаю свою норму поддержания"), isOn: $knowsMaintenance)
-                .tint(green).expFont(.body).frame(minHeight: 48)
-                .accessibilityIdentifier("goals.knowsMaintenance")
-                .onChange(of: knowsMaintenance) {
-                    if !knowsMaintenance {
-                        model.params.known = ""
-                        if focus == "known" { focus = nil }
-                    }
+            Toggle(isOn: $knowsMaintenance) {
+                Text(L("Знаю свою норму поддержания"))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 10)
+            }
+            .tint(green).expFont(.body)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .accessibilityIdentifier("goals.knowsMaintenance")
+            .onChange(of: knowsMaintenance) {
+                if !knowsMaintenance {
+                    model.params.known = ""
+                    if focus == "known" { focus = nil }
                 }
+            }
             if knowsMaintenance {
-                Divider()
+                Divider().padding(.horizontal, 14)
                 row(L("Поддержание"), L("ккал"), "known", $model.params.known, model.params.predicted.map(String.init) ?? L("Авто"))
             }
-        }.expCard(padding: 2, horizontalPadding: 14, radius: 17)
+        }.expCard(padding: 2, horizontalPadding: 0, radius: 17)
         if model.params.growing {
             Text(L("В 10–18 лет учитываем рост организма. Изменение веса обсудите с педиатром."))
                 .expFont(.footnote).foregroundStyle(.secondary)
@@ -214,14 +220,20 @@ struct GoalsEditorView: View {
 
     private func row(_ title: String, _ unit: String, _ id: String, _ value: Binding<String>, _ placeholder: String) -> some View {
         HStack(spacing: 7) {
-            Text(title).layoutPriority(1)
+            Text(title).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
             TextField(placeholder, text: value)
                 .keyboardType(id == "age" || id == "known" ? .numberPad : .decimalPad)
                 .focused($focus, equals: id).multilineTextAlignment(.trailing)
                 .foregroundStyle(id == "target" ? green : Color.primary)
                 .accessibilityLabel(title).accessibilityIdentifier("goals." + id)
             Text(unit).foregroundStyle(.secondary)
-        }.expFont(.body).frame(minHeight: 48)
+        }
+        .expFont(.body)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .contentShape(Rectangle())
+        .onTapGesture { focus = id }
     }
 
     @ViewBuilder private var editor: some View {
@@ -252,12 +264,13 @@ struct GoalsEditorView: View {
             VStack(spacing: 0) {
                 if !model.params.growing {
                     row(L("Цель по весу"), L("кг"), "target", $model.target, L("Необязательно"))
-                    Divider()
+                    Divider().padding(.horizontal, 14)
                 }
                 GoalPaceView(pace: pace, planOnly: model.params.growing || model.maintenance == nil, tracking: $trackingPace) { position in
                     model.moveSlider(to: position)
                 }
-            }.expCard(padding: 2, horizontalPadding: 14, radius: 17)
+                .padding(.horizontal, 14)
+            }.expCard(padding: 2, horizontalPadding: 0, radius: 17)
             if let message = settledTarget { advisory(message) }
             if !model.params.growing, let message = settledProtein {
                 Text(message).expFont(.footnote).foregroundStyle(.secondary)

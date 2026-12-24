@@ -11,7 +11,6 @@ final class VoiceMealSmokeTests: XCTestCase {
         let voice = app.buttons["Заполнить голосом"]
         XCTAssertTrue(voice.waitForExistence(timeout: 8))
         voice.tap()
-        app.switches["ai.training"].firstMatch.tap()
         app.buttons["ai.allow"].tap()
 
         let stop = app.buttons["Остановить запись"]
@@ -43,11 +42,12 @@ final class VoiceMealSmokeTests: XCTestCase {
         app.buttons["food.mode.voice"].tap()
         let allow = app.buttons["ai.allow"]
         XCTAssertTrue(allow.waitForExistence(timeout: 5))
-        let title = app.staticTexts["Разрешить обработку с помощью ИИ?"]
+        let title = app.staticTexts["Разрешить обработку и дообучение ИИ?"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(title.frame.midY, app.frame.height * 0.4)
-        XCTAssertFalse(allow.isEnabled)
-        app.switches["ai.training"].firstMatch.tap()
+        XCTAssertTrue(allow.isEnabled)
+        XCTAssertFalse(app.switches["ai.training"].exists)
+        XCTAssertTrue(app.staticTexts["ai.training.description"].exists)
         allow.tap()
         XCTAssertTrue(app.buttons["Остановить запись"].waitForExistence(timeout: 8))
         app.buttons["Ввести текст"].tap()
@@ -75,7 +75,6 @@ final class VoiceMealSmokeTests: XCTestCase {
         XCTAssertFalse(app.buttons["Остановить запись"].exists)
         app.buttons["ai.decline"].tap()
         app.buttons["food.mode.voice"].tap()
-        app.switches["ai.training"].firstMatch.tap()
         app.buttons["ai.allow"].tap()
         XCTAssertTrue(app.buttons["Остановить запись"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Записать голосом"].exists)

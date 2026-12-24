@@ -15,7 +15,6 @@ struct VoiceMealEditorView: View {
     @State private var model: VoiceMealEditorModel
     @Environment(AccountSettings.self) private var account
     @State private var permissionHeight: CGFloat = 440
-    @State private var acceptsTraining = false
     @State private var checkedTraining = false
     @State private var checkingTraining = true
 
@@ -55,24 +54,20 @@ struct VoiceMealEditorView: View {
                     .font(.largeTitle)
                     .foregroundStyle(ExpCalcStyle.green)
                     .accessibilityHidden(true)
-                Text(L("Разрешить обработку с помощью ИИ?"))
+                Text(checkedTraining ? L("Разрешить обработку с помощью ИИ?") : L("Разрешить обработку и дообучение ИИ?"))
                     .expFont(.title2, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
-                Text(L("Для разбора еды Expotion передаёт описание в OpenRouter и провайдеру модели. Если расшифровка на устройстве недоступна, передаётся аудиозапись. Можно заполнить вручную."))
-                    .expFont(.subheadline)
-                    .foregroundStyle(.secondary)
-                if !checkedTraining {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Toggle(L("Разрешаю сохранять данные для дообучения ИИ"), isOn: $acceptsTraining)
-                            .expFont(.subheadline, weight: .semibold)
-                            .tint(ExpCalcStyle.green)
-                            .accessibilityIdentifier("ai.training")
-                        Text(AccountSettings.trainingDisclosure)
-                            .expFont(.footnote).foregroundStyle(.secondary)
+                VStack(spacing: 12) {
+                    Text(L("Для разбора еды Expotion отправит описание в OpenRouter и провайдеру модели. Если устройство не сможет распознать речь, отправим аудиозапись."))
+                    if !checkedTraining {
+                        Text(L("Для дообучения ИИ мы сохраним расшифровку, результат разбора и ваши исправления на устройстве и отправим их на сервер Expotion, когда появится связь. Аудио для обучения не сохраняем."))
+                            .accessibilityIdentifier("ai.training.description")
                     }
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
                 }
+                .expFont(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 if let error = account.trainingError {
                     Text(error).expFont(.footnote).foregroundStyle(.red)
                 }
@@ -80,14 +75,13 @@ struct VoiceMealEditorView: View {
                     ExpPrimaryButton(title: L("Разрешить")) {
                         Task {
                             if !checkedTraining {
-                                guard acceptsTraining, await account.setTraining(true) else { return }
+                                guard await account.setTraining(true) else { return }
                                 model.trainingEpoch = account.training.consentEpoch
                                 checkedTraining = true
                             }
                             account.setAISharing(true)
                         }
                     }
-                    .disabled(!checkedTraining && !acceptsTraining)
                     .accessibilityIdentifier("ai.allow")
                     Button(role: .cancel, action: close) {
                         Text(L("Отменить"))
@@ -162,7 +156,7 @@ struct VoiceMealEditorView: View {
             checkingTraining = false
         }
         .onChange(of: account.trainingAllowed) { _, allowed in
-            if !allowed { checkedTraining = false; acceptsTraining = false }
+            if !allowed { checkedTraining = false }
         }
         .interactiveDismissDisabled(account.trainingBusy)
         .presentationDetents(canRecord ? [.large] : [.height(permissionHeight)])

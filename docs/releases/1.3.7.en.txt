@@ -1,0 +1,7 @@
+What’s new in Expotion 1.3.7
+
+• Include a portion in your search. Type “rabbit fricassee 200” and we’ll fill in 200 g when you select the dish. For “apple 2 pcs”, we’ll calculate the total if we know the weight of one apple.
+• Once you’ve entered your weight and age, the pace slider stays visible when you reopen your goals.
+• Tap anywhere on a row to edit your height, age or weight. Labels have more room at larger text sizes.
+• Tap an empty area to dismiss the keyboard. The apple in your diary is a little smaller, too.
+• Before using voice input, you can allow AI processing and training with one tap. Examples are sent when you’re online. We don’t save audio for training. You can withdraw consent in your profile.
