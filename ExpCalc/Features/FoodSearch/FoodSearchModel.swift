@@ -4,7 +4,10 @@ import Observation
 @MainActor
 @Observable
 final class FoodSearchModel {
-    var query = ""
+    var query = "" {
+        didSet { input = FoodSearchInput(query) }
+    }
+    private(set) var input = FoodSearchInput("")
     var onlyMine = false
     var retry = 0
     private var recentEntries: [Entry]
@@ -26,7 +29,7 @@ final class FoodSearchModel {
         self.debounce = debounce
     }
 
-    var term: String { query.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    var term: String { input.term }
 
     var isLoading: Bool {
         if term.isEmpty && !onlyMine { return recentLoading }

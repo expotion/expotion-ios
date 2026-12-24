@@ -126,6 +126,8 @@ final class AccountSettings {
         self.api = api
         self.defaults = defaults
         scope = api.cacheEnvironment + "." + (api.userID ?? "guest")
+        training = TrainingDelivery(scope: api.userID?.isEmpty == false ? scope : "",
+                                    defaults: defaults, remote: api.voiceRemote)
         let legacy = defaults.bool(forKey: "expcalc.proMode")
         let cached = defaults.data(forKey: "expotion.features." + scope)
         preferences = cached.flatMap { try? JSONDecoder().decode(FeatureAccess.self, from: $0) }
@@ -197,6 +199,29 @@ final class AccountSettings {
     func setAISharing(_ enabled: Bool) {
         preferences.aiSharingOptIn = enabled && !deleting
         persist()
+    }
+
+    static let trainingDisclosure = L("Расшифровка, результат разбора и ваши исправления сохраняются на устройстве до отправки на сервер Expotion для дообучения ИИ. При отсутствии связи отправим позже. Аудио для обучения не сохраняется.")
+    let training: TrainingDelivery
+    var trainingAllowed: Bool { !deleting && training.allowed }
+    var trainingBusy: Bool { training.busy && !trainingAllowed }
+    var trainingError: String? { training.errorMessage }
+
+    func checkTraining() async -> Bool {
+        guard !deleting else { return false }
+        if !trainingAllowed { await training.sync() }
+        return trainingAllowed
+    }
+
+    func setTraining(_ enabled: Bool) async -> Bool {
+        guard !deleting else { return false }
+        return await training.decide(enabled)
+    }
+
+    func enqueueTraining(_ sample: TrainingExample) {
+        guard trainingAllowed, sample.consentEpoch == training.consentEpoch else { return }
+        training.enqueue(sample)
+        Task { await training.sync() }
     }
 
     var analyticsEnabled: Bool {
@@ -282,6 +307,16 @@ private struct ScopedFeatures<Content: View>: View {
             .onDisappear { RemoteFeatures.shared.setAnalytics(false) }
             .onReceive(NotificationCenter.default.publisher(for: .telegramAccountLinked)) { _ in
                 Task { await settings.refresh() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
+                if settings.training.needsSync { Task { await settings.training.sync() } }
+            }
+            .task(id: phase) {
+                guard phase == .active else { return }
+                while !Task.isCancelled {
+                    if settings.training.needsSync { await settings.training.sync() }
+                    do { try await Task.sleep(for: .seconds(120)) } catch { return }
+                }
             }
             .task(id: phase) {
                 guard phase == .active else { return }

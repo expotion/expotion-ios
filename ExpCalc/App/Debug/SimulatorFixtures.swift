@@ -83,6 +83,7 @@ private final class FixtureStore: @unchecked Sendable {
         id: "barcode-short", name: "Короткий штрихкод", barcode: "00123456", caloriesPer100g: 80
     )
     private var accounts: [String: [String: Any]] = [:]
+    private var trainingEnabled = false
     private var sessions: [String: User] = [:]
     private var consentedChallenges: Set<String> = []
     private var pendingConsents = [
@@ -354,6 +355,16 @@ private final class FixtureStore: @unchecked Sendable {
                 struct Detail: Encodable { let recipe: Recipe?; let isMine: Bool }
                 let dish = recipes.first { $0.product.id == id }
                 return (200, try encoder.encode(Detail(recipe: dish, isMine: dish?.product.isMine == true)))
+            case ("POST", "/api/voice-training/samples"):
+                return (200, Data(#"{"accepted":true}"#.utf8))
+            case ("GET", "/api/voice-training"), ("PUT", "/api/voice-training"), ("DELETE", "/api/voice-training"):
+                if request.httpMethod == "PUT" { trainingEnabled = true }
+                if request.httpMethod == "DELETE" { trainingEnabled = false }
+                return (200, try JSONSerialization.data(withJSONObject: [
+                    "revision": trainingEnabled ? 1 : 0,
+                    "consentId": trainingEnabled ? "c08607e0-38d9-4f80-b90b-c796181927df" as Any : NSNull(),
+                    "enabled": trainingEnabled, "available": true, "version": "voice-training-v1"
+                ]))
             case ("POST", "/api/voice-meal") where ProcessInfo.processInfo.arguments.contains("-voiceReviewFixture"):
                 return (200, Data(#"{"transcript":"гречка и чебупели","items":[{"name":"Гречка","grams":150},{"name":"Чебупели","grams":40}]}"#.utf8))
             case ("GET", "/api/products"):

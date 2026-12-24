@@ -56,7 +56,7 @@ struct GoalEstimate {
 
     var inputHint: String? {
         if !(10...99).contains(Int(age) ?? 0) { return L("Укажите возраст от 10 до 99 лет.") }
-        if !(100...250).contains(DiaryDay.number(height) ?? 0) { return L("Укажите рост от 100 до 250 см.") }
+        if (!height.isEmpty || known.isEmpty) && !(100...250).contains(DiaryDay.number(height) ?? 0) { return L("Укажите рост от 100 до 250 см.") }
         if kg == nil { return L("Укажите вес от %lld до 300 кг.", Int(weightRange.lowerBound)) }
         if maintenance == nil { return L("Укажите норму поддержания от 1 до 99 999 ккал.") }
         return nil
@@ -73,8 +73,8 @@ struct GoalEstimate {
     }
 
     var maintenance: Int? {
-        guard let predicted else { return nil }
         if known.isEmpty { return predicted }
+        guard kg != nil, (10...99).contains(Int(age) ?? 0), height.isEmpty || predicted != nil else { return nil }
         guard let n = Int(known), (1...99999).contains(n) else { return nil }
         return n
     }

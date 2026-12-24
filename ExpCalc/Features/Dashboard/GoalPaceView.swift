@@ -4,7 +4,7 @@ import ExpotionDesign
 
 struct GoalPaceView: View {
     let pace: GoalEstimate.Pace
-    let growing: Bool
+    let planOnly: Bool
     @Binding var tracking: Bool
     let change: (Double) -> Void
     private let colors: [Color] = [.secondary, ExpCalcStyle.green, .orange, Color(red: 1, green: 0.35, blue: 0.13), .red]
@@ -12,13 +12,13 @@ struct GoalPaceView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(growing ? L("Плановый темп") : pace.title)
-                    .foregroundStyle(growing || pace.band == 0 ? Color.primary : colors[pace.band])
+                Text(planOnly ? L("Плановый темп") : pace.title)
+                    .foregroundStyle(planOnly || pace.band == 0 ? Color.primary : colors[pace.band])
                 Spacer()
-                Text((growing || pace.weekly == 0 ? "" : "≈ ") + (pace.weekly > 0 ? "+" : "") + GoalsEditorModel.text(pace.weekly) + L(" кг/нед."))
+                Text((planOnly || pace.weekly == 0 ? "" : "≈ ") + (pace.weekly > 0 ? "+" : "") + GoalsEditorModel.text(pace.weekly) + L(" кг/нед."))
             }.expFont(.subheadline, weight: .semibold).minimumScaleFactor(0.8)
             HStack {
-                Text(growing ? L("Темп не меняет норму калорий") : pace.note)
+                Text(planOnly ? L("Темп не меняет норму калорий") : pace.note)
                 Spacer()
                 Text(L("%@%% веса", GoalsEditorModel.text(pace.percent)))
             }.expFont(.caption).foregroundStyle(.secondary)

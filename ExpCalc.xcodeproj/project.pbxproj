@@ -509,7 +509,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = Expotion;
 				CODE_SIGN_ENTITLEMENTS = Configuration/NutritionSurfaces.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 7;
 				DEVELOPMENT_TEAM = 8333R345N2;
 				GENERATE_INFOPLIST_FILE = YES;
 				EXPOTION_API_ENVIRONMENT = production;
@@ -529,7 +529,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/.build/tinyasr/$(PLATFORM_NAME)",
 				);
-				MARKETING_VERSION = 1.3.3;
+				MARKETING_VERSION = 1.3.7;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ltinyasr",
@@ -627,7 +627,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EXPOTION_WIDGET";
 				CODE_SIGN_ENTITLEMENTS = Configuration/NutritionSurfaces.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 7;
 				DEVELOPMENT_TEAM = 8333R345N2;
 				GENERATE_INFOPLIST_FILE = YES;
 				EXPOTION_API_ENVIRONMENT = production;
@@ -638,7 +638,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.3.3;
+				MARKETING_VERSION = 1.3.7;
 				PRODUCT_BUNDLE_IDENTIFIER = tech.expotion.app.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

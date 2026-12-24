@@ -16,6 +16,12 @@ struct VoiceRow: Identifiable {
     var saved: Bool { entryID != nil }
     var error: String?
 
+    mutating func apply(_ portion: SearchPortion) {
+        spokenUnit = portion.unit
+        quantity = portion.unit == nil ? "" : portion.text
+        grams = portion.unit == nil ? portion.text : ""
+    }
+
     var amount: Double? { positiveAmount(quantity) }
 
     var servingWeight: Double? {

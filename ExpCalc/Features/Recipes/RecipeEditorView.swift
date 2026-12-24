@@ -78,11 +78,11 @@ struct RecipeEditorView: View {
             } else {
                 AddFoodView(api: api, day: day, productSearch: .ingredient,
                             initialQuery: item.ingredient?.product.name ?? "",
-                            excludingProductID: model.editingProductID, onProductSelected: { product in
+                            excludingProductID: model.editingProductID, onProductSelected: { product, portion in
                     if let ingredient = item.ingredient {
-                        model.update(id: ingredient.id, product: product)
+                        model.update(id: ingredient.id, product: product, searchPortion: portion)
                     } else {
-                        model.add(product)
+                        model.add(product, searchPortion: portion)
                     }
                 }, onSaved: {})
                 .presentationBackground(ExpCalcStyle.canvas)

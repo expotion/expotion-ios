@@ -19,7 +19,7 @@ struct AddFoodView: View {
     let api: APIClient
     let day: String
     let onSaved: () -> Void
-    private let onProductSelected: ((Product) -> Void)?
+    private let onProductSelected: ((Product, SearchPortion?) -> Void)?
     private let excludingProductID: String?
     private let productSearch: MealProductSearch?
     private var searchPrefix: String { productSearch?.rawValue ?? "food" }
@@ -37,11 +37,13 @@ struct AddFoodView: View {
     }
     private let onScannerVisibility: (Bool) -> Void
 
+    @Environment(AccountSettings.self) private var account
     @Environment(\.dismiss) private var dismiss
     @Environment(\.featureAccess) private var features
     @FocusState private var searching: Bool
     @State private var model: FoodSearchModel
     @State private var navigation: FoodSearchCoordinator
+    @State private var selectedPortion: SearchPortion?
     @State private var scanner: FoodSearchScanner
     @State private var basket = MealBasket()
     @State private var meal: MealType
@@ -62,7 +64,7 @@ struct AddFoodView: View {
         productSearch: MealProductSearch? = nil,
         initialQuery: String = "",
         excludingProductID: String? = nil,
-        onProductSelected: ((Product) -> Void)? = nil,
+        onProductSelected: ((Product, SearchPortion?) -> Void)? = nil,
         trackerSearch: TrackerSearchContext? = nil,
         diarySnapshot: FoodDiarySnapshot? = nil,
         focusesSearchOnEntry: Bool = true,
@@ -114,6 +116,10 @@ struct AddFoodView: View {
                     navigation.quickID = nil
                     navigation.resultScroll.scrollTo(edge: .top)
                 }
+                .onChange(of: model.input.portion) { _, _ in
+                    navigation.draftGrams = nil
+                    navigation.quickID = nil
+                }
                 .onChange(of: term) { _, _ in
                     navigation.hasScrolledSearch = false
                     navigation.quickID = nil
@@ -149,7 +155,7 @@ struct AddFoodView: View {
                     api: api, onBack: scanner.showCamera,
                     onSelect: { product in
                         scanner.completed()
-                        choose(product)
+                        choose(product, fromSearch: false)
                     },
                     onMissing: { presentBarcodeEditor($0) },
                     onScan: scanner.showCamera
@@ -232,6 +238,7 @@ struct AddFoodView: View {
         case .voice:
             VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, pendingItems: basket.items, onCollect: { items in
                 guard navigation.sheet == .voice, !basket.saving else { return }
+                basket.onTrainingExample = account.enqueueTraining
                 for item in items { basket.add(item) }
                 navigation.dismissSheet(then: .finishMeal)
             })
@@ -269,6 +276,7 @@ struct AddFoodView: View {
             product: product,
             title: L("Порция"),
             buttonTitle: collecting ? L("Добавить") : L("Добавить в дневник"),
+            searchPortion: selectedPortion,
             initialMeal: collecting ? meal : nil,
             diary: diary,
             onBack: onBack,
@@ -336,6 +344,7 @@ struct AddFoodView: View {
                     if features.products {
                         FoodIconButton(title: L("Новый продукт"), icon: "plus") {
                             searching = false
+                            selectedPortion = model.input.portion
                             let code = queryBarcode
                             navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
                         }
@@ -354,7 +363,7 @@ struct AddFoodView: View {
                 collecting: collecting,
                 excludingProductID: excludingProductID,
                 resolving: scanner.resolving,
-                choose: choose,
+                choose: { choose($0) },
                 onQuickAdd: { product, grams in
                     basket.add(product, grams: grams)
                     returnToSearch()
@@ -425,13 +434,17 @@ struct AddFoodView: View {
         case .voice: if features.voice { navigation.sheet = .voice }
         case .product:
             guard features.products else { return }
+            selectedPortion = model.input.portion
             let code = queryBarcode
             navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
-        case .recipe: if features.recipes { navigation.sheet = .recipe }
+        case .recipe:
+            selectedPortion = model.input.portion
+            if features.recipes { navigation.sheet = .recipe }
         }
     }
 
     private func returnToSearch() {
+        selectedPortion = nil
         model.query = ""
         navigation.returnToSearch()
         Task { @MainActor in
@@ -494,6 +507,7 @@ struct AddFoodView: View {
         guard features.barcode else { return }
         navigation.quickID = nil
         searching = false
+        selectedPortion = nil
         scanner.showCamera()
     }
 
@@ -517,7 +531,8 @@ struct AddFoodView: View {
         }
     }
 
-    private func choose(_ product: Product) {
+    private func choose(_ product: Product, fromSearch: Bool = true) {
+        selectedPortion = fromSearch ? model.input.portion : nil
         navigation.rememberSelection()
         if product.catalog == true || product.id.hasPrefix("catalog:") {
             guard let barcode = product.barcode else {
@@ -537,7 +552,7 @@ struct AddFoodView: View {
             return
         }
         if let onProductSelected {
-            onProductSelected(product)
+            onProductSelected(product, selectedPortion)
             close()
         } else {
             navigation.present(product, animated: !collecting) { searching = false }

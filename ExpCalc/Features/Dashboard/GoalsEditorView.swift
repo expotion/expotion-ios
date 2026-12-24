@@ -56,6 +56,8 @@ struct GoalsEditorView: View {
         .task {
             if let stored = context.load() {
                 model.params = stored.params
+                model.restorePace()
+                refreshAdvice()
                 knowsMaintenance = !stored.params.known.isEmpty
                 lastMeasurement = stored.lastMeasurement
             }
@@ -64,6 +66,7 @@ struct GoalsEditorView: View {
             lastMeasurement = reading
             if model.params.weight == startingWeight, focus != "weight", !model.calculated && !model.saving {
                 model.params.weight = GoalsEditorModel.text(reading.kg)
+                model.restorePace()
             }
         }
         .onChange(of: model.params.weight) { model.weightDidChange() }
@@ -96,8 +99,10 @@ struct GoalsEditorView: View {
         HStack {
             if model.step != .welcome && (model.onboarding || model.step == .parameters || model.calculated) {
                 ExpIconButton(title: L("Назад"), icon: "chevron.left", size: 38) {
-                    if model.step == .parameters { model.leaveParameters() }
-                    else if model.calculated { model.openParameters() }
+                    if model.step == .parameters {
+                        model.leaveParameters()
+                        knowsMaintenance = !model.params.known.isEmpty
+                    } else if model.calculated { model.openParameters() }
                     else { model.step = .welcome }
                 }
             } else { Color.clear.frame(width: 38, height: 38) }
@@ -232,7 +237,7 @@ struct GoalsEditorView: View {
             .overlay(Circle().strokeBorder(green, lineWidth: 8).allowsHitTesting(false))
             ExpIconButton(title: L("Изменить калории"), icon: "pencil", size: 34) { focus = "calories" }
         }
-        if model.calculated, let base = model.params.maintenance {
+        if model.hasPace, let base = model.maintenance {
             Button { showDetails.toggle() } label: {
                 Label(L("Поддержание %@ ккал", base.formatted()), systemImage: "info.circle")
                     .expFont(.footnote, weight: .medium)
@@ -249,7 +254,7 @@ struct GoalsEditorView: View {
                     row(L("Цель по весу"), L("кг"), "target", $model.target, L("Необязательно"))
                     Divider()
                 }
-                GoalPaceView(pace: pace, growing: model.params.growing, tracking: $trackingPace) { position in
+                GoalPaceView(pace: pace, planOnly: model.params.growing || model.maintenance == nil, tracking: $trackingPace) { position in
                     model.moveSlider(to: position)
                 }
             }.expCard(padding: 2, horizontalPadding: 14, radius: 17)
@@ -270,7 +275,7 @@ struct GoalsEditorView: View {
                 }
             }
         }.disabled(!model.canSave).accessibilityIdentifier("goals.save")
-        secondaryButton(model.calculated ? L("Изменить рост и вес") : L("Рассчитать цель")) {
+        secondaryButton(model.hasPace ? L("Изменить рост и вес") : L("Рассчитать цель")) {
             model.openParameters()
         }.accessibilityIdentifier("goals.parameters")
     }

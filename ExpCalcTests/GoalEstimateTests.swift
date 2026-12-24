@@ -120,7 +120,7 @@ struct GoalEstimateTests {
         model.openParameters()
         model.leaveParameters()
         #expect(model.step == .editor && !model.calculated)
-        #expect(model.calories == "2100" && model.mode == .maintain)
+        #expect(model.calories == "2100" && model.mode == .lose && model.pace?.weekly == -0.35)
     }
 
     @Test func explicitMacrosOverrideProteinAdvice() {
@@ -140,13 +140,18 @@ struct GoalEstimateTests {
         #expect(model.difference == 0)
     }
 
-    @Test func sliderOnlyInCalculatorAndCarbsFollowRate() {
+    @Test func restoredSliderAndCarbsFollowRate() {
         let goals = Goals(cal: 1950, prot: 140, fat: 60, carb: 200, mode: .lose, weeklyChangeKg: -0.5)
         let model = GoalsEditorModel(goals: goals)
         model.params = GoalEstimate(height: "180", age: "29", weight: "80", known: "2500")
-        #expect(model.pace == nil)
+        model.restorePace()
+        #expect(model.pace?.weekly == -0.5 && model.calories == "1950")
+        #expect(model.protein == "140" && model.fat == "60")
+        model.target = "70"
         model.openParameters()
-        model.calculate()
+        model.params.age = ""
+        model.leaveParameters()
+        #expect(model.params.age == "29" && model.target == "70")
         #expect(model.pace?.weekly == -0.5)
         model.moveSlider(to: GoalEstimate.Pace(kg: 80, weekly: -1, gain: false).sliderValue)
         #expect(model.calories == "1400" && model.difference == 0)
@@ -156,6 +161,38 @@ struct GoalEstimateTests {
         #expect(model.calories == "2775" && model.savedRate == 0.25)
         model.selectMode(.maintain)
         #expect(model.pace?.sliderValue == 0.5)
+    }
+
+    @Test func restoredManualCaloriesDriveSliderWithoutRecalculation() {
+        let model = GoalsEditorModel(goals: Goals(cal: 1822, prot: 72, fat: 46, carb: 280))
+        model.params = GoalEstimate(age: "29", weight: "48", known: "1800")
+        model.restorePace()
+        #expect(model.pace?.weekly == 0.02 && model.mode == .gain)
+        #expect(model.calories == "1822" && model.protein == "72" && model.fat == "46" && model.carbs == "280")
+        model.edit(.calories, "1470")
+        #expect(model.mode == .lose && model.pace?.weekly == -0.3)
+        model.moveSlider(to: 0.5)
+        #expect(model.mode == .maintain && model.calories == "1800")
+    }
+
+    @Test func paceRequiresWeightAndAgeButAllowsUnknownMaintenance() {
+        let model = GoalsEditorModel(goals: .standard)
+        model.params = GoalEstimate(weight: "80")
+        #expect(model.pace == nil)
+        model.params.age = "100"
+        #expect(model.pace == nil)
+        model.params.age = "29"
+        model.params.weight = "301"
+        #expect(model.pace == nil)
+        model.params.weight = "80"
+        model.restorePace()
+        #expect(model.pace != nil && model.maintenance == nil)
+        model.moveSlider(to: 0.375)
+        #expect(model.mode == .lose && model.calories == "2000")
+        model.params.age = "15"
+        model.params.height = "150"
+        model.moveSlider(to: 0.625)
+        #expect(model.mode == .gain && model.calories == "2000")
     }
 
     @Test func typedEnergyBeyondScaleKeepsRate() {

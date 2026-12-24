@@ -8,6 +8,37 @@ struct FoodSearchModelTests {
     private let bread = Product(id: "bread", name: "Хлеб")
     private let model = FoodSearchModel(cache: ProductSearchCache(), debounce: .zero)
 
+    @Test func searchExcludesOnlyTrailingPortions() async {
+        let source = Catalog(remote: [bread])
+        for suffix in ["200", "200.", "200г", "200 г.", "200гр", "0,2 кг", "200 g", "200 grams"] {
+            model.query = " Фрикасе  из кролика " + suffix
+            #expect(model.term == "Фрикасе из кролика")
+            #expect(model.input.portion?.draft(for: bread).grams == 200)
+        }
+        await model.search(model.term, in: source)
+        #expect(await source.requests == ["Фрикасе из кролика"])
+        for name in ["7up", "Молоко 2,5%", "00123456", "0 123456 789012", "Творог 100 г жирный", "200", "Кефир 0", "Хлеб"] {
+            model.query = name
+            #expect(model.term == name)
+            #expect(model.input.portion == nil)
+        }
+    }
+
+    @Test func searchPiecesNeedAnActualUnitWeight() throws {
+        var product = bread
+        product.serving = ProductServing(key: "each", quantity: 2, grams: 140)
+        for suffix in ["1 штука", "2 шт", "2шт.", "2 штуки", "2 pcs", "2 pieces"] {
+            let input = FoodSearchInput("Хлеб " + suffix)
+            #expect(input.term == "Хлеб")
+            let portion = try #require(input.portion)
+            let draft = portion.draft(for: product)
+            #expect(draft.selected == product.serving)
+            #expect(draft.grams == (suffix.hasPrefix("1") ? 70 : 140))
+            #expect(portion.draft(for: bread).grams == nil)
+            #expect(portion.draft(for: bread).pending == portion)
+        }
+    }
+
     @Test func offlineSearchKeepsPendingProductAheadOfBarcodeInCache() async {
         let pending = Product(id: "offline:milk", name: "Молоко", barcode: "00123456")
         let source = Catalog(saved: [milk], pending: [pending], offline: true)

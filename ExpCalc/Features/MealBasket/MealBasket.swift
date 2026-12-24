@@ -1,6 +1,21 @@
 import ExpotionDesign
 import SwiftUI
 
+// Keep successful portions across partial retries. A dictation can span several rows.
+struct TrainingCorrections {
+    private var examples: [UUID: TrainingExample] = [:]
+
+    mutating func record(_ example: TrainingExample?, product: Product, grams: Double) {
+        guard let example else { return }
+        examples[example.requestId, default: example].confirmed.append(.init(name: product.name, grams: grams))
+    }
+
+    mutating func flush(to callback: ((TrainingExample) -> Void)?) {
+        for example in examples.values { callback?(example) }
+        examples.removeAll()
+    }
+}
+
 @MainActor
 @Observable
 final class MealBasket {
@@ -10,6 +25,7 @@ final class MealBasket {
         var grams: Double
         let sampleID: UUID?
         let voiceInputID: UUID?
+        var trainingExample: TrainingExample? = nil
 
         var calories: Double? {
             product.diaryNutrient(\.caloriesPer100g, grams: grams)
@@ -38,6 +54,8 @@ final class MealBasket {
         self.inputCounter = inputCounter
     }
 
+    @ObservationIgnored var onTrainingExample: ((TrainingExample) -> Void)?
+    @ObservationIgnored private var corrections = TrainingCorrections()
     private var savedEntries: [UUID: [String]] = [:]
 
     func add(_ product: Product, grams: Double, sampleID: UUID? = nil) {
@@ -78,10 +96,12 @@ final class MealBasket {
         while let item = items.first {
             try Task.checkCancellation()
             let entryID = try await write(item)
+            corrections.record(item.trainingExample, product: item.product, grams: item.grams)
             inputCounter.record(voiceInputID: item.voiceInputID)
             if let id = item.sampleID { savedEntries[id, default: []].append(entryID) }
             items.removeFirst()
         }
+        corrections.flush(to: onTrainingExample)
         for (id, entries) in savedEntries { await confirm(id, entries) }
         savedEntries.removeAll()
     }

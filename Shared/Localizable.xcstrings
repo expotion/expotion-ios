@@ -13379,6 +13379,142 @@
           }
         }
       }
+    },
+    "%@ %@ — укажите общий вес в граммах": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %@ — укажите общий вес в граммах"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %@ — enter total weight in grams"
+          }
+        }
+      }
+    },
+    "Для разбора еды Expotion передаёт описание в OpenRouter и провайдеру модели. Если расшифровка на устройстве недоступна, передаётся аудиозапись. Можно заполнить вручную.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для разбора еды Expotion передаёт описание в OpenRouter и провайдеру модели. Если расшифровка на устройстве недоступна, передаётся аудиозапись. Можно заполнить вручную."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expotion sends your meal description to OpenRouter and the model provider. If on-device transcription is unavailable, it sends the audio recording. You can log food manually."
+          }
+        }
+      }
+    },
+    "Разрешаю сохранять данные для дообучения ИИ": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешаю сохранять данные для дообучения ИИ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow data to be saved for AI training"
+          }
+        }
+      }
+    },
+    "Дообучение ИИ": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дообучение ИИ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI training"
+          }
+        }
+      }
+    },
+    "Без согласия голосовой ввод недоступен. Продукты можно добавить вручную.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без согласия голосовой ввод недоступен. Продукты можно добавить вручную."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice input requires consent. You can still log food manually."
+          }
+        }
+      }
+    },
+    "Расшифровка, результат разбора и ваши исправления сохраняются на устройстве до отправки на сервер Expotion для дообучения ИИ. При отсутствии связи отправим позже. Аудио для обучения не сохраняется.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Расшифровка, результат разбора и ваши исправления сохраняются на устройстве до отправки на сервер Expotion для дообучения ИИ. При отсутствии связи отправим позже. Аудио для обучения не сохраняется."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The transcript, parsed foods and your corrections are stored on this device until sent to Expotion for AI training. If offline, they will be sent later. Audio is not saved for training."
+          }
+        }
+      }
+    },
+    "Не удалось сохранить пример на устройстве.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить пример на устройстве."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save this example on the device."
+          }
+        }
+      }
+    },
+    "Сбор остановлен. Отзыв отправится при подключении к серверу.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сбор остановлен. Отзыв отправится при подключении к серверу."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collection stopped. Your withdrawal will be sent when the server is available."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

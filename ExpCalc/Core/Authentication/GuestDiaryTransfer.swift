@@ -31,9 +31,11 @@ struct GuestDiaryTransfer: GuestDiaryTransferring {
     func merge(from source: String, to userID: String) throws {
         try DiaryCache.mergeGuest(guestID: source, userID: userID, environment: environment)
         try GuestWater.merge(guestID: source, userID: userID, defaults: defaults)
+        if source != userID { TrainingDelivery.erase(scope: environment + "." + source, defaults: defaults) }
     }
 
     func eraseDeletedAccount(userID: String) async throws {
+        TrainingDelivery.erase(scope: environment + "." + userID, defaults: defaults)
         struct Owner: StorageIdentity {
             let userID: String?
             let cacheEnvironment: String

@@ -110,7 +110,7 @@ struct FoodSearchResults: View {
             }
             if features.advancedSearch && navigation.quickID == product.id {
                 Divider()
-                QuickPortion(product: product, api: api) { grams in
+                QuickPortion(product: product, api: api, portion: model.input.portion) { grams in
                     onQuickAdd(product, grams)
                 }
                 .id(product.id)

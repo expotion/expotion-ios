@@ -30,6 +30,7 @@ struct FoodAmountForm: View {
     @Binding private var draftMeal: MealType?
     @Binding private var draftGrams: String?
 
+    @State private var pendingPortion: SearchPortion?
     @State private var selection: PortionSelection
     @State private var saving = false
     @State private var failure: String?
@@ -43,6 +44,7 @@ struct FoodAmountForm: View {
         title: String,
         buttonTitle: String,
         initialGrams: Double? = nil,
+        searchPortion: SearchPortion? = nil,
         initialMeal: MealType? = nil,
         showsMealPicker: Bool = true,
         onCopy: ((Product) -> Void)? = nil,
@@ -73,7 +75,9 @@ struct FoodAmountForm: View {
         _dayEntries = State(initialValue: diary.snapshot?.entries ?? [])
         _dayGoals = State(initialValue: diary.snapshot?.entries == nil ? nil : diary.snapshot?.goals)
         let text = draftGrams.wrappedValue ?? initialGrams.map { $0.formatted(.number.grouping(.never)) } ?? ""
-        _selection = State(initialValue: PortionSelection(grams: text))
+        let draft = searchPortion?.draft(for: product)
+        _selection = State(initialValue: PortionSelection(grams: draft?.input ?? text, selectedServing: draft?.selected))
+        _pendingPortion = State(initialValue: draft?.pending)
     }
 
     private var amount: Double? { selection.amount }
@@ -147,6 +151,9 @@ struct FoodAmountForm: View {
                     Text(onDelete == nil ? L("Граммовка") : L("Граммы"))
                         .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
+                    if let pendingPortion, selection.grams.isEmpty {
+                        Text(pendingPortion.hint).expFont(.footnote).foregroundStyle(.secondary)
+                    }
                     if !servingOptions.isEmpty {
                         quickServingButtons
                     }
@@ -306,8 +313,15 @@ struct FoodAmountForm: View {
         }
         .onChange(of: original.id) { edited = nil }
         .onChange(of: product.id) { selection.resetServing() }
+        .onChange(of: selection.grams) { if !selection.grams.isEmpty { pendingPortion = nil } }
         .task(id: product.id) {
             guard let hydrated = await diary.details(for: product), !Task.isCancelled else { return }
+            if let pendingPortion, selection.grams.isEmpty, selection.selectedServing == nil {
+                let draft = pendingPortion.draft(for: hydrated)
+                selection.grams = draft.input
+                selection.selectedServing = draft.selected
+                self.pendingPortion = draft.pending
+            }
             selection.detailedServing = hydrated.defaultServing
             selection.detailedServings = hydrated.servings ?? []
         }

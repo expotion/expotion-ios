@@ -20,6 +20,7 @@ struct APIRequest: Sendable {
     let body: Data?
     let timeout: TimeInterval
     var voiceRequestID: UUID? = nil
+    var trainingRevision: Int? = nil
 
     var isAuthentication: Bool { path.hasPrefix("auth/") }
     var isRead: Bool { method == "GET" }

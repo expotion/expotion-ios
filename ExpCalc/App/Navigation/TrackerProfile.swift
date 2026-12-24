@@ -314,6 +314,21 @@ private struct ConsentSettings: View {
             } footer: {
                 Text(AccountSettings.aiDisclosure).font(.footnote)
             }
+            Section {
+                Toggle(L("Дообучение ИИ"), isOn: Binding(
+                    get: { account.trainingAllowed },
+                    set: { enabled in Task { _ = await account.setTraining(enabled) } }
+                ))
+                .disabled(account.trainingBusy)
+                .accessibilityIdentifier("consent.training")
+            } footer: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(AccountSettings.trainingDisclosure)
+                    Text(L("Без согласия голосовой ввод недоступен. Продукты можно добавить вручную."))
+                    if let error = account.trainingError { Text(error).foregroundStyle(.red) }
+                }.font(.footnote)
+            }
+            .task { _ = await account.checkTraining() }
             if showsAnalytics, account.info?.personalDataAccepted == true || account.analyticsEnabled {
                 Section {
                     Toggle(L("Аналитика приложения"), isOn: Binding(

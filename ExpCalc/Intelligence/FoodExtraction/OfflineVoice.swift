@@ -42,6 +42,6 @@ extension VoiceMeal {
             guard !name.isEmpty else { return nil }
             return VoiceMealItem(name: name, grams: grams, cookingMethod: nil, quantity: quantity, unit: unit?.rawValue)
         }
-        return VoiceMeal(transcript: text, items: items)
+        return VoiceMeal(transcript: text, items: items, local: true)
     }
 }

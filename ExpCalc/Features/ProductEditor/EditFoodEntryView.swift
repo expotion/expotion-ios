@@ -10,6 +10,7 @@ struct EditFoodEntryView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var replacement: Product?
+    @State private var portion: SearchPortion?
     @State private var choosingProduct = false
 
     private var product: Product { replacement ?? entry.product }
@@ -23,6 +24,7 @@ struct EditFoodEntryView: View {
                 title: L("Изменить порцию"),
                 buttonTitle: L("Сохранить"),
                 initialGrams: entry.grams,
+                searchPortion: portion,
                 initialMeal: entry.resolvedMeal ?? .breakfast,
                 onCopy: { replacement = $0 },
                 diary: diary,
@@ -40,9 +42,10 @@ struct EditFoodEntryView: View {
                 onSaved()
                 dismiss()
             }
+            .id(portion)
         }
         .sheet(isPresented: $choosingProduct) {
-            AddFoodView(api: api, day: entry.date, onProductSelected: { replacement = $0 }, onSaved: {})
+            AddFoodView(api: api, day: entry.date, onProductSelected: { replacement = $0; portion = $1 }, onSaved: {})
                 .presentationBackground(ExpCalcStyle.canvas)
         }
     }

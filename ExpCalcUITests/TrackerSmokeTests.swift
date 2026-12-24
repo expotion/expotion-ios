@@ -818,7 +818,9 @@ final class TrackerSmokeTests: XCTestCase {
         goal.tap()
         let parameters = app.buttons["goals.parameters"]
         XCTAssertTrue(parameters.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.sliders["goals.speed"].exists)
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["goals.target"].value as? String, "95")
+        if !parameters.isHittable { app.swipeUp() }
         parameters.tap()
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         if !next.isHittable { app.swipeUp() }
@@ -1080,6 +1082,28 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testSearchPortionPrefill() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+        app.buttons["tracker.search"].tap()
+        let field = app.textFields["foodSearch"]
+        assertSearchAboveKeyboard(field, in: app)
+        field.typeText("grech 200")
+        let quick = app.buttons["food.quick.buckwheat"]
+        XCTAssertTrue(quick.waitForExistence(timeout: 5))
+        quick.tap()
+        let input = app.textFields["food.quick.amount"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertEqual(input.value as? String, "200")
+        app.buttons["food.result.buckwheat"].tap()
+        let amount = app.textFields["foodAmount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertEqual(amount.value as? String, "200")
+    }
+
+    @MainActor
     func testStandardMealBasket() {
         checkMealBasket(expert: false)
     }
@@ -1120,6 +1144,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(microphone.isHittable)
         // XCTest can choose a corner of the rectangular frame outside the circular hit area.
         microphone.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.switches["ai.training"].firstMatch.tap()
         app.buttons["ai.allow"].tap()
         XCTAssertTrue(app.staticTexts["Запись голосом"].waitForExistence(timeout: 5))
         app.buttons["Закрыть"].firstMatch.tap()
@@ -1275,6 +1300,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertLessThan(diaryTab.frame.midY, openSearch.frame.midY)
 
         app.buttons["tracker.voice"].tap()
+        app.switches["ai.training"].firstMatch.tap()
         app.buttons["ai.allow"].tap()
         XCTAssertTrue(app.staticTexts["Запись голосом"].waitForExistence(timeout: 8))
         // Voice recording starts automatically when microphone permission is available.

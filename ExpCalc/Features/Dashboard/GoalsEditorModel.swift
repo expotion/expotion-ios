@@ -42,14 +42,21 @@ final class GoalsEditorModel {
     private var customProtein = false
     private var customMacros = false
     private var parametersOrigin: Step = .editor
+    private var previousParams: GoalEstimate?
     private var manualDraft: (values: [String], mode: NutritionGoalMode, derived: Field?, custom: Bool, customProtein: Bool)?
     private(set) var editRevision = 0
-    private var originalBase: Int? {
-        guard !onboarding, let rate = initial.weeklyChangeKg, rate.isFinite else { return nil }
-        let base = initial.cal - rate * GoalEstimate.dailyPerWeeklyKg
-        return (1...99999).contains(base) ? Int(base.rounded()) : nil
+    var maintenance: Int? { params.maintenance }
+    var hasPace: Bool { step == .editor && params.kg != nil && (10...99).contains(Int(params.age) ?? 0) }
+
+    // Restoring the calculator must never reset a manually edited calorie or macro target.
+    func restorePace() {
+        guard hasPace else { return }
+        if let weekly, weekly.isFinite {
+            setRate(weekly)
+        } else {
+            syncRateToCalories()
+        }
     }
-    var maintenance: Int? { params.maintenance ?? originalBase }
     var calculated = false
     var issue: String?
     var estimateUnavailable = false
@@ -133,11 +140,14 @@ final class GoalsEditorModel {
                 : Self.text(Double(-total / empty.factor) / 100)
         }
         estimateUnavailable = false
-        if calculated, !params.growing, field == .calories || derived == .calories,
-           let base = maintenance, let n = Int(calories), (1...99999).contains(n) {
-            let delta = Double(n - base) / GoalEstimate.dailyPerWeeklyKg
-            setRate((delta * 100).rounded() / 100)
-        }
+        if field == .calories || derived == .calories { syncRateToCalories() }
+    }
+
+    private func syncRateToCalories() {
+        guard hasPace, !params.growing, let base = maintenance,
+              let n = Int(calories), (1...99999).contains(n) else { return }
+        let delta = Double(n - base) / GoalEstimate.dailyPerWeeklyKg
+        setRate((delta * 100).rounded() / 100)
     }
 
     var difference: Double? { sum().map { Double(-$0) / 100 } }
@@ -147,7 +157,7 @@ final class GoalsEditorModel {
         guard let t = targetKg, (30...300).contains(t), abs(t*100 - (t*100).rounded()) < 1e-7 else {
             return L("Укажите вес от 30 до 300 кг с точностью до сотых.")
         }
-        if calculated, let w = params.kg {
+        if hasPace, let w = params.kg {
             if mode == .gain && t <= w { return L("Для набора укажите вес выше текущего.") }
             if mode == .lose && t >= w { return L("Для снижения укажите вес ниже текущего.") }
             if mode == .maintain && t != w { return L("Для изменения веса выберите набор или похудение.") }
@@ -156,7 +166,7 @@ final class GoalsEditorModel {
     }
 
     var pace: GoalEstimate.Pace? {
-        guard calculated, let w = params.kg else { return nil }
+        guard hasPace, let w = params.kg else { return nil }
         return .init(kg: w, weekly: weekly ?? 0, gain: mode == .gain)
     }
     var savedRate: Double? { weekly }
@@ -171,7 +181,7 @@ final class GoalsEditorModel {
     }
 
     func selectMode(_ new: NutritionGoalMode) {
-        guard calculated, let kg = params.kg else {
+        guard hasPace, let kg = params.kg else {
             if mode != new { weekly = nil }
             mode = new
             return
@@ -185,14 +195,14 @@ final class GoalsEditorModel {
     }
 
     private func updatePlan(_ rate: Double) {
-        guard let base = maintenance else { return }
         editRevision += 1
         setRate(rate)
-        if !params.growing { applyRate(base: base, reset: false) }
+        if !params.growing, let base = maintenance { applyRate(base: base, reset: false) }
     }
 
     func calculate(rate: Double? = nil) {
         guard let base = params.maintenance, let w = params.kg else { return }
+        previousParams = nil
         customProtein = false
         customMacros = false
         calculated = true
@@ -236,7 +246,10 @@ final class GoalsEditorModel {
     }
 
     func openParameters() {
-        if !calculated {
+        if hasPace, !onboarding {
+            settleEdits()
+            previousParams = params
+        } else if !calculated {
             settleEdits()
             parametersOrigin = step
             manualDraft = (Field.allCases.map { self[$0] }, mode, derived, customMacros, customProtein)
@@ -245,6 +258,12 @@ final class GoalsEditorModel {
     }
 
     func leaveParameters() {
+        if let previousParams {
+            params = previousParams
+            self.previousParams = nil
+            step = .editor
+            return
+        }
         if let draft = manualDraft {
             for (field, value) in zip(Field.allCases, draft.values) { self[field] = value }
             mode = draft.mode
@@ -259,6 +278,7 @@ final class GoalsEditorModel {
         weekly = initial.weeklyChangeKg
         target = initial.targetWeightKg.map(Self.text) ?? ""
         step = parametersOrigin
+        restorePace()
     }
 
     private func allocation(keeping: Field?, reset: Bool = false) -> MacroAllocation? {
@@ -296,11 +316,11 @@ final class GoalsEditorModel {
               let carb = carbs.isEmpty ? 0 : hundredths(.carbs) else { return nil }
         let cal = max(100, input)
         let keepPlan = mode == initial.goalMode
-        let savedTarget = calculated ? targetKg : (keepPlan ? initial.targetWeightKg : nil)
-        let savedWeekly = calculated ? weekly : (keepPlan ? initial.weeklyChangeKg : nil)
+        let savedTarget = hasPace ? targetKg : (keepPlan ? initial.targetWeightKg : nil)
+        let savedWeekly = hasPace ? weekly : (keepPlan ? initial.weeklyChangeKg : nil)
         return Goals(cal: Double(cal)/100, prot: Double(prot)/100, fat: Double(fat)/100, carb: Double(carb)/100,
                      mode: mode, targetWeightKg: savedTarget,
-                     weeklyChangeKg: mode == .maintain && (calculated || !keepPlan) ? 0 : savedWeekly)
+                     weeklyChangeKg: mode == .maintain && (hasPace || !keepPlan) ? 0 : savedWeekly)
     }
 
     var willBalance: Bool {
@@ -325,7 +345,7 @@ final class GoalsEditorModel {
             issue = L("Проверьте числа в полях КБЖУ.")
             return nil
         }
-        if calculated, !target.isEmpty, targetKg.map({ (30...300).contains($0) }) != true {
+        if hasPace, !target.isEmpty, targetKg.map({ (30...300).contains($0) }) != true {
             issue = L("Укажите вес от 30 до 300 кг или оставьте поле пустым.")
             return nil
         }
@@ -366,7 +386,7 @@ extension GoalsEditorModel {
         }
         if let n = Int(calories), n > 0, n <= 1200 { return L("Низкая калорийность. Обсудите план с врачом.") }
         if hundredths(.fat) == 0 { return L("Организму необходимы жиры. Проверьте цель по жирам.") }
-        if calculated, !params.growing, pace?.band == 4 || (weekly ?? 0) < -1 { return L("Зоны условны. Обсудите такой темп с врачом.") }
+        if hasPace, !params.growing, pace?.band == 4 || (weekly ?? 0) < -1 { return L("Зоны условны. Обсудите такой темп с врачом.") }
         return nil
     }
 

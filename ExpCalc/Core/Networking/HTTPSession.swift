@@ -93,6 +93,13 @@ struct HTTPSession: Sendable {
         if let contentType = input.contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         if path == "voice-meal", input.method == "POST", let id = input.voiceRequestID {
             request.setValue(id.uuidString.lowercased(), forHTTPHeaderField: "X-Voice-Request-Id")
+            if let userID, !userID.isEmpty,
+               let consentID = TrainingDelivery.consentID(scope: cacheEnvironment + "." + userID) {
+                request.setValue(consentID.uuidString.lowercased(), forHTTPHeaderField: "X-Voice-Consent-Id")
+            }
+        }
+        if path == "voice-training", input.method == "DELETE", let revision = input.trainingRevision {
+            request.setValue(String(revision), forHTTPHeaderField: "X-Voice-Consent-Revision")
         }
         request.httpBody = input.body
         return request
