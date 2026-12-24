@@ -1131,7 +1131,18 @@ final class TrackerSmokeTests: XCTestCase {
         app.buttons["tracker.search"].tap()
         let field = app.textFields["foodSearch"]
         assertSearchAboveKeyboard(field, in: app)
+        let result = app.buttons["food.result.buckwheat"]
+        func checkPreview(_ weight: String, _ calories: String) {
+            let predicate = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", weight, calories)
+            expectation(for: predicate, evaluatedWith: result)
+            waitForExpectations(timeout: 5)
+        }
         field.typeText("grech 200")
+        checkPreview("200 г", "220 ккал")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        checkPreview("100 г", "110 ккал")
+        field.typeText("200")
+        checkPreview("200 г", "220 ккал")
         let quick = app.buttons["food.quick.buckwheat"]
         XCTAssertTrue(quick.waitForExistence(timeout: 5))
         quick.tap()

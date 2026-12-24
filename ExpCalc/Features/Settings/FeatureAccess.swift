@@ -201,7 +201,7 @@ final class AccountSettings {
         persist()
     }
 
-    static let trainingDisclosure = L("Расшифровка, результат разбора и ваши исправления сохраняются на устройстве до отправки на сервер Expotion для дообучения ИИ. При отсутствии связи отправим позже. Ваш голос для обучения не сохраняем.")
+    static let trainingDisclosure = L("Расшифровка, результат разбора и ваши исправления сохраняются на устройстве до отправки на сервер Expotion для дообучения ИИ. При отсутствии связи отправим позже. Аудиозапись вашего голоса не сохраняем, в том числе на вашем устройстве.")
     let training: TrainingDelivery
     var trainingAllowed: Bool { !deleting && training.allowed }
     var trainingBusy: Bool { training.busy && !trainingAllowed }

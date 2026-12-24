@@ -151,6 +151,49 @@ struct TrainingPermissionTests {
         #expect(await f.transport.submissions.isEmpty)
     }
 
+    @Test func staleAndUnstampedFilesCannotUseRenewedConsent() async throws {
+        let f = try TrainingFixture()
+        defer { f.clean() }
+        let delivery = f.makeDelivery()
+        _ = await delivery.decide(true)
+        delivery.enqueue(f.sample)
+        let previous = try #require(f.queue.pending().first)
+        #expect(previous.consentEpoch != nil)
+        #expect(previous.consentEpoch == delivery.consentEpoch)
+        _ = await delivery.decide(false)
+        _ = await delivery.decide(true)
+        #expect(previous.consentEpoch != delivery.consentEpoch)
+        delivery.enqueue(previous)
+        #expect(try f.queue.pending().isEmpty)
+
+        // Simulate files left over from a failed purge and an older app version.
+        try f.queue.save(previous)
+        let unstamped = TrainingExample(requestId: UUID(), transcript: f.sample.transcript, items: f.sample.items)
+        try f.queue.save(unstamped)
+        let fresh = TrainingExample(requestId: UUID(), transcript: f.sample.transcript, items: f.sample.items)
+        delivery.enqueue(fresh)
+        await f.makeDelivery().sync()
+        #expect(await f.transport.submissions == [fresh.requestId])
+        #expect(try f.queue.pending().isEmpty)
+    }
+
+    @Test func localCleanupFailureDoesNotBlockServerRevocation() async throws {
+        let f = try TrainingFixture()
+        defer { f.clean() }
+        _ = await f.makeDelivery().decide(true)
+        #expect(await f.transport.enabled)
+        try FileManager.default.createDirectory(at: f.root, withIntermediateDirectories: true)
+        let invalid = f.root.appending(path: String(repeating: "a", count: 300))
+        let broken = TrainingOutbox(scope: f.scope, root: invalid)
+        #expect(throws: (any Error).self) { try broken.clear() }
+        let remote = VoiceMealRemote(http: HTTPClient(transport: f.transport, connection: nil, replaying: false))
+        let delivery = TrainingDelivery(scope: f.scope, defaults: f.defaults, remote: remote, root: invalid)
+        _ = await delivery.decide(false)
+        #expect(!delivery.allowed)
+        #expect(await f.transport.enabled == false)
+        #expect(await f.transport.submissions.isEmpty)
+    }
+
     @Test func remoteRevocationInvalidatesQueuedExamples() async throws {
         let f = try TrainingFixture()
         defer { f.clean() }

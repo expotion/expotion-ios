@@ -13431,19 +13431,19 @@
         }
       }
     },
-    "Расшифровка, результат разбора и ваши исправления сохраняются на устройстве до отправки на сервер Expotion для дообучения ИИ. При отсутствии связи отправим позже. Ваш голос для обучения не сохраняем.": {
+    "Расшифровка, результат разбора и ваши исправления сохраняются на устройстве до отправки на сервер Expotion для дообучения ИИ. При отсутствии связи отправим позже. Аудиозапись вашего голоса не сохраняем, в том числе на вашем устройстве.": {
       "extractionState": "manual",
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Расшифровка, результат разбора и ваши исправления сохраняются на устройстве до отправки на сервер Expotion для дообучения ИИ. При отсутствии связи отправим позже. Ваш голос для обучения не сохраняем."
+            "value": "Расшифровка, результат разбора и ваши исправления сохраняются на устройстве до отправки на сервер Expotion для дообучения ИИ. При отсутствии связи отправим позже. Аудиозапись вашего голоса не сохраняем, в том числе на вашем устройстве."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The transcript, parsed foods and your corrections are stored on this device until sent to Expotion for AI training. If offline, they will be sent later. We don’t save your voice for training."
+            "value": "The transcript, parsed foods and your corrections are stored on this device until sent to Expotion for AI training. If offline, they will be sent later. We don’t save a recording of your voice, even on your device."
           }
         }
       }
@@ -13516,19 +13516,19 @@
         }
       }
     },
-    "Для дообучения ИИ мы сохраним расшифровку, результат разбора и ваши исправления на устройстве и отправим их на сервер Expotion, когда появится связь. Ваш голос для обучения не сохраняем.": {
+    "Для дообучения ИИ мы сохраним расшифровку, результат разбора и ваши исправления на устройстве и отправим их на сервер Expotion, когда появится связь. Аудиозапись вашего голоса не сохраняем, в том числе на вашем устройстве.": {
       "extractionState": "manual",
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Для дообучения ИИ мы сохраним расшифровку, результат разбора и ваши исправления на устройстве и отправим их на сервер Expotion, когда появится связь. Ваш голос для обучения не сохраняем."
+            "value": "Для дообучения ИИ мы сохраним расшифровку, результат разбора и ваши исправления на устройстве и отправим их на сервер Expotion, когда появится связь. Аудиозапись вашего голоса не сохраняем, в том числе на вашем устройстве."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "For AI training, we’ll store the transcript, parsed foods and your corrections on your device and send them to Expotion when you’re online. We don’t save your voice for training."
+            "value": "For AI training, we’ll store the transcript, parsed foods and your corrections on your device and send them to Expotion when you’re online. We don’t save a recording of your voice, even on your device."
           }
         }
       }

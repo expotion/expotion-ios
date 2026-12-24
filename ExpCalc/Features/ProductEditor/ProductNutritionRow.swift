@@ -3,11 +3,22 @@ import SwiftUI
 
 struct ProductNutritionRow: View {
     let product: Product
+    var portion: SearchPortion? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             FoodProductTitle(product: product, showAuthor: true)
-            FoodProductNutrients(product: product, serving: product.defaultServing)
+            if let portion {
+                if let serving = portion.preview(for: product) {
+                    FoodProductNutrients(product: product, serving: serving)
+                } else {
+                    Text(portion.hint)
+                        .expFont(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                FoodProductNutrients(product: product, serving: product.defaultServing)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())

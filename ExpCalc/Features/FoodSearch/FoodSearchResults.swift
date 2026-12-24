@@ -88,7 +88,7 @@ struct FoodSearchResults: View {
                     navigation.quickID = nil
                     choose(product)
                 } label: {
-                    ProductNutritionRow(product: product)
+                    ProductNutritionRow(product: product, portion: model.input.portion)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("food.result.\(product.id)")

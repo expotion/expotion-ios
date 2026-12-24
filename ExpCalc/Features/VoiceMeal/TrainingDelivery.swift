@@ -83,8 +83,10 @@ final class TrainingDelivery {
     }
 
     func enqueue(_ value: TrainingExample) {
-        guard allowed, !value.items.isEmpty, !value.transcript.isEmpty else { return }
+        guard let epoch = consentEpoch, value.consentEpoch == nil || value.consentEpoch == epoch,
+              !value.items.isEmpty, !value.transcript.isEmpty else { return }
         var sample = value
+        sample.consentEpoch = epoch
         sample.generation = UUID()
         do { try outbox.save(sample) }
         catch { errorMessage = L("Не удалось сохранить пример на устройстве.") }
@@ -113,12 +115,20 @@ final class TrainingDelivery {
         do {
             if decision.revoking {
                 guard current else { return }
-                try outbox.clear()
+                // A locked or damaged outbox must not block server-side revocation.
+                try? outbox.clear()
                 let revision = try await remote.revokeTraining(revision: decision.revision)
                 if valid() { reset(revision: revision) }
                 return
             }
-            let samples = try outbox.pending()
+            let samples = try outbox.pending().filter { sample in
+                guard sample.consentEpoch == epoch else {
+                    // Old files can survive a failed purge. Never reassign their consent.
+                    try? outbox.removeIfUnchanged(sample)
+                    return false
+                }
+                return true
+            }
             var status = try await remote.trainingStatus()
             guard valid() else { return }
             guard status.version == VoiceTrainingConsent.current else { reset(); return }

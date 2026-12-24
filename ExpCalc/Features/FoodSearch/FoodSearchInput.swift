@@ -54,6 +54,13 @@ struct SearchPortion: Hashable {
         L("%@ %@ — укажите общий вес в граммах", text, unit?.label ?? "")
     }
 
+    /// The preview is per result. Never replace the product’s saved default serving.
+    func preview(for product: Product) -> ProductServing? {
+        guard let unit else { return ProductServing(key: "gram", quantity: quantity, grams: quantity) }
+        guard let grams = unit.grams(for: quantity, in: product) else { return nil }
+        return ProductServing(key: unit.rawValue, quantity: quantity, grams: grams)
+    }
+
     func draft(for product: Product) -> QuickPortionDraft {
         guard let unit else { return QuickPortionDraft(input: text) }
         guard let serving = unit.serving(in: product), unit.grams(for: quantity, in: product) != nil else {
