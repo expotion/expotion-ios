@@ -304,10 +304,10 @@ private struct WatchRecording: View {
             HStack(spacing: 2) {
                 ForEach(0..<count, id: \.self) { i in
                     let index = i + levels.count - count
-                    let height = index >= 0 ? CGFloat(levels[index]) : 0
+                    let level = index >= 0 ? levels[index] : 0
                     Capsule()
                         .fill(Color.watchMint)
-                        .frame(height: max(3, height * proxy.size.height))
+                        .frame(height: WatchVoiceMeter.barHeight(level: level, available: proxy.size.height))
                 }
             }
             .frame(maxHeight: .infinity)

@@ -162,8 +162,7 @@ private final class MicrophonePCM: Sendable {
             let samples = UnsafeBufferPointer(start: channel, count: Int(output.frameLength))
             let power = samples.reduce(Float.zero) { $0 + Float($1) * Float($1) }
                 / (Float(samples.count) * 32_768 * 32_768)
-            let level = min(1, max(0, (10 * log10(max(power, 0.000_001)) + 54) / 54))
-            return (Data(buffer: samples), level)
+            return (Data(buffer: samples), WatchVoiceMeter.level(forPower: power))
         }
     }
 }
