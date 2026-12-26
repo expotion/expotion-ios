@@ -37,7 +37,9 @@ struct RepositoryContext: Sendable {
 
     func localFallback<T>(_ remote: () async throws -> T, local: () async throws -> T) async throws -> T {
         guard !replaying, session.storageID != nil else { return try await remote() }
-        if await OfflineStore.shared.isOffline(api: self) { return try await local() }
+        let offline = await OfflineStore.shared.isOffline(api: self)
+        try Task.checkCancellation()
+        if offline { return try await local() }
         do { return try await remote() }
         catch {
             // Only enqueue writes that could not reach a server.

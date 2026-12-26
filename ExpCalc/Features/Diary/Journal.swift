@@ -119,6 +119,11 @@ private struct TrackerContent: View {
         } message: {
             Text(L("Дождитесь синхронизации дневника перед выходом."))
         }
+        .onReceive(NotificationCenter.default.publisher(for: .watchMealChanged)) { event in
+            guard event.object as? String == api.cacheEnvironment + "." + (api.userID ?? "guest"),
+                  !logout.signingOut else { return }
+            model.recordsChanged()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .foodProductUpdated)) { event in
             guard event.object as? DiaryCache === api.diary, !logout.signingOut else { return }
             model.recordsChanged()

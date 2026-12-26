@@ -134,12 +134,22 @@ struct WaterTracker: View {
         .accessibilityIdentifier("water.entry.\(entry.milliliters)")
     }
 
-    private func vesselControls(onCustom: @escaping () -> Void) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                ForEach(WaterPreset.allCases) { presetButton($0) }
-                customButton(onCustom)
+    @ViewBuilder private func vesselControls(onCustom: @escaping () -> Void) -> some View {
+        if large {
+            wrappedControls(onCustom: onCustom)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(WaterPreset.allCases) { presetButton($0) }
+                    customButton(onCustom)
+                }
+                wrappedControls(onCustom: onCustom)
             }
+        }
+    }
+
+    private func wrappedControls(onCustom: @escaping () -> Void) -> some View {
+        ViewThatFits(in: .horizontal) {
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
                     presetButton(.small)
@@ -264,13 +274,16 @@ struct WaterTracker: View {
             .foregroundStyle(.secondary)
 
         return VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Label(title, fixedSymbol: "drop.fill", size: 16)
+            HStack(spacing: 8) {
+                ExpSymbol("drop.fill", size: 16)
+                    .foregroundStyle(.blue)
+                    .accessibilityHidden(true)
+                Text(title)
                     .expFont(.subheadline, weight: .semibold)
                     .foregroundStyle(.blue)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if showsChevron {
-                    Spacer(minLength: 8)
                     ExpSymbol("chevron.right", size: 15, weight: .semibold)
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)

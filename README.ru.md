@@ -34,7 +34,7 @@ rustup toolchain install 1.91.1 --profile minimal
 ./scripts/prepare-tinyasr.sh iphonesimulator
 ```
 
-Установи [Xcode](https://developer.apple.com/xcode/) с SDK iOS 26 или новее и средой iOS Simulator. Открой `ExpCalc.xcodeproj`, выбери схему `ExpCalc` и симулятор iPhone. Нажми **Run**.
+Установи [Xcode](https://developer.apple.com/xcode/) с SDK iOS 26 или новее и симуляторами iOS и watchOS. Сборка для iPhone включает [приложение для Apple Watch](docs/architecture.md#apple-watch) с поддержкой watchOS 10 и новее. Открой `ExpCalc.xcodeproj`, выбери схему `ExpCalc` и симулятор iPhone. Нажми **Run**.
 
 Собрать приложение для симулятора можно и из терминала.
 

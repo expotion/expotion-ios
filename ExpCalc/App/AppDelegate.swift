@@ -3,6 +3,7 @@ import UIKit
 final class ExpCalcAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         HomeActionsHandler.registerRoutineSync()
+        WatchVoiceInbox.shared.activate()
         return true
     }
 
