@@ -216,8 +216,12 @@ struct MealBasketView: View {
                             Text(brand).expFont(.caption).foregroundStyle(.secondary)
                         }
                         let calories = value == nil ? nil : item.calories
-                        Text(L("%@ ккал", calories.map { diaryNumber($0, digits: 0...0) } ?? "—"))
-                            .expFont(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        let label = L("%@ ккал", calories.map { diaryNumber($0, digits: 0...0) } ?? "—")
+                        if large {
+                            MealTextLabel(text: label, role: .calories)
+                        } else {
+                            Text(label).expFont(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -4,7 +4,7 @@ import Observation
 @MainActor @Observable
 final class VoiceMealEditorModel {
     private let extractor: any VoiceFoodExtracting
-    private let catalog: any VoiceCatalogReading
+    let catalog: any VoiceCatalogReading
     private let writer: any VoiceMealWriting
     private let inputCounter = FoodInputCounter()
     private let initialMeal: MealType?
@@ -120,6 +120,19 @@ final class VoiceMealEditorModel {
         rows[index].error = nil
     }
 
+    /// Keep a nonempty dictation editable even when extraction returned no food.
+    /// This row has no inferred product and can't be written without a manual choice.
+    func unmatchedVoiceRow(_ text: String) -> VoiceRow? {
+        guard rows.isEmpty, let voiceInputID, !saving, !extracting else { return nil }
+        let input = FoodSearchInput(text)
+        guard input.term.contains(where: \.isLetter) else { return nil }
+        var row = VoiceRow(name: input.term, grams: "", voiceInputID: voiceInputID)
+        if let portion = input.portion { row.apply(portion) }
+        rows = [row]
+        reviewing = true
+        return row
+    }
+
     func parseText() async {
         microphoneID = nil
         voiceInputID = nil
@@ -212,21 +225,24 @@ final class VoiceMealEditorModel {
         reviewing = true
     }
 
-    func loadCandidates(id: UUID, query: String, debounce: Duration = VoicePolicy.reviewSearchDebounce) async {
+    @discardableResult
+    func loadCandidates(id: UUID, query: String, debounce: Duration = VoicePolicy.reviewSearchDebounce) async -> [Product]? {
         guard query.count >= VoiceProductMatcher.minimumQueryLength, let row = rows.first(where: { $0.id == id }),
-              !row.saved, row.product == nil, row.searchedName != query else { return }
+              !row.saved, row.product == nil, row.searchedName != query else { return nil }
         do {
             try await Task.sleep(for: debounce)
             let products = try await catalog.candidates(for: query)
             try Task.checkCancellation()
-            guard let index = rows.firstIndex(where: { $0.id == id }), rows[index].query == query else { return }
+            guard let index = rows.firstIndex(where: { $0.id == id }), rows[index].query == query else { return nil }
             rows[index].searchedName = query
             if rows[index].product == nil {
                 rows[index].product = VoiceProductMatcher.bestMatch(products, query: query)
             }
+            return products
         } catch {
-            guard !Task.isCancelled, let index = rows.firstIndex(where: { $0.id == id && $0.query == query }) else { return }
+            guard !Task.isCancelled, let index = rows.firstIndex(where: { $0.id == id && $0.query == query }) else { return nil }
             rows[index].searchedName = query
+            return nil
         }
     }
 
@@ -258,10 +274,12 @@ final class VoiceMealEditorModel {
         chosenMeal = meal
         var collected: [MealBasket.Item] = []
         for row in pendingRows {
+            guard !Task.isCancelled else { return .pending }
             guard let index = rows.firstIndex(where: { $0.id == row.id }), let weight = row.weight, let selected = row.product else { continue }
             rows[index].error = nil
             do {
                 let product = try await writer.resolve(product: selected)
+                guard !Task.isCancelled else { return .pending }
                 rows[index].product = product
                 let example = row.voiceInputID.flatMap { examplesByInput[$0] }
                 if collecting {
@@ -271,10 +289,11 @@ final class VoiceMealEditorModel {
                 }
                 let entryID = try await writer.record(product: product, grams: weight, day: day, meal: meal, sampleID: row.sampleID)
                 rows[index].entryID = entryID
+                guard !Task.isCancelled else { return .pending }
                 corrections.record(example, product: product, grams: weight)
                 inputCounter.record(voiceInputID: row.voiceInputID)
             } catch {
-                guard !ConnectionRegion.needsCheck(error) else { return .pending }
+                guard !Task.isCancelled, !ConnectionRegion.needsCheck(error) else { return .pending }
                 rows[index].error = ConnectionRegion.inlineMessage(for: error)
             }
         }

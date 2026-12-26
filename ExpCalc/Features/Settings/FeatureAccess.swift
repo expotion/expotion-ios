@@ -284,12 +284,14 @@ struct FeatureContainer<Content: View>: View {
 }
 
 private struct ScopedFeatures<Content: View>: View {
+    let api: APIClient
     @State private var settings: AccountSettings
     @State private var now = Date.now
     @Environment(\.scenePhase) private var phase
     let content: () -> Content
 
     init(api: APIClient, content: @escaping () -> Content) {
+        self.api = api
         _settings = State(initialValue: AccountSettings(api: api))
         self.content = content
     }
@@ -304,7 +306,11 @@ private struct ScopedFeatures<Content: View>: View {
             .onChange(of: settings.analyticsEnabled, initial: true) { _, enabled in
                 RemoteFeatures.shared.setAnalytics(enabled)
             }
-            .onDisappear { RemoteFeatures.shared.setAnalytics(false) }
+            .onAppear { WatchVoiceInbox.shared.attach(api: api, settings: settings) }
+            .onDisappear {
+                WatchVoiceInbox.shared.detach(settings)
+                RemoteFeatures.shared.setAnalytics(false)
+            }
             .onReceive(NotificationCenter.default.publisher(for: .telegramAccountLinked)) { _ in
                 Task { await settings.refresh() }
             }

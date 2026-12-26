@@ -89,7 +89,7 @@ final class NutritionSurfaces {
         if let entries {
             home.updateMeals(entries)
             if let goals {
-                snapshot = makeSnapshot(day: day, entries: entries, goals: goals.daily)
+                snapshot = Self.makeSnapshot(day: day, entries: entries, goals: goals.daily)
             }
         }
         if !permissions.routine {
@@ -239,7 +239,7 @@ final class NutritionSurfaces {
         }
     }
 
-    private func makeSnapshot(day: Date, entries: [Entry], goals: Goals) -> NutritionSnapshot {
+    static func makeSnapshot(day: Date, entries: [Entry], goals: Goals) -> NutritionSnapshot {
         func total(_ field: KeyPath<Product, Double?>) -> Double {
             let value = entries.reduce(0) { $0 + ($1.product.diaryNutrient(field, grams: $1.grams) ?? 0) }
             return value.isFinite ? value : 0

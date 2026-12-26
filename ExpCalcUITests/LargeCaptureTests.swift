@@ -43,7 +43,10 @@ final class LargeCaptureTests: LargeTextCase {
     }
 
     func testVoiceConsentAndTypedReview() {
-        let app = launchLarge(["-voiceReviewFixture"], expert: true)
+        // The default diary already contains the same 150 g of buckwheat.
+        let app = launchLarge(["-voiceReviewFixture", "-emptyHistoryFixture"], expert: true)
+        let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150"))
+        XCTAssertEqual(entry.count, 0)
         tap(app.buttons["tracker.voice"], in: app)
         let allow = app.buttons["ai.allow"]
         XCTAssertTrue(allow.waitForExistence(timeout: 8))
@@ -89,5 +92,7 @@ final class LargeCaptureTests: LargeTextCase {
         save.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 8))
         XCTAssertTrue(app.buttons["tracker.voice"].isHittable)
+        XCTAssertTrue(entry.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(entry.count, 1)
     }
 }

@@ -54,20 +54,14 @@ struct VoiceMealEditorView: View {
                     .font(.largeTitle)
                     .foregroundStyle(ExpCalcStyle.green)
                     .accessibilityHidden(true)
-                Text(checkedTraining ? L("Разрешить обработку с помощью ИИ?") : L("Разрешить обработку и дообучение ИИ?"))
-                    .expFont(.title2, weight: .semibold)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+                MealTextLabel(text: checkedTraining ? L("Разрешить обработку с помощью ИИ?") : L("Разрешить обработку и дообучение ИИ?"), role: .heading)
                 VStack(spacing: 12) {
-                    Text(L("Для разбора еды Expotion отправит описание в OpenRouter и провайдеру модели. Если устройство не сможет распознать речь, отправим аудиозапись."))
+                    MealTextLabel(text: L("Для разбора еды Expotion отправит описание в OpenRouter и провайдеру модели. Если устройство не сможет распознать речь, отправим аудиозапись."))
                     if !checkedTraining {
-                        Text(L("Для дообучения ИИ мы сохраним расшифровку, результат разбора и ваши исправления на устройстве и отправим их на сервер Expotion, когда появится связь. Аудиозапись вашего голоса не сохраняем, в том числе на вашем устройстве."))
+                        MealTextLabel(text: L("Для дообучения ИИ мы сохраним расшифровку, результат разбора и ваши исправления на устройстве и отправим их на сервер Expotion, когда появится связь. Аудиозапись вашего голоса не сохраняем, в том числе на вашем устройстве."))
                             .accessibilityIdentifier("ai.training.description")
                     }
                 }
-                .expFont(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(large ? .leading : .center)
                 .fixedSize(horizontal: false, vertical: true)
                 if let error = account.trainingError {
                     Text(error).expFont(.footnote).foregroundStyle(.red)
@@ -118,6 +112,14 @@ struct VoiceMealEditorView: View {
                     review
                         .submitLabel(.return)
                         .onSubmit { Task { await save() } }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if large {
+                        saveButton
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(ExpCalcStyle.canvas)
+                    }
                 }
             } else if !model.usingVoice {
                 input
@@ -361,17 +363,29 @@ struct VoiceMealEditorView: View {
                 selecting = Selection(id: UUID(), query: "", adding: true)
             }
             .disabled(model.saving)
-            ViewThatFits(in: .horizontal) {
-                if !large { HStack { reviewActions } }
-                VStack { reviewActions }
+            if large {
+                supplementButton
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack { reviewActions }
+                    VStack { reviewActions }
+                }
             }
         }
     }
 
     @ViewBuilder
     private var reviewActions: some View {
+        supplementButton
+        saveButton
+    }
+
+    private var supplementButton: some View {
         secondaryAction(L("Дополнить"), symbol: "waveform", action: model.supplement)
             .disabled(model.saving || model.rows.contains { $0.saved })
+    }
+
+    private var saveButton: some View {
         ExpPrimaryButton(
             title: model.saving ? L("Сохраняю…") : L("Сохранить"),
             icon: "checkmark", diameter: ExpCalcStyle.minimumTapSize
@@ -385,7 +399,7 @@ struct VoiceMealEditorView: View {
     private func secondaryAction(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, fixedSymbol: symbol, size: 13)
-                .font(.body)
+                .expFont(.body)
                 .fixedSize(horizontal: false, vertical: true)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 16)

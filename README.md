@@ -34,7 +34,7 @@ rustup toolchain install 1.91.1 --profile minimal
 ./scripts/prepare-tinyasr.sh iphonesimulator
 ```
 
-Install [Xcode](https://developer.apple.com/xcode/) with an iOS 26 or newer SDK and an iOS Simulator runtime. Open `ExpCalc.xcodeproj`, select the `ExpCalc` scheme and choose an iPhone simulator. Press **Run**.
+Install [Xcode](https://developer.apple.com/xcode/) with an iOS 26 or newer SDK and the iOS and watchOS simulator runtimes. The iPhone build includes the `ExpotionWatch` companion app for watchOS 10 or later. Open `ExpCalc.xcodeproj`, select the `ExpCalc` scheme and choose an iPhone simulator. Press **Run**.
 
 To build a simulator app from the terminal:
 
