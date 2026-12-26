@@ -51,7 +51,7 @@ struct EmailLoginSheet: View {
                     .offset(y: 4)
                     .accessibilityHidden(true)
                 Text(form.expiresAt == nil ? L("Вход по почте") : L("Введите код"))
-                    .font(.system(.title, weight: .bold))
+                    .expFont(.title2, weight: .medium)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 12)
                 if form.expiresAt == nil {
@@ -370,7 +370,7 @@ struct EmailLoginSheet: View {
                     Text(L("Срок действия кода истёк. Запросите новый код."))
                         .font(.footnote).foregroundStyle(.red)
                 } else if form.completeCode && form.operation == nil {
-                    ExpPrimaryButton(title: L("Войти"), diameter: 50) {
+                    ExpPrimaryButton(title: L("Войти"), diameter: 50, titleWeight: .medium) {
                         submit(.code)
                     }
                     .disabled(!form.canSubmit(.code, at: now))

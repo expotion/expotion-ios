@@ -98,7 +98,7 @@ private struct SessionView: View {
             } else if session.recovery && session.failure == nil {
                 recoveryActions {
                     Text(L("Чтобы восстановить доступ к дневнику, подтвердите почту."))
-                    ExpPrimaryButton(title: L("Войти")) { login = true }
+                    ExpPrimaryButton(title: L("Войти"), titleWeight: .medium) { login = true }
                     if session.canRetryGuest {
                         Button(L("Повторить загрузку дневника")) { Task { await session.start() } }
                     } else {
