@@ -134,12 +134,22 @@ struct WaterTracker: View {
         .accessibilityIdentifier("water.entry.\(entry.milliliters)")
     }
 
-    private func vesselControls(onCustom: @escaping () -> Void) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                ForEach(WaterPreset.allCases) { presetButton($0) }
-                customButton(onCustom)
+    @ViewBuilder private func vesselControls(onCustom: @escaping () -> Void) -> some View {
+        if large {
+            wrappedControls(onCustom: onCustom)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(WaterPreset.allCases) { presetButton($0) }
+                    customButton(onCustom)
+                }
+                wrappedControls(onCustom: onCustom)
             }
+        }
+    }
+
+    private func wrappedControls(onCustom: @escaping () -> Void) -> some View {
+        ViewThatFits(in: .horizontal) {
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
                     presetButton(.small)
