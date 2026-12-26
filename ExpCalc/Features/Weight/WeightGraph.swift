@@ -5,6 +5,8 @@ import SwiftUI
 struct WeightGraph: View {
     let snapshot: WeightSnapshot
     let range: WeightRange
+    @Environment(\.expUsesLargeLayout) private var large
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     private func pointLabel(_ point: WeightPoint) -> String {
         if range == .day { return range.axisLabel(for: point.date) }
@@ -15,15 +17,41 @@ struct WeightGraph: View {
     }
 
     var body: some View {
-        let green = Color(red: 0.09, green: 0.63, blue: 0.28)
-        Chart {
+        VStack(alignment: .leading, spacing: 12) {
+            chart
+            if large || voiceOver {
+                DisclosureGroup {
+                    ForEach(snapshot.points) { point in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(pointLabel(point)).expFont(.footnote).foregroundStyle(.secondary)
+                            Text(weightValue(point.kg)).expFont(.body, weight: .semibold).monospacedDigit()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 6)
+                        .accessibilityElement(children: .combine)
+                    }
+                } label: {
+                    Text(L("Динамика веса"))
+                        .expFont(.subheadline, weight: .semibold)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 44)
+                }
+                .tint(ExpCalcStyle.link)
+            }
+        }
+    }
+
+    private var chart: some View {
+        let green = ExpCalcStyle.green
+        return Chart {
             ForEach(snapshot.points) { point in
                 let date = pointLabel(point)
-                LineMark(x: .value("Дата", point.date), y: .value("Вес", point.kg))
+                LineMark(x: .value(L("Дата"), point.date), y: .value(L("Вес"), point.kg))
                     .foregroundStyle(green)
                     .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                     .accessibilityHidden(true)
-                PointMark(x: .value("Дата", point.date), y: .value("Вес", point.kg))
+                PointMark(x: .value(L("Дата"), point.date), y: .value(L("Вес"), point.kg))
                     .symbol {
                         Circle()
                             .fill(Color(uiColor: .secondarySystemGroupedBackground))
@@ -48,7 +76,7 @@ struct WeightGraph: View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { axis in
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: large ? 3 : 4)) { axis in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.75)).foregroundStyle(.secondary.opacity(0.25))
                 AxisValueLabel {
                     if let value = axis.as(Double.self) {
@@ -57,7 +85,7 @@ struct WeightGraph: View {
                 }
             }
         }
-        .frame(height: 210)
-        .accessibilityLabel("График веса")
+        .frame(height: large ? 280 : 210)
+        .accessibilityLabel(L("График веса"))
     }
 }

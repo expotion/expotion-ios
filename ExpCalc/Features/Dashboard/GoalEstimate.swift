@@ -5,18 +5,18 @@ struct GoalEstimate {
         case seated = 1.2, light = 1.375, active = 1.55, high = 1.725
         var title: String {
             switch self {
-            case .seated: "Сидячий день"
-            case .light: "Лёгкая активность"
-            case .active: "Средняя активность"
-            case .high: "Высокая активность"
+            case .seated: L("Сидячий день")
+            case .light: L("Лёгкая активность")
+            case .active: L("Средняя активность")
+            case .high: L("Высокая активность")
             }
         }
         var detail: String {
             switch self {
-            case .seated: "Почти весь день сижу, без тренировок"
-            case .light: "1–3 лёгкие тренировки в неделю"
-            case .active: "3–5 тренировок в неделю"
-            case .high: "6–7 интенсивных тренировок в неделю"
+            case .seated: L("Почти весь день сижу, без тренировок")
+            case .light: L("1–3 лёгкие тренировки в неделю")
+            case .active: L("3–5 тренировок в неделю")
+            case .high: L("6–7 интенсивных тренировок в неделю")
             }
         }
     }
@@ -55,10 +55,10 @@ struct GoalEstimate {
     }
 
     var inputHint: String? {
-        if !(10...99).contains(Int(age) ?? 0) { return "Укажите возраст от 10 до 99 лет." }
-        if !(100...250).contains(DiaryDay.number(height) ?? 0) { return "Укажите рост от 100 до 250 см." }
-        if kg == nil { return "Укажите вес от \(Int(weightRange.lowerBound)) до 300 кг." }
-        if maintenance == nil { return "Укажите норму поддержания от 1 до 99 999 ккал." }
+        if !(10...99).contains(Int(age) ?? 0) { return L("Укажите возраст от 10 до 99 лет.") }
+        if (!height.isEmpty || known.isEmpty) && !(100...250).contains(DiaryDay.number(height) ?? 0) { return L("Укажите рост от 100 до 250 см.") }
+        if kg == nil { return L("Укажите вес от %lld до 300 кг.", Int(weightRange.lowerBound)) }
+        if maintenance == nil { return L("Укажите норму поддержания от 1 до 99 999 ккал.") }
         return nil
     }
 
@@ -73,8 +73,8 @@ struct GoalEstimate {
     }
 
     var maintenance: Int? {
-        guard let predicted else { return nil }
         if known.isEmpty { return predicted }
+        guard kg != nil, (10...99).contains(Int(age) ?? 0), height.isEmpty || predicted != nil else { return nil }
         guard let n = Int(known), (1...99999).contains(n) else { return nil }
         return n
     }
@@ -120,12 +120,12 @@ struct GoalEstimate {
             return 1 + thresholds.filter { abs(weekly) > $0 + 1e-8 }.count
         }
         var title: String {
-            ["Поддержание", "Комфортный темп", "Тяжёлый темп",
-             "Безумный темп", "Вред для здоровья"][band]
+            [L("Поддержание"), L("Комфортный темп"), L("Тяжёлый темп"),
+             L("Безумный темп"), L("Вред для здоровья")][band]
         }
         var note: String {
-            ["", "Долго, но надёжно", gain ? "Придётся пихать в себя" : "Есть риск отката",
-             gain ? "Появятся растяжки" : "Не стоит того", "Гарантированно"][band]
+            ["", L("Долго, но надёжно"), gain ? L("Придётся пихать в себя") : L("Есть риск отката"),
+             gain ? L("Появятся растяжки") : L("Не стоит того"), L("Гарантированно")][band]
         }
     }
 }

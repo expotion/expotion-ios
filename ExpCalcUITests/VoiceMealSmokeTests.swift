@@ -11,6 +11,7 @@ final class VoiceMealSmokeTests: XCTestCase {
         let voice = app.buttons["Заполнить голосом"]
         XCTAssertTrue(voice.waitForExistence(timeout: 8))
         voice.tap()
+        app.buttons["ai.allow"].tap()
 
         let stop = app.buttons["Остановить запись"]
         if !stop.exists {
@@ -32,6 +33,37 @@ final class VoiceMealSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testDirectVoiceSave() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-voiceReviewFixture", "-expcalc.proMode", "NO"]
+        app.launch()
+        app.buttons["meal.add.breakfast"].tap()
+        app.buttons["food.mode.voice"].tap()
+        let allow = app.buttons["ai.allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        let title = app.staticTexts["Разрешить обработку и дообучение ИИ?"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(title.frame.midY, app.frame.height * 0.4)
+        XCTAssertTrue(allow.isEnabled)
+        XCTAssertFalse(app.switches["ai.training"].exists)
+        XCTAssertTrue(app.staticTexts["ai.training.description"].exists)
+        allow.tap()
+        XCTAssertTrue(app.buttons["Остановить запись"].waitForExistence(timeout: 8))
+        app.buttons["Ввести текст"].tap()
+        let field = app.descendants(matching: .any)["Описание приёма пищи"].firstMatch
+        field.tap()
+        field.typeText("grechka 150")
+        app.buttons["Разобрать текст"].tap()
+        XCTAssertTrue(app.buttons["Найти продукт"].waitForExistence(timeout: 6))
+        app.buttons.matching(identifier: "Убрать продукт").element(boundBy: 1).tap()
+        app.buttons["voice.save"].tap()
+        let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
+        XCTAssertTrue(meal.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["meal.add.breakfast"].isHittable)
+    }
+
+    @MainActor
     func testReviewMatchedAndUnknownProducts() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -39,6 +71,11 @@ final class VoiceMealSmokeTests: XCTestCase {
         app.launch()
         app.buttons["meal.add.breakfast"].tap()
         app.buttons["food.mode.voice"].tap()
+        XCTAssertTrue(app.buttons["ai.allow"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Остановить запись"].exists)
+        app.buttons["ai.decline"].tap()
+        app.buttons["food.mode.voice"].tap()
+        app.buttons["ai.allow"].tap()
         XCTAssertTrue(app.buttons["Остановить запись"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Записать голосом"].exists)
         let recording = XCTAttachment(screenshot: app.screenshot())
@@ -94,7 +131,7 @@ final class VoiceMealSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Гречка сухая")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Найти продукт"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "Редактировать порцию").count, 2)
-        XCTAssertTrue(app.buttons["В список"].isEnabled)
+        XCTAssertTrue(app.buttons["voice.save"].isEnabled)
         let ready = XCTAttachment(screenshot: app.screenshot())
         ready.name = "VoiceReady"
         ready.lifetime = .keepAlways
@@ -106,7 +143,7 @@ final class VoiceMealSmokeTests: XCTestCase {
         app.buttons["food.close"].tap()
         let supplement = app.buttons["Дополнить"]
         XCTAssertTrue(supplement.waitForExistence(timeout: 4))
-        XCTAssertEqual(supplement.frame.height, app.buttons["В список"].frame.height, accuracy: 0.5)
+        XCTAssertEqual(supplement.frame.height, app.buttons["voice.save"].frame.height, accuracy: 0.5)
         supplement.tap()
         XCTAssertTrue(app.buttons["Остановить запись"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Записать голосом"].exists)

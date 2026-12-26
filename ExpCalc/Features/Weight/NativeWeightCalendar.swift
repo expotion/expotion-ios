@@ -82,7 +82,7 @@ struct NativeWeightCalendar: UIViewRepresentable {
                 label.textAlignment = .center
                 label.adjustsFontSizeToFitWidth = true
                 label.minimumScaleFactor = 0.75
-                label.accessibilityLabel = value + " кг"
+                label.accessibilityLabel = L("%@ кг", value)
                 return label
             }
         }

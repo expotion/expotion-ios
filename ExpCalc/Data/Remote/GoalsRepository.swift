@@ -12,7 +12,7 @@ struct GoalsRepository: Sendable {
                 ])
                 return result.snapshot
             }
-            if context.session.userID != nil, let saved = try await OfflineMetrics.shared.goals(api: context, date: date, remote: remote) {
+            if context.userID != nil, let saved = try await OfflineMetrics.shared.goals(api: context, date: date, remote: remote) {
                 return remote == nil ? saved.cached : saved
             }
             if let remote { return remote }

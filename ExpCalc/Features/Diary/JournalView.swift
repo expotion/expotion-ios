@@ -70,7 +70,7 @@ struct JournalView<Header: View>: View {
             if let summary { model.remember(summary) }
         }
         .refreshable { await load() }
-        .alert("Не удалось изменить запись", isPresented: Binding(
+        .alert(L("Не удалось изменить запись"), isPresented: Binding(
             get: { model.mealError != nil }, set: { if !$0 { model.mealError = nil } }
         )) { Button("OK") {} } message: { Text(model.mealError ?? "") }
         .sheet(isPresented: $showCalorieCat) { CalorieCatSheet() }
@@ -95,17 +95,20 @@ struct JournalView<Header: View>: View {
             }
 
             VStack(alignment: .leading, spacing: 12) {
-                Text("Приёмы пищи").expFont(.title3, weight: .semibold)
+                Text(L("Приёмы пищи")).expFont(.title3, weight: .semibold)
+                    .accessibilityAddTraits(.isHeader)
                 if model.loadedDay == key && (model.issue != nil || goalsError != nil) {
-                    Button("Показаны сохранённые данные · Обновить") {
+                    Button(L("Показаны сохранённые данные · Обновить")) {
                         retryGoals()
                         Task { await load() }
                     }.expFont(.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else if let issue = model.issue {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Не удалось загрузить дневник").expFont(.headline)
+                        Text(L("Не удалось загрузить дневник")).expFont(.headline)
                         Text(issue).foregroundStyle(.secondary)
-                        Button("Повторить") { Task { await load() } }
+                        Button(L("Повторить")) { Task { await load() } }
                             .buttonStyle(.glass)
                             .tint(.primary)
                     }.expCard()
@@ -117,7 +120,7 @@ struct JournalView<Header: View>: View {
                                openMealSwipe: $openMealSwipe, mealRowFrames: $mealRowFrames)
             }
 
-            if features.fullAccess {
+            if features.water {
                 WaterTracker(day: day, userID: api.userID, showWater: $isWaterDetailOpen, onMutation: onWaterChanged, onDismiss: onSheetDismissed)
                     .id(key)
             }
@@ -137,15 +140,15 @@ struct JournalView<Header: View>: View {
             summaryCard(summary)
         } else if let goalsError {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Не удалось загрузить цели").expFont(.headline)
+                Text(L("Не удалось загрузить цели")).expFont(.headline)
                 Text(goalsError).foregroundStyle(.secondary)
-                Button("Повторить", action: retryGoals)
+                Button(L("Повторить"), action: retryGoals)
                     .buttonStyle(.glass)
                     .tint(.primary)
             }
             .expCard()
         } else if model.issue != nil {
-            Text("Итоги дня недоступны")
+            Text(L("Итоги дня недоступны"))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
                 .expCard()
@@ -164,7 +167,7 @@ struct JournalView<Header: View>: View {
             .redacted(reason: .placeholder)
             .allowsHitTesting(false)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Загрузка итогов дня")
+            .accessibilityLabel(L("Загрузка итогов дня"))
             .accessibilityIdentifier("diary.summaryPlaceholder")
     }
 

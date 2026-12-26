@@ -13,11 +13,11 @@ struct SupportChatView: View {
             Group {
                 if failed {
                     ContentUnavailableView {
-                        Label("Не удалось открыть чат", systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                        Label(L("Не удалось открыть чат"), systemImage: "bubble.left.and.exclamationmark.bubble.right")
                     } description: {
-                        Text("Проверьте подключение или напишите на support@expotion.tech.")
+                        Text(L("Проверьте подключение или напишите на support@expotion.tech."))
                     } actions: {
-                        Button("Повторить") {
+                        Button(L("Повторить")) {
                             loading = true
                             failed = false
                         }
@@ -25,14 +25,14 @@ struct SupportChatView: View {
                 } else {
                     SupportPage(accountID: accountID, loading: $loading, failed: $failed)
                         .id(accountID)
-                        .overlay { if loading { ProgressView("Открываем чат…") } }
+                        .overlay { if loading { ProgressView(L("Открываем чат…")) } }
                 }
             }
-            .navigationTitle("Техподдержка")
+            .navigationTitle(L("Техподдержка"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть", systemImage: "xmark") { dismiss() }
+                    Button(L("Закрыть"), systemImage: "xmark") { dismiss() }
                         .tint(.primary)
                         .accessibilityIdentifier("support.close")
                 }
@@ -77,9 +77,10 @@ private struct SupportPage: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = SupportChatView.store(accountID: accountID)
+        configuration.ignoresViewportScaleLimits = true
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
-        view.load(URLRequest(url: URL(string: "https://expotion.tech/app_support")!, timeoutInterval: 25))
+        view.load(URLRequest(url: URL(string: appUsesEnglish ? "https://expotion.tech/en/app_support" : "https://expotion.tech/app_support")!, timeoutInterval: 25))
         return view
     }
 
@@ -96,7 +97,7 @@ private struct SupportPage: UIViewRepresentable {
 
         private func isSupportPage(_ url: URL) -> Bool {
             url.scheme == "https" && url.host == "expotion.tech" && (url.port ?? 443) == 443
-                && ["/app_support", "/app_support/"].contains(url.path)
+                && ["/app_support", "/app_support/", "/en/app_support", "/en/app_support/"].contains(url.path)
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {

@@ -32,7 +32,7 @@ extension View {
     ) -> some View {
         if #available(iOS 27, *) {
             swipeActions(edge: .trailing, allowsFullSwipe: id.allowsFullSwipe) {
-                Button("Удалить", systemImage: "trash", role: .destructive, action: action)
+                Button(L("Удалить"), systemImage: "trash", role: .destructive, action: action)
             } onPresentationChanged: { presented in
                 onPresentationChanged(presented)
             }
@@ -82,7 +82,7 @@ private struct RecordSwipeDelete: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .accessibilityAction(named: Text("Удалить"), remove)
+            .accessibilityAction(named: Text(L("Удалить")), remove)
             .offset(x: -reveal)
             .overlay {
                 if isOpen {
@@ -101,7 +101,7 @@ private struct RecordSwipeDelete: ViewModifier {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Удалить")
+                    .accessibilityLabel(L("Удалить"))
                     .accessibilityHidden(!isOpen)
                     .frame(width: reveal)
                     .background(Color(uiColor: .systemRed), in: .rect(cornerRadius: radius))

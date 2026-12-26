@@ -5,10 +5,10 @@ public enum MealType: String, Codable, CaseIterable, Sendable, Hashable {
 
     public var title: String {
         switch self {
-        case .breakfast: "Завтрак"
-        case .lunch: "Обед"
-        case .dinner: "Ужин"
-        case .snack: "Перекус"
+        case .breakfast: NSLocalizedString("Завтрак", comment: "Meal")
+        case .lunch: NSLocalizedString("Обед", comment: "Meal")
+        case .dinner: NSLocalizedString("Ужин", comment: "Meal")
+        case .snack: NSLocalizedString("Перекус", comment: "Meal")
         }
     }
 

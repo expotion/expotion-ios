@@ -6,13 +6,19 @@ struct WidgetStats: View {
     let tall: Bool
     let scale: CGFloat
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
-        let diameter = (tall ? 96 : 80) * scale
-        return HStack(spacing: 16 * scale) {
-            CalorieRing(nutrition: nutrition, compact: false,
-                        lineWidth: tall ? diameter * CalorieRing.homeStrokeRatio : nil)
-                .frame(width: diameter, height: diameter)
-            WidgetMacros(nutrition: nutrition, style: .home, spacing: (tall ? 10 : 4) * scale)
+        let large = textSize >= .xxLarge
+        GeometryReader { geo in
+            let diameter = min(geo.size.height, (tall ? 96 : 80) * scale)
+            HStack(spacing: (large ? 10 : 16) * scale) {
+                CalorieRing(nutrition: nutrition, compact: false,
+                            lineWidth: tall ? diameter * CalorieRing.homeStrokeRatio : nil)
+                    .frame(width: diameter, height: diameter)
+                WidgetMacros(nutrition: nutrition, style: .home, spacing: (large ? 2 : tall ? 10 : 4) * scale)
+            }
+            .frame(maxHeight: .infinity)
         }
     }
 }

@@ -3,28 +3,39 @@ import WidgetKit
 
 struct HomeWeightPanel: View {
     let entry: HomeEntry
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var large: Bool { textSize >= .xxLarge }
 
     var body: some View {
         let series = entry.data.weightSeries(entry.weightPeriod)
         let values = series.compactMap { $0 }
         let untimed = entry.weightPeriod == .day && values.isEmpty ? entry.data.weights.last ?? nil : nil
         return VStack(spacing: 3) {
-            HStack(spacing: 10) {
+            HStack(spacing: large ? 5 : 10) {
                 if let last = values.last ?? untimed {
-                    Text("\(last.formatted(.number.precision(.fractionLength(1)))) кг")
-                        .font(.system(size: 17, weight: .semibold))
-                } else { Text("Вес").fontWeight(.semibold) }
+                    Text(L("%@ кг", last.formatted(.number.precision(.fractionLength(1)))))
+                        .widgetFont(17, upTo: 21, weight: .semibold)
+                        .accessibilityLabel(L("Вес"))
+                        .accessibilityValue(L("%@ кг", last.formatted(.number.precision(.fractionLength(1)))))
+                } else { Text(L("Вес")).fontWeight(.semibold) }
                 Spacer(minLength: 0)
                 Button(intent: ChooseWeightPeriod(key: entry.key, period: entry.choosingPeriod ? entry.weightPeriod : nil)) {
                     HStack(spacing: 4) {
-                        Text(entry.weightPeriod.title)
+                        WidgetLabel(entry.weightPeriod.title, compact: L("Период"))
                         Image(systemName: entry.choosingPeriod ? "chevron.up" : "chevron.down")
                             .font(.system(size: 10, weight: .semibold))
+                            .accessibilityHidden(true)
                     }
-                    .foregroundStyle(.secondary).frame(minHeight: 28).contentShape(Rectangle())
+                    .foregroundStyle(.secondary).frame(minHeight: large ? 34 : 28).contentShape(Rectangle())
                 }
-                Link(destination: NutritionShortcut.weight.url) { WidgetPlusIcon(tall: entry.tall) }
-                    .accessibilityLabel("Добавить вес")
+                .accessibilityLabel(L("Выбранный период"))
+                .accessibilityValue(entry.weightPeriod.title)
+                Link(destination: NutritionShortcut.weight.url) {
+                    WidgetPlusIcon(tall: entry.tall)
+                        .frame(minWidth: large ? 38 : 28, minHeight: large ? 34 : 28)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(L("Добавить вес"))
             }
             if entry.choosingPeriod {
                 VStack(spacing: 4) {
@@ -34,7 +45,9 @@ struct HomeWeightPanel: View {
                 .frame(maxHeight: 104)
                 .frame(maxHeight: .infinity)
             } else if values.isEmpty {
-                Text(untimed == nil ? "Нет замеров за этот период" : "Замер без времени")
+                Text(untimed == nil ? L("Нет замеров за этот период") : L("Замер без времени"))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 weightChart(series, low: values.min() ?? 0, high: values.max() ?? 0)
@@ -67,15 +80,27 @@ struct HomeWeightPanel: View {
             let points = series.indices.compactMap { i -> CGPoint? in
                 guard let v = series[i] else { return nil }
                 let ratio = high == low ? 0.5 : (high - v) / (high - low)
-                return CGPoint(x: inset + Double(i) * step, y: 5 + ratio * max(0, geo.size.height - 28))
+                return CGPoint(x: inset + Double(i) * step, y: 5 + ratio * max(0, geo.size.height - (large ? 32 : 28)))
             }
             Path { path in path.addLines(points) }.stroke(.green, lineWidth: 2)
             ForEach(points.indices, id: \.self) { i in
                 Circle().fill(.background).stroke(.green, lineWidth: 2).frame(width: 6, height: 6).position(points[i])
             }
             ForEach(ticks, id: \.self) { i in
-                Text(weightTick(i)).font(.system(size: 11)).foregroundStyle(.secondary)
-                    .position(x: inset + Double(i) * step, y: geo.size.height - 7)
+                Text(weightTick(i))
+                    .widgetFont(11, upTo: 14)
+                    .foregroundStyle(.secondary)
+                    .position(x: inset + Double(i) * step, y: geo.size.height - (large ? 10 : 7))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L("Вес"))
+        .accessibilityChildren {
+            ForEach(series.indices, id: \.self) { i in
+                if let value = series[i] {
+                    Text(weightTick(i))
+                        .accessibilityValue(L("%@ кг", value.formatted(.number.precision(.fractionLength(1)))))
+                }
             }
         }
     }
@@ -87,10 +112,10 @@ struct HomeWeightPanel: View {
         case .week: return WidgetFormat.weekday(i, ending: entry.date)
         case .month:
             let date = calendar.date(byAdding: .day, value: i - 29, to: entry.date) ?? entry.date
-            return date.formatted(.dateTime.locale(Locale(identifier: "ru_RU")).day().month(.twoDigits))
+            return date.formatted(.dateTime.locale(Locale.current).day().month(.twoDigits))
         case .sixMonths:
             let date = calendar.date(byAdding: .month, value: i - 5, to: entry.date) ?? entry.date
-            return date.formatted(.dateTime.locale(Locale(identifier: "ru_RU")).month(.abbreviated))
+            return date.formatted(.dateTime.locale(Locale.current).month(.abbreviated))
         }
     }
 }
@@ -98,10 +123,10 @@ struct HomeWeightPanel: View {
 private extension HomeWeightPeriod {
     var title: String {
         switch self {
-        case .day: "За день"
-        case .week: "За неделю"
-        case .month: "За месяц"
-        case .sixMonths: "За 6 месяцев"
+        case .day: L("За день")
+        case .week: L("За неделю")
+        case .month: L("За месяц")
+        case .sixMonths: L("За 6 месяцев")
         }
     }
 

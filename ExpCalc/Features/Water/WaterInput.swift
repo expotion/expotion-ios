@@ -5,13 +5,14 @@ enum WaterEditor: String, Identifiable {
     case entry, goal
 
     var id: Self { self }
-    var title: String { self == .entry ? "Добавить воду" : "Цель по воде" }
+    var title: String { self == .entry ? L("Добавить воду") : L("Цель по воде") }
 }
 
 struct WaterInput: View {
     let mode: WaterEditor
     let onSave: (Int, Date) -> Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.expUsesLargeLayout) private var large
     @State private var amount: String
     @State private var time = Date.now
     @State private var failed = false
@@ -29,29 +30,33 @@ struct WaterInput: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text(mode.title).expFont(.title2, weight: .semibold).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    ExpIconButton(title: "Закрыть", icon: "xmark") { dismiss() }
+                HStack(alignment: .top) {
+                    if large { Spacer() } else { heading }
+                    ExpIconButton(title: L("Закрыть"), icon: "xmark") { dismiss() }
                 }
+                if large { heading }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Объём, мл").expFont(.subheadline).foregroundStyle(.secondary)
+                    Text(L("Объём, мл")).expFont(.subheadline).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
-                    TextField("Объём, мл", text: $amount, prompt: Text("0"))
+                    TextField(L("Объём, мл"), text: $amount, prompt: Text("0"))
                         .keyboardType(.numberPad)
                         .expInputSurface()
+                        .accessibilityLabel(L("Объём, мл"))
                         .accessibilityIdentifier("water.amount")
                 }
                 if mode == .entry {
-                    DatePicker("Время добавления", selection: $time, displayedComponents: .hourAndMinute)
+                    MeasurementDatePicker(L("Время добавления"), selection: $time, displayedComponents: .hourAndMinute)
                         .expFont(.body)
                         .accessibilityIdentifier("water.time")
                 }
                 if failed {
-                    Text("Не удалось сохранить запись.").expFont(.footnote).foregroundStyle(.red)
+                    Text(L("Не удалось сохранить запись.")).expFont(.footnote).foregroundStyle(.red)
                 }
                 Button(action: save) {
-                    Text("Сохранить").frame(maxWidth: .infinity, minHeight: 36)
+                    Text(L("Сохранить"))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 36)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(.primary)
@@ -63,6 +68,14 @@ struct WaterInput: View {
         .submitLabel(.return)
         .onSubmit(save)
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var heading: some View {
+        Text(mode.title)
+            .expFont(.title2, weight: .semibold)
+            .accessibilityAddTraits(.isHeader)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 
     private func save() {

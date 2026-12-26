@@ -8,7 +8,7 @@ import UIKit
 @MainActor
 enum HomeActionsHandler {
     private static var activeUser: String? {
-        DiarySession.storedAuth()?.user.id
+        SessionPersistence.storedSession()?.storageID
     }
 
     private static func context(day: Date, session: String) -> (String, HomeData)? {
@@ -20,7 +20,7 @@ enum HomeActionsHandler {
 
     static func addWater(day: Date, session: String) throws {
         guard NutritionSurfaceStore.widgetsEnabled, let (userID, data) = context(day: day, session: session),
-              data.features?.at(.now).fullAccess != false else { return }
+              data.allowsWater else { return }
         try WaterDayStore(day: day, userID: userID).add(milliliters: 250, at: .now)
         NutritionSurfaces().refreshWater(userID: userID)
     }
@@ -62,8 +62,9 @@ enum HomeActionsHandler {
                   let mark = home.pendingMarks?.first(where: { $0.token == token }) {
                 var confirmed = mark.confirmed
                 do {
-                    guard let auth = DiarySession.storedAuth(), auth.user.id == userID else { return }
-                    try await APIClient().authenticated(auth).routineRepository.setRoutineCompletion(
+                    guard let saved = SessionPersistence.storedSession(), saved.storageID == userID,
+                          let auth = saved.auth else { return }
+                    try await APIClient().authenticated(auth, guestStorageID: saved.guestStorageID).routineRepository.setRoutineCompletion(
                         id: mark.id, date: mark.date, completed: mark.desired, timeout: 7
                     )
                     confirmed = mark.desired

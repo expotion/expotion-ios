@@ -32,6 +32,7 @@ struct WidgetFeatures: Codable, Hashable, Sendable {
     let barcode: Bool
     let more: Bool
     let expiresAt: Date?
+    var water: Bool? // Older widget snapshots had water enabled whenever access was active.
 
     func at(_ date: Date) -> Self {
         guard fullAccess, expiresAt.map({ date < $0 }) ?? true else {
@@ -49,6 +50,7 @@ struct HomeData: Codable, Hashable, Sendable {
     var expert = false
     var features: WidgetFeatures?
     var allowsRoutine: Bool { features?.routine ?? expert }
+    var allowsWater: Bool { features?.fullAccess != false && features?.water != false }
     var allowsWeight: Bool { features?.weight ?? true }
     var meals = Array(repeating: HomeMeal(), count: 4)
     // Oldest to newest. A day without records is different from a logged zero.
@@ -72,14 +74,14 @@ struct HomeData: Codable, Hashable, Sendable {
 
     static var preview: Self {
         Self(day: Calendar.current.startOfDay(for: .now), expert: true, meals: [
-            HomeMeal(calories: 428, names: ["Омлет с овощами", "Банан"]),
-            HomeMeal(calories: 520, names: ["Гречка с курицей"]),
-            HomeMeal(calories: 392, names: ["Рис с лососем"]),
-            HomeMeal(calories: 160, names: ["Греческий йогурт"])
+            HomeMeal(calories: 428, names: [L("Омлет с овощами"), L("Банан")]),
+            HomeMeal(calories: 520, names: [L("Гречка с курицей")]),
+            HomeMeal(calories: 392, names: [L("Рис с лососем")]),
+            HomeMeal(calories: 160, names: [L("Греческий йогурт")])
         ], week: [1720, 1950, 1420, 1900, 1660, 1850, 1500],
         weights: [76.3, 76.1, 76.2, 75.8, 75.9, 75.7, 75.5], hasWeight: true, water: 1250,
-        tasks: [HomeTask(id: "walk", title: "Прогулка 20 минут", completed: true),
-                HomeTask(id: "workout", title: "Тренировка", completed: false)])
+        tasks: [HomeTask(id: "walk", title: L("Прогулка 20 минут"), completed: true),
+                HomeTask(id: "workout", title: L("Тренировка"), completed: false)])
     }
 
     static func empty(on day: Date) -> Self {

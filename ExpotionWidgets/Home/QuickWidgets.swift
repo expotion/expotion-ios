@@ -47,10 +47,10 @@ private extension QuickContent {
                 .containerBackground(.background, for: .widget)
                 .widgetURL(entry.widgetsEnabled ? entry.destination.url : nil)
         }
-        .configurationDisplayName(content == .calories ? "Калории" : "Вес")
+        .configurationDisplayName(content == .calories ? L("Калории") : L("Вес"))
         .description(content == .calories
-            ? "Кольцо дневной цели и оставшиеся калории. Коснись, чтобы добавить еду."
-            : "Последний замер за неделю. Коснись, чтобы записать вес.")
+            ? L("Кольцо дневной цели и оставшиеся калории. Коснись, чтобы добавить еду.")
+            : L("Последний замер за неделю. Коснись, чтобы записать вес."))
         .supportedFamilies([.systemSmall])
         .contentMarginsDisabled()
     }

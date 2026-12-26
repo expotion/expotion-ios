@@ -64,7 +64,7 @@ final class TrackerCoordinator {
     func reconcile(features: FeatureAccess) {
         if !activeTab.isVisible(in: features) { activeTab = .diary }
         if !TrackerTab.routine.isVisible(in: features) { createRoutineOnEntry = false }
-        if !features.fullAccess { isWaterDetailOpen = false }
+        if !features.water { isWaterDetailOpen = false }
         if (!features.barcode || !features.fullAccess) && (search?.entryPoint == .barcode || isEntryScannerVisible) {
             closeSearch()
         }
@@ -92,6 +92,7 @@ final class TrackerCoordinator {
     }
 
     func open(_ request: NutritionShortcutRouter.Request, features: FeatureAccess) {
+        guard request.shortcut != .water || features.water else { return }
         let waitsForDismissal = hasModal || pending != nil
         activeTab = .diary
         isDiaryCalendarOpen = false
@@ -128,7 +129,7 @@ final class TrackerCoordinator {
             }
         case .weight: selectAction(.weight, day: .now, features: features)
         case .voice: selectAction(.voice, day: .now, features: features)
-        case .water: isWaterDetailOpen = features.fullAccess
+        case .water: isWaterDetailOpen = features.water
         case .meal, .barcode, .breakfast, .lunch, .dinner, .snack, .more:
             guard request.shortcut != .barcode || (features.fullAccess && features.barcode) else { return }
             let entry: TrackerSearchRoute.EntryPoint = switch request.shortcut {

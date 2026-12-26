@@ -43,6 +43,8 @@ struct MembershipSection: View {
     let dismissible: Bool
     @Environment(AccountSettings.self) private var account
     @Environment(\.openURL) private var openURL
+    @Environment(\.expUsesLargeLayout) private var large
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var failure: String?
     private static let telegramBlue = Color(red: 0, green: 136 / 255, blue: 204 / 255)
 
@@ -51,8 +53,11 @@ struct MembershipSection: View {
            account.info?.telegramLoginEnabled == false {
             Section {
                 Button(action: openBot) {
-                    Label(account.linking ? "Открываем бота…" : "Проверить подписку в Telegram",
+                    Label(account.linking ? L("Открываем бота…") : L("Проверить подписку в Telegram"),
                           systemImage: "paperplane.fill")
+                        .expFont(.body)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .disabled(account.linking)
                 .accessibilityIdentifier("membership.recheck")
@@ -72,73 +77,83 @@ struct MembershipSection: View {
         }
     }
 
+    @ViewBuilder private func cardHeader(_ reminder: TrialReminder) -> some View {
+        let title = reminder.days > 0 ? L("Бесплатный\nполный доступ") : L("Базовый доступ")
+        let heading = Text(large ? title.replacingOccurrences(of: "\n", with: " ") : title)
+            .expFont(.title3, weight: .bold)
+            .foregroundStyle(ExpCalcStyle.green)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+        HStack(spacing: 6) {
+            MembershipHeart()
+                .frame(width: 68, height: 68)
+                .padding(.leading, -10)
+                .padding(.vertical, -6)
+                .accessibilityHidden(true)
+            if !large { heading }
+            Spacer(minLength: 0)
+            if dismissible {
+                Button {
+                    account.dismissTrial(reminder.marker)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: large ? 30 : 23))
+                        .foregroundStyle(.secondary, Color(uiColor: .tertiarySystemFill))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .padding(.trailing, large ? 0 : -10)
+                .accessibilityLabel(L("Скрыть напоминание"))
+                .accessibilityIdentifier("membership.dismiss")
+            }
+        }
+        if large { heading }
+    }
+
     private func card(_ reminder: TrialReminder, end: Date) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                MembershipHeart()
-                    .frame(width: 68, height: 68)
-                    .padding(.leading, -10)
-                    .padding(.vertical, -6)
-                    .accessibilityHidden(true)
-                Text(reminder.days > 0 ? "Бесплатный\nполный доступ" : "Базовый доступ")
-                    .expFont(.title3, weight: .bold)
-                    .foregroundStyle(ExpCalcStyle.green)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                if dismissible {
-                    Button {
-                        account.dismissTrial(reminder.marker)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 23)).foregroundStyle(.secondary, Color(uiColor: .tertiarySystemFill))
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .padding(.trailing, -10)
-                    .accessibilityLabel("Скрыть напоминание")
-                    .accessibilityIdentifier("membership.dismiss")
-                }
-            }
-            Text("Чтобы пользоваться текущими функциями, бесплатно вступите в группу Expotion в Telegram.")
+            cardHeader(reminder)
+            Text(L("Чтобы пользоваться текущими функциями, бесплатно вступите в группу Expotion в Telegram."))
             if reminder.days > 0 {
-                Text("Без подтверждения участия с \(end.formatted(date: .long, time: .omitted)) останутся только дневник и обычный поиск.")
+                Text(L("Без подтверждения участия с %@ останутся только дневник и обычный поиск.", end.formatted(date: .long, time: .omitted)))
                     .expFont(.caption)
                     .foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     let bar = MembershipDays(days: reminder.days, progress: Double(reminder.days) / 30)
                     bar
                     Text(verbatim: String(reminder.days)).expFont(.headline).monospacedDigit()
-                        .foregroundStyle(bar.active).accessibilityHidden(true)
+                        .foregroundStyle(large || contrast == .increased ? Color.primary : bar.active)
+                        .accessibilityHidden(true)
                 }
             } else {
-                Text("Сейчас доступны дневник и обычный поиск.")
+                Text(L("Сейчас доступны дневник и обычный поиск."))
                     .expFont(.caption)
                     .foregroundStyle(.secondary)
             }
             Button {
                 open(URL(string: "tg://resolve?domain=expotion")!, fallback: URL(string: "https://t.me/expotion")!)
             } label: {
-                HStack(spacing: 8) {
+                let layout = large ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
+                layout {
                     Image("TelegramMark")
                         .resizable().scaledToFit().frame(width: 21, height: 21)
                         .accessibilityHidden(true)
-                    Text("Вступить в группу").expFont(.headline, weight: .semibold)
+                    Text(L("Вступить в группу")).expFont(.headline, weight: .semibold)
                 }
                 .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .contentShape(Capsule())
+                .modifier(AccessButtonLabel())
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.tint(Self.telegramBlue).interactive(), in: .capsule)
-            .accessibilityHint("Открывает группу Expotion в Telegram")
+            .glassEffect(.regular.tint(contrast == .increased ? Color(red: 0, green: 0.39, blue: 0.60) : Self.telegramBlue).interactive(),
+                         in: .rect(cornerRadius: 24))
+            .accessibilityHint(L("Открывает группу Expotion в Telegram"))
             .accessibilityIdentifier("membership.join")
             Button(action: openBot) {
-                Text(account.linking ? "Открываем бота…" : "Проверить")
-                    .expFont(.headline).frame(maxWidth: .infinity, minHeight: 48).contentShape(Capsule())
+                Text(account.linking ? L("Открываем бота…") : L("Проверить"))
+                    .expFont(.headline)
+                    .modifier(AccessButtonLabel())
             }
             .buttonStyle(.plain).foregroundStyle(ExpCalcStyle.green)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
             .disabled(account.linking)
             .accessibilityIdentifier("membership.verify")
             if let failure { Text(failure).foregroundStyle(.red).expFont(.footnote) }
@@ -156,7 +171,7 @@ struct MembershipSection: View {
                 account.waitingForTelegram = true
                 open(link.deepLink, fallback: link.url)
             } catch {
-                failure = "Не удалось получить ссылку. Попробуйте ещё раз."
+                failure = L("Не удалось получить ссылку. Попробуйте ещё раз.")
             }
         }
     }
@@ -165,9 +180,23 @@ struct MembershipSection: View {
         openURL(url) { success in
             if !success {
                 openURL(fallback) { opened in
-                    if !opened { failure = "Не удалось открыть Telegram." }
+                    if !opened { failure = L("Не удалось открыть Telegram.") }
                 }
             }
         }
+    }
+}
+
+private struct AccessButtonLabel: ViewModifier {
+    @Environment(\.expUsesLargeLayout) private var large
+
+    func body(content: Content) -> some View {
+        content
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, large ? 10 : 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(.rect(cornerRadius: 24))
     }
 }

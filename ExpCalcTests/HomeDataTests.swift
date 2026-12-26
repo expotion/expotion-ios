@@ -180,6 +180,16 @@ struct HomeDataTests {
         home.updateWater(userID: "a", defaults: defaults)
         #expect(home.water == 350)
         #expect(home.waterGoal == 1500)
+        home.features = WidgetFeatures(fullAccess: true, weight: true, routine: false, voice: true,
+                                       barcode: true, more: true, expiresAt: nil)
+        #expect(home.allowsWater)
+        home.features?.water = false
+        home.updateWater(userID: "a", defaults: defaults)
+        #expect(!home.allowsWater)
+        #expect(home.water == 0 && home.waterGoal == 0)
+        home.features?.water = true
+        home.updateWater(userID: "a", defaults: defaults)
+        #expect(home.water == 350 && home.waterGoal == 1500)
         home.updateWater(userID: "b", defaults: defaults)
         #expect(home.water == 0)
         #expect(home.waterGoal == 2000)

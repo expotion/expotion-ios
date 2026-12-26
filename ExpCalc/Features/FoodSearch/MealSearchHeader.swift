@@ -6,12 +6,12 @@ enum MealSearchAction: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .search: "Поиск"
-        case .camera: "Камера"
-        case .barcode: "Штрихкод"
-        case .voice: "Голос"
-        case .product: "Создать"
-        case .recipe: "Блюдо"
+        case .search: L("Поиск")
+        case .camera: L("Камера")
+        case .barcode: L("Штрихкод")
+        case .voice: L("Голос")
+        case .product: L("Создать")
+        case .recipe: L("Блюдо")
         }
     }
 
@@ -29,6 +29,7 @@ enum MealSearchAction: String, CaseIterable {
 
 struct MealSearchHeader: View {
     @Environment(\.featureAccess) private var features
+    @Environment(\.expUsesLargeLayout) private var large
     let count: Int
     let calories: String
     @Binding var meal: MealType
@@ -66,6 +67,20 @@ struct MealSearchHeader: View {
             ViewThatFits(in: .horizontal) {
                 headerRow(centered: true)
                 headerRow(centered: false)
+                VStack(spacing: 8) {
+                    mealMenu
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            basketButtons
+                            Spacer(minLength: 0)
+                            finishButton()
+                        }
+                        VStack(spacing: 8) {
+                            basketButtons
+                            finishButton()
+                        }
+                    }
+                }
             }
             .padding(.horizontal, 18)
             if showActions, actions.count > 1 {
@@ -86,13 +101,15 @@ struct MealSearchHeader: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(action.title)
+                            .accessibilityAddTraits(action == .search ? .isSelected : [])
                             .accessibilityIdentifier("food.mode.\(action.rawValue)")
                         }
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(large ? .automatic : .hidden)
                 .scrollClipDisabled()
                 .defaultScrollAnchor(.center, for: .alignment)
             }
@@ -130,107 +147,118 @@ struct MealSearchHeader: View {
     }
 
     private func headerRow(centered: Bool) -> some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
+        let side: CGFloat? = centered ? (count > 0 ? 112 : 104) : nil
+        return HStack(spacing: 8) {
+            basketButtons.frame(minWidth: side, alignment: .leading)
+            Spacer(minLength: 0)
+            mealMenu
+            Spacer(minLength: 0)
+            finishButton(centered: centered).frame(minWidth: side, alignment: .trailing)
+        }
+    }
+
+    private var basketButtons: some View {
+        HStack(spacing: 6) {
+            Button(action: review) {
+                Text("\(count)")
+                    .expFont(.headline)
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                    .opacity(confirming ? 0 : 1)
+                    .overlay {
+                        ExpSymbol("checkmark", size: 19, weight: .bold)
+                            .foregroundStyle(.white)
+                            .scaleEffect(reduceMotion || confirming ? 1 : 0.85)
+                            .opacity(confirming ? 1 : 0)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background(ExpCalcStyle.green.opacity(confirming ? 1 : 0), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .accessibilityLabel(L("Выбранные продукты"))
+            .accessibilityValue("\(count)")
+            .accessibilityIdentifier("food.basket")
+            if count > 0 {
                 Button(action: review) {
-                    Text("\(count)")
-                        .expFont(.headline)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.45)
-                        .frame(maxWidth: 32, maxHeight: 32)
-                        .foregroundStyle(.primary)
-                        .opacity(confirming ? 0 : 1)
-                        .overlay {
-                            ExpSymbol("checkmark", size: 19, weight: .bold)
-                                .foregroundStyle(.white)
-                                .scaleEffect(reduceMotion || confirming ? 1 : 0.85)
-                                .opacity(confirming ? 1 : 0)
-                        }
-                        .frame(width: 44, height: 44)
-                        .background(ExpCalcStyle.green.opacity(confirming ? 1 : 0), in: Circle())
-                        .contentShape(Circle())
+                    ZStack {
+                        // Move the entire value, including unchanged digits such as 0 → 110.
+                        Text(displayedCalories ?? calories)
+                            .expFont(.subheadline, weight: .semibold)
+                            .monospacedDigit()
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .id(displayedCalories ?? calories)
+                            .transition(reduceMotion ? .identity : .asymmetric(
+                                insertion: .move(edge: .bottom),
+                                removal: .move(edge: .top)
+                            ))
+                    }
+                    .clipped()
+                    .foregroundStyle(confirming ? Color.white : Color.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .frame(minWidth: 62, minHeight: 44)
+                    .background(ExpCalcStyle.green.opacity(confirming ? 1 : 0), in: Capsule())
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel("Выбранные продукты")
-                .accessibilityValue("\(count)")
-                .accessibilityIdentifier("food.basket")
-                if count > 0 {
-                    Button(action: review) {
-                        ZStack {
-                            // Move the entire value, including unchanged digits such as 0 → 110.
-                            Text(displayedCalories ?? calories)
-                                .expFont(.subheadline, weight: .semibold)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.55)
-                                .frame(width: 50, height: 32)
-                                .id(displayedCalories ?? calories)
-                                .transition(reduceMotion ? .identity : .asymmetric(
-                                    insertion: .move(edge: .bottom),
-                                    removal: .move(edge: .top)
-                                ))
-                        }
-                            .clipped()
-                            .foregroundStyle(confirming ? Color.white : Color.primary)
-                            .frame(width: 62, height: 44)
-                            .clipShape(Capsule())
-                            .background(ExpCalcStyle.green.opacity(confirming ? 1 : 0), in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                    .accessibilityLabel("Калорий в выбранных продуктах")
-                    .accessibilityValue("\(calories) ккал")
-                    .accessibilityIdentifier("food.basket.calories")
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .accessibilityLabel(L("Калорий в выбранных продуктах"))
+                .accessibilityValue(L("%@ ккал", calories))
+                .accessibilityIdentifier("food.basket.calories")
+            }
+        }
+    }
+
+    private var mealMenu: some View {
+        Menu {
+            Picker(L("Приём пищи"), selection: $meal) {
+                ForEach(MealType.allCases, id: \.self) { value in
+                    Text(value.title).tag(value)
                 }
             }
-            .frame(minWidth: centered ? 104 : nil, alignment: .leading)
-            Spacer(minLength: 0)
-            Menu {
-                Picker("Приём пищи", selection: $meal) {
-                    ForEach(MealType.allCases, id: \.self) { value in
-                        Text(value.title).tag(value)
-                    }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(meal.title).expFont(.title3, weight: .semibold)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                    ExpSymbol("chevron.down", size: 12, weight: .semibold)
-                }
-                .frame(minHeight: 44)
+        } label: {
+            HStack(spacing: 6) {
+                Text(meal.title).expFont(.title3, weight: .semibold)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                ExpSymbol("chevron.down", size: 12, weight: .semibold)
             }
-            .fixedSize(horizontal: centered, vertical: false)
-            .tint(.primary)
-            .accessibilityIdentifier("food.mealMenu")
-            Spacer(minLength: 0)
-            Group {
-                if saving {
-                    ProgressView().frame(height: 44)
-                } else {
-                    Button(action: finish) {
-                        HStack(spacing: 5) {
-                            ExpSymbol("checkmark", size: 15, weight: .semibold)
-                            Text("Готово")
-                                .expFont(.subheadline, weight: .semibold)
-                                .lineLimit(1).minimumScaleFactor(0.65)
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .frame(width: centered ? 104 : 84, height: 44)
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.tint(ExpCalcStyle.green).interactive(), in: .capsule)
-                    .accessibilityLabel("Готово")
-                    .accessibilityHint(count == 0 ? "Завершить" : "Сохранить в дневник")
-                    .accessibilityIdentifier("food.finish")
+            .frame(minHeight: 44)
+        }
+        .tint(.primary)
+        .accessibilityLabel(meal.title)
+        .accessibilityHint(L("Приём пищи"))
+        .accessibilityIdentifier("food.mealMenu")
+    }
+
+    @ViewBuilder
+    private func finishButton(centered: Bool = false) -> some View {
+        if saving {
+            ProgressView().frame(minWidth: 44, minHeight: 44)
+        } else {
+            Button(action: finish) {
+                HStack(spacing: 5) {
+                    ExpSymbol("checkmark", size: 15, weight: .semibold)
+                    Text(L("Готово"))
+                        .expFont(.subheadline, weight: .semibold)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .foregroundStyle(.white)
+                .padding(.horizontal, large ? 14 : 8)
+                .padding(.vertical, 6)
+                .frame(minWidth: centered ? 104 : 84, minHeight: 44)
+                .contentShape(Capsule())
             }
-            .frame(width: centered ? (count > 0 ? 112 : 104) : 84, alignment: .trailing)
+            .buttonStyle(.plain)
+            .glassEffect(.regular.tint(ExpCalcStyle.green).interactive(), in: .capsule)
+            .accessibilityLabel(L("Готово"))
+            .accessibilityHint(count == 0 ? L("Завершить") : L("Сохранить в дневник"))
+            .accessibilityIdentifier("food.finish")
         }
     }
 }

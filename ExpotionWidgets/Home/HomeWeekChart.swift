@@ -11,14 +11,18 @@ struct HomeWeekChart: View {
         return VStack(spacing: 3) {
             Divider()
             HStack {
-                Text("За 7 дней").fontWeight(.semibold)
+                Text(L("За 7 дней")).fontWeight(.semibold)
                 Spacer()
                 if logged.isEmpty {
-                    Text("Нет записей").foregroundStyle(.secondary)
+                    Text(L("Нет записей")).foregroundStyle(.secondary)
                 } else {
-                    Text("В среднем \(WidgetFormat.integer(logged.reduce(0, +) / Double(logged.count))) ккал").foregroundStyle(.secondary)
+                    let average = WidgetFormat.integer(logged.reduce(0, +) / Double(logged.count))
+                    WidgetLabel(L("В среднем %@ ккал", average), compact: L("%@ ккал", average))
+                        .foregroundStyle(.secondary)
                 }
-            }.font(.system(size: 12))
+            }
+            .widgetFont(12, upTo: 16)
+            .accessibilityElement(children: .combine)
             HStack(spacing: 8) {
                 ForEach(week.indices, id: \.self) { i in
                     let value = week[i]
@@ -29,9 +33,10 @@ struct HomeWeekChart: View {
                                 .frame(width: geo.size.width * 0.7, height: max(2, geo.size.height * (value ?? 0) / maxValue))
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         }
-                        Text(WidgetFormat.weekday(i, ending: date)).font(.system(size: 10)).foregroundStyle(.secondary)
+                        Text(WidgetFormat.weekday(i, ending: date))
+                            .widgetFont(10, upTo: 13).foregroundStyle(.secondary)
                     }.accessibilityElement(children: .ignore).accessibilityLabel(WidgetFormat.weekday(i, ending: date))
-                        .accessibilityValue(value.map { "\(WidgetFormat.integer($0)) ккал" } ?? "Нет записей")
+                        .accessibilityValue(value.map { L("%@ ккал", WidgetFormat.integer($0)) } ?? L("Нет записей"))
                 }
             }
         }

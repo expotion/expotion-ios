@@ -50,6 +50,8 @@ final class TrackerSmokeTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        // A relaunch must read the same isolated account's cache.
+        app.launchEnvironment["EXPOTION_FIXTURE_USER"] = UUID().uuidString
         app.launch()
         let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Гречка", "150")).firstMatch
         XCTAssertTrue(meal.waitForExistence(timeout: 8))
@@ -83,6 +85,10 @@ final class TrackerSmokeTests: XCTestCase {
         editorName.tap()
         editorName.typeText(name)
         app.buttons["Заполнить через AI"].tap()
+        app.alerts.buttons["Не разрешать"].tap()
+        XCTAssertTrue(app.buttons["Заполнить через AI"].exists)
+        app.buttons["Заполнить через AI"].tap()
+        app.alerts.buttons["Разрешить"].tap()
         let estimate = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Высокая уверенность оценки")).firstMatch
         XCTAssertTrue(estimate.waitForExistence(timeout: 8))
         XCTAssertEqual(app.textFields["Бренд"].value as? String, "QA")
@@ -776,6 +782,47 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testGoalParameterRowsAtLargeText() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-expcalcSmokeTest", "-expcalcGoalSetupTest", "-expcalc.proMode", "NO",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"
+        ]
+        app.launch()
+        let calculate = app.buttons["goals.calculate"]
+        XCTAssertTrue(calculate.waitForExistence(timeout: 8))
+        if !calculate.isHittable { app.swipeUp() }
+        calculate.tap()
+        let toggle = app.switches["goals.knowsMaintenance"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "GoalParametersLargeText"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        // Tap the unit, the title and the space above the value without closing the keyboard.
+        let taps: [(String, String, CGFloat, CGFloat)] = [
+            ("height", "183", app.frame.width - 46, 0),
+            ("age", "29", 50, 0),
+            ("weight", "104", app.frame.width - 88, -19)
+        ]
+        for (id, text, x, dy) in taps {
+            let field = app.textFields["goals." + id]
+            XCTAssertTrue(field.waitForExistence(timeout: 3))
+            let previous = field.value as? String ?? ""
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+                .withOffset(CGVector(dx: x - field.frame.minX, dy: dy)).tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
+            if !previous.isEmpty && previous != field.placeholderValue {
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count))
+            }
+            field.typeText(text)
+            XCTAssertEqual(field.value as? String, text)
+        }
+    }
+
+    @MainActor
     func testCalculatedGoalOnboarding() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -812,7 +859,9 @@ final class TrackerSmokeTests: XCTestCase {
         goal.tap()
         let parameters = app.buttons["goals.parameters"]
         XCTAssertTrue(parameters.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.sliders["goals.speed"].exists)
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["goals.target"].value as? String, "95")
+        if !parameters.isHittable { app.swipeUp() }
         parameters.tap()
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         if !next.isHittable { app.swipeUp() }
@@ -1074,6 +1123,39 @@ final class TrackerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testSearchPortionPrefill() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-expcalcSmokeTest", "-expcalc.proMode", "YES"]
+        app.launch()
+        app.buttons["tracker.search"].tap()
+        let field = app.textFields["foodSearch"]
+        assertSearchAboveKeyboard(field, in: app)
+        let result = app.buttons["food.result.buckwheat"]
+        func checkPreview(_ weight: String, _ calories: String) {
+            let predicate = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", weight, calories)
+            expectation(for: predicate, evaluatedWith: result)
+            waitForExpectations(timeout: 5)
+        }
+        field.typeText("grech 200")
+        checkPreview("200 г", "220 ккал")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        checkPreview("100 г", "110 ккал")
+        field.typeText("200")
+        checkPreview("200 г", "220 ккал")
+        let quick = app.buttons["food.quick.buckwheat"]
+        XCTAssertTrue(quick.waitForExistence(timeout: 5))
+        quick.tap()
+        let input = app.textFields["food.quick.amount"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertEqual(input.value as? String, "200")
+        app.buttons["food.result.buckwheat"].tap()
+        let amount = app.textFields["foodAmount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertEqual(amount.value as? String, "200")
+    }
+
+    @MainActor
     func testStandardMealBasket() {
         checkMealBasket(expert: false)
     }
@@ -1114,6 +1196,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertTrue(microphone.isHittable)
         // XCTest can choose a corner of the rectangular frame outside the circular hit area.
         microphone.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.buttons["ai.allow"].tap()
         XCTAssertTrue(app.staticTexts["Запись голосом"].waitForExistence(timeout: 5))
         app.buttons["Закрыть"].firstMatch.tap()
         XCTAssertTrue(basket.waitForExistence(timeout: 5))
@@ -1268,6 +1351,7 @@ final class TrackerSmokeTests: XCTestCase {
         XCTAssertLessThan(diaryTab.frame.midY, openSearch.frame.midY)
 
         app.buttons["tracker.voice"].tap()
+        app.buttons["ai.allow"].tap()
         XCTAssertTrue(app.staticTexts["Запись голосом"].waitForExistence(timeout: 8))
         // Voice recording starts automatically when microphone permission is available.
         let recordingControl = app.buttons.matching(NSPredicate(

@@ -2,33 +2,33 @@ import ExpotionDesign
 @preconcurrency import AVFoundation
 import SwiftUI
 
-struct VoiceCaptureView: View {
+struct VoiceCaptureView<Content: View>: View {
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var model: VoiceCaptureModel
 
     let meter: VoiceLightMeter
+    private let content: (VoiceCaptureNotice?) -> Content
 
     init(meter: VoiceLightMeter, onTranscript: @escaping @MainActor (String, String, Bool) -> Void,
-         onRecording: @escaping @MainActor (Data?) async throws -> Void) {
+         onRecording: @escaping @MainActor (Data?) async throws -> Void,
+         @ViewBuilder content: @escaping (VoiceCaptureNotice?) -> Content) {
         self.meter = meter
+        self.content = content
         _model = State(initialValue: VoiceCaptureModel(onTranscript: onTranscript, onRecording: onRecording))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            if let errorMessage = model.errorMessage {
-                Label(errorMessage, fixedSymbol: "exclamationmark.circle", size: 15)
-                    .expFont(.footnote)
-                    .foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if model.needsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
-                Button("Открыть настройки") { openURL(url) }
-                    .buttonStyle(.glass)
-                    .tint(.primary)
-            }
+            content(model.errorMessage.map { VoiceCaptureNotice(message: $0, needsSettings: model.needsSettings) })
             recorderBar
+        }
+        .accessibilityAction(.magicTap) {
+            if model.startedAt != nil {
+                model.finishRecording()
+            } else if model.upload == nil, model.pendingAudio != nil {
+                model.togglePlayback()
+            }
         }
         .onAppear { model.appear(isBackground: scenePhase == .background) }
         .onDisappear { model.disappear() }
@@ -52,32 +52,38 @@ struct VoiceCaptureView: View {
                     capsule {
                         ProgressView()
                             .frame(maxWidth: .infinity)
-                            .accessibilityLabel("Выделяем продукты")
+                            .accessibilityLabel(L("Выделяем продукты"))
                     }
                 } else if let startedAt = model.startedAt {
-                    roundButton("Удалить запись", icon: "trash", action: model.discardRecording)
+                    roundButton(L("Удалить запись"), icon: "trash", action: model.discardRecording)
                     capsule {
                         TimelineView(.periodic(from: startedAt, by: 1)) { context in
                             HStack(spacing: 9) {
                                 Circle().fill(.red).frame(width: 7, height: 7)
                                 duration(context.date.timeIntervalSince(startedAt))
-                                VoiceWaveform(levels: Array(model.samples.suffix(VoicePolicy.waveformBars)), tint: ExpCalcStyle.green)
+                                if !typeSize.isAccessibilitySize {
+                                    VoiceWaveform(levels: Array(model.samples.suffix(VoicePolicy.waveformBars)), tint: ExpCalcStyle.green)
+                                }
                             }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("Идёт запись")
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(L("Идёт запись"))
+                            .accessibilityValue(durationText(context.date.timeIntervalSince(startedAt)))
+                            .accessibilityAddTraits(.updatesFrequently)
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    roundButton("Остановить запись", icon: "stop.fill", tint: .red, action: model.finishRecording)
+                    roundButton(L("Остановить запись"), icon: "stop.fill", tint: .red, action: model.finishRecording)
                 } else if model.hasPendingRecording {
-                    roundButton("Удалить запись", icon: "trash", action: model.discardRecording)
+                    roundButton(L("Удалить запись"), icon: "trash", action: model.discardRecording)
                     if model.pendingAudio != nil {
                         capsule {
                             Button(action: model.togglePlayback) {
                                 HStack(spacing: 8) {
                                     Image(systemName: model.playback == nil ? "play.fill" : "pause.fill")
                                         .font(.system(size: 16, weight: .semibold))
-                                    VoiceWaveform(levels: previewSamples, tint: ExpCalcStyle.green)
+                                    if !typeSize.isAccessibilitySize {
+                                        VoiceWaveform(levels: previewSamples, tint: ExpCalcStyle.green)
+                                    }
                                     duration(model.recordedDuration)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -85,25 +91,30 @@ struct VoiceCaptureView: View {
                             }
                             .foregroundStyle(.primary)
                             .buttonStyle(.plain)
-                            .accessibilityLabel(model.playback == nil ? "Прослушать запись" : "Приостановить воспроизведение")
+                            .accessibilityLabel(model.playback == nil ? L("Прослушать запись") : L("Приостановить воспроизведение"))
+                            .accessibilityValue(durationText(model.recordedDuration))
                         }
                     } else {
                         Spacer(minLength: 0)
                     }
-                    roundButton("Повторить разбор", icon: "arrow.clockwise", tint: ExpCalcStyle.green, action: model.sendRecording)
+                    roundButton(L("Повторить разбор"), icon: "arrow.clockwise", tint: ExpCalcStyle.green, action: model.sendRecording)
                 } else {
                     capsule {
                         Button(action: model.requestRecording) {
-                            Text(model.isRequestingPermission ? "Подключаем микрофон…" : "Назови продукты и количество")
+                            Text(recordPrompt)
                                 .expFont(.subheadline)
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.vertical, 6)
                                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(model.isRequestingPermission)
+                        .accessibilityHidden(!model.isRequestingPermission)
                     }
-                    roundButton("Начать запись", icon: "mic.fill", tint: ExpCalcStyle.green, action: model.requestRecording)
+                    roundButton(L("Начать запись"), icon: "mic.fill", tint: ExpCalcStyle.green, action: model.requestRecording)
+                        .accessibilityHint(L("Назови продукты и количество"))
                         .onLongPressGesture(minimumDuration: 0.18, maximumDistance: 38) {
                             model.requestRecording()
                         }
@@ -130,8 +141,17 @@ struct VoiceCaptureView: View {
         }
     }
 
+    private var recordPrompt: String {
+        if model.isRequestingPermission { return L("Подключаем микрофон…") }
+        return typeSize.isAccessibilitySize ? L("Начать запись") : L("Назови продукты и количество")
+    }
+
+    private func durationText(_ seconds: TimeInterval) -> String {
+        Duration.seconds(max(0, Int(seconds))).formatted(.time(pattern: .minuteSecond))
+    }
+
     private func duration(_ seconds: TimeInterval) -> some View {
-        Text(Duration.seconds(max(0, Int(seconds))).formatted(.time(pattern: .minuteSecond)))
+        Text(durationText(seconds))
             .expFont(.footnote, weight: .medium)
             .monospacedDigit()
             .fixedSize()
@@ -141,7 +161,7 @@ struct VoiceCaptureView: View {
         content()
             .padding(.horizontal, 13)
             .frame(minHeight: 48)
-            .glassEffect(.regular, in: .capsule)
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
     }
 
     private func roundButton(
@@ -159,6 +179,34 @@ struct VoiceCaptureView: View {
         .accessibilityLabel(title)
     }
 
+}
+
+struct VoiceCaptureNotice: View {
+    let message: String
+    let needsSettings: Bool
+    @Environment(\.openURL) private var openURL
+    @AccessibilityFocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Label(message, fixedSymbol: "exclamationmark.circle", size: 15)
+                .expFont(.footnote)
+                .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityFocused($focused)
+                .onChange(of: message, initial: true) { _, _ in focused = true }
+            if needsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
+                Button { openURL(url) } label: {
+                    Text(L("Открыть настройки"))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.glass)
+                .tint(.primary)
+            }
+        }
+    }
 }
 
 private struct VoiceWaveform: View {

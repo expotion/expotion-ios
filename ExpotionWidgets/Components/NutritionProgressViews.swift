@@ -17,57 +17,69 @@ struct CalorieRing: View {
                 track: .primary.opacity(0.16),
                 baseStyle: compact ? Color.primary.opacity(progress.widgetOpacity(compact: compact)) : .green
             )
-            VStack(spacing: compact ? 1 : 3) {
+            VStack(spacing: compact ? 1 : 2) {
                 Text(diaryPercent(progress.ratio))
-                    .font(.system(size: compact ? 11 : 21, weight: .semibold))
+                    .widgetFont(compact ? 11 : 21, upTo: compact ? 13 : 25, weight: .semibold)
                 Text(WidgetFormat.integer(nutrition.calories))
-                    .font(.system(size: compact ? 9 : 14, weight: .medium))
+                    .widgetFont(compact ? 9 : 14, upTo: compact ? 12 : 18, weight: .medium)
             }
             .monospacedDigit()
             .lineLimit(1)
-            .minimumScaleFactor(0.55)
-            .padding(.horizontal, compact ? 7 : 13)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, compact ? 6 : 10)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Калории")
+        .accessibilityLabel(L("Калории"))
         .accessibilityValue(
-            "\(diaryPercent(progress.ratio)) от дневной цели, \(WidgetFormat.integer(nutrition.calories)) из \(WidgetFormat.integer(nutrition.calorieGoal)) ккал"
+            L("%@ от дневной цели, %@ из %@ ккал", diaryPercent(progress.ratio), WidgetFormat.integer(nutrition.calories), WidgetFormat.integer(nutrition.calorieGoal))
         )
     }
 }
 
 private struct MacroBar: View {
-    let label: String
     let name: String
     let value: Double
     let goal: Double
     let mode: NutritionGoalMode
     let color: Color
-    let compact: Bool
+    let style: WidgetMacros.Style
+
+    private var compact: Bool { style == .lockScreen }
 
     var body: some View {
         let progress = NutritionProgress(value: value, goal: goal, mode: mode)
-        VStack(spacing: compact ? 1 : 3) {
-            HStack(spacing: 2) {
-                Text(label)
-                    .fontWeight(.semibold)
-                Spacer(minLength: 2)
-                Text("\(WidgetFormat.integer(value)) / \(WidgetFormat.integer(goal))")
-                    .monospacedDigit()
+        let actual = WidgetFormat.integer(value)
+        let target = WidgetFormat.integer(goal)
+        let abbreviation = String(name.prefix(1))
+        VStack(spacing: style == .activity ? 3 : 1) {
+            ViewThatFits(in: .horizontal) {
+                if style == .home {
+                    reading(name, "\(actual) / \(target)")
+                }
+                reading(abbreviation, "\(actual) / \(target)")
+                reading(abbreviation, "\(actual)/\(target)")
+                reading(abbreviation, actual).minimumScaleFactor(0.75)
             }
-            .font(.system(size: compact ? 9 : 12))
+            .widgetFont(compact ? 9 : 12, upTo: compact ? 12 : (style == .home ? 17 : 21))
             .lineLimit(1)
-            .minimumScaleFactor(0.6)
             NutritionProgressBar(
                 progress: progress,
                 color: color.opacity(progress.widgetOpacity(compact: compact)),
                 track: .primary.opacity(0.14),
-                height: compact ? 2 : 4
+                height: compact ? 2 : (style == .home ? 3 : 4)
             )
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
-        .accessibilityValue("\(WidgetFormat.integer(value)) из \(WidgetFormat.integer(goal)) г")
+        .accessibilityValue(L("%@ из %@ г", actual, target))
+    }
+
+    private func reading(_ title: String, _ amount: String) -> some View {
+        HStack(spacing: 0) {
+            Text(title).fontWeight(.semibold).fixedSize()
+            Spacer(minLength: 3)
+            Text(amount).monospacedDigit()
+        }
     }
 }
 
@@ -85,16 +97,14 @@ struct WidgetMacros: View {
 
     var body: some View {
         VStack(spacing: spacing) {
-            bar("Белки", nutrition.protein, nutrition.proteinGoal, style == .home ? .green : .blue)
-            bar("Жиры", nutrition.fat, nutrition.fatGoal, .orange)
-            bar("Углеводы", nutrition.carbs, nutrition.carbGoal, .purple)
+            bar(L("Белки"), nutrition.protein, nutrition.proteinGoal, style == .home ? .green : .blue)
+            bar(L("Жиры"), nutrition.fat, nutrition.fatGoal, .orange)
+            bar(L("Углеводы"), nutrition.carbs, nutrition.carbGoal, .purple)
         }
     }
 
     private func bar(_ name: String, _ amount: Double, _ goal: Double, _ color: Color) -> some View {
-        let compact = style == .lockScreen
-        return MacroBar(label: style == .home ? name : String(name.prefix(1)), name: name,
-                        value: amount, goal: goal, mode: nutrition.goalMode,
-                        color: compact ? .primary : color, compact: compact)
+        MacroBar(name: name, value: amount, goal: goal, mode: nutrition.goalMode,
+                 color: style == .lockScreen ? .primary : color, style: style)
     }
 }

@@ -24,8 +24,8 @@ enum MealEntryError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingProduct: "Не удалось открыть продукт из каталога."
-        case .emptyRecording: "В записи не нашлось продуктов. Назови, что съел и сколько."
+        case .missingProduct: L("Не удалось открыть продукт из каталога.")
+        case .emptyRecording: L("В записи не нашлось продуктов. Назови, что съел и сколько.")
         }
     }
 }

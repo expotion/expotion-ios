@@ -5,14 +5,14 @@ struct DiarySummaryView: View {
     let entries: [Entry]
     let goals: Goals
     let editGoals: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.expUsesLargeLayout) private var large
 
     var body: some View {
         let calories = total(\.caloriesPer100g)
         let progress = NutritionProgress(value: calories, goal: goals.cal, mode: goals.goalMode)
         VStack(alignment: .leading, spacing: 18) {
             // The ring must not move to a new row when the calorie digits change.
-            if typeSize.isAccessibilitySize {
+            if large {
                 VStack(alignment: .leading, spacing: 12) {
                     calorieTotal(calories)
                     ring(progress)
@@ -25,13 +25,16 @@ struct DiarySummaryView: View {
                 }
             }
             Divider()
-            if typeSize.isAccessibilitySize {
+            if large {
                 VStack(alignment: .leading, spacing: 12) { macros }
             } else {
-                HStack(alignment: .top, spacing: 10) { macros }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 10) { macros }
+                    VStack(alignment: .leading, spacing: 12) { macros }
+                }
             }
             if entries.contains(where: { $0.product.hasInvalidDiaryNutrition }) {
-                Text("Некорректные значения КБЖУ исключены из итогов")
+                Text(L("Некорректные значения КБЖУ исключены из итогов"))
                     .expFont(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -39,54 +42,82 @@ struct DiarySummaryView: View {
         .expCard(padding: ExpCalcStyle.diaryCardContentInset)
     }
 
-    private func calorieTotal(_ calories: Double) -> some View {
+    @ViewBuilder private func calorieTotal(_ calories: Double) -> some View {
+        let target = L("Цель: %@ ккал", format(goals.cal, 0))
+        let value = format(calories, 0)
         VStack(alignment: .leading, spacing: 4) {
             Button(action: editGoals) {
-                Label("Цель: \(format(goals.cal, 0)) ккал", fixedSymbol: "pencil", size: 14)
+                Label(target, fixedSymbol: "pencil", size: 14)
                     .expFont(.caption, weight: .medium)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(0.75)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, large ? 12 : 10)
+                    .padding(.vertical, large ? 8 : 5)
+                    .frame(minHeight: large ? ExpCalcStyle.minimumTapSize : ExpCalcStyle.dayControlSize)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.glass)
-            .tint(.primary)
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: ExpCalcStyle.mediumCardRadius))
+            .accessibilityLabel(target)
+            .accessibilityHint(L("Изменить калории"))
             .accessibilityIdentifier("diary.calorieGoal")
-            Text(format(calories, 0)).expFont(.calorieTotal, weight: .semibold)
-                .monospacedDigit().tracking(-1.5).lineLimit(1).minimumScaleFactor(0.55)
-            Text("из \(format(goals.cal, 0)) · осталось \(format(max(0, goals.cal - calories), 0))")
+            ViewThatFits(in: .horizontal) {
+                Text(value).expFont(.calorieTotal, weight: .semibold).tracking(-1.5).fixedSize()
+                Text(value).expFont(.largeTitle, weight: .semibold).fixedSize()
+                Text(value).expFont(.title2, weight: .semibold).fixedSize(horizontal: false, vertical: true)
+            }
+            .monospacedDigit()
+            .accessibilityValue(L("ккал"))
+            Text(L("из %@ · осталось %@", format(goals.cal, 0), format(max(0, goals.cal - calories), 0)))
                 .expFont(.footnote).foregroundStyle(.secondary)
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                .minimumScaleFactor(0.75)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func ring(_ progress: NutritionProgress) -> some View {
-        ZStack {
-            CalorieProgressRing(
-                progress: progress,
-                width: 11,
-                track: .primary.opacity(0.08),
-                baseStyle: ExpCalcStyle.greenGradient
-            )
-            Text(diaryPercent(progress.ratio))
-                .expFont(.headline).monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.55)
-                .padding(.horizontal, 14)
+    @ViewBuilder private func ring(_ progress: NutritionProgress) -> some View {
+        let circle = CalorieProgressRing(
+            progress: progress,
+            width: large ? 8 : 11,
+            track: .primary.opacity(0.08),
+            baseStyle: ExpCalcStyle.greenGradient
+        )
+        let value = Text(diaryPercent(progress.ratio)).expFont(.headline).monospacedDigit()
+        Group {
+            if large {
+                // Put the percentage outside the circle so the type can grow independently.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        circle.frame(width: 68, height: 68)
+                        value.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        circle.frame(width: 68, height: 68)
+                        value.fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } else {
+                ZStack {
+                    circle
+                    value.lineLimit(1).minimumScaleFactor(0.55).padding(.horizontal, 14)
+                }
+                .frame(width: 110, height: 110)
+            }
         }
-        .frame(width: 110, height: 110)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Дневная цель по калориям")
+        .accessibilityLabel(L("Дневная цель по калориям"))
         .accessibilityIdentifier("diary.calorieRing")
         .accessibilityValue(diaryPercent(progress.ratio))
     }
 
     @ViewBuilder private var macros: some View {
-        macro("Белки", icon: "MacroProtein", total(\.proteinPer100g), goals.prot, ExpCalcStyle.green)
-        macro("Жиры", icon: "MacroFat", total(\.fatPer100g), goals.fat, ExpCalcStyle.orange)
-        macro("Углеводы", icon: "MacroCarbs", total(\.carbsPer100g), goals.carb, ExpCalcStyle.purple)
+        macro(L("Белки"), icon: "MacroProtein", total(\.proteinPer100g), goals.prot, ExpCalcStyle.green)
+        macro(L("Жиры"), icon: "MacroFat", total(\.fatPer100g), goals.fat, ExpCalcStyle.orange)
+        macro(L("Углеводы"), icon: "MacroCarbs", total(\.carbsPer100g), goals.carb, ExpCalcStyle.purple)
     }
 
-    private func macro(_ name: String, icon: String, _ value: Double, _ goal: Double, _ color: Color) -> some View {
+    @ViewBuilder private func macro(_ name: String, icon: String, _ value: Double, _ goal: Double, _ color: Color) -> some View {
+        let amount = format(value, 1)
+        let target = format(goal, 0)
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
                 Image(icon)
@@ -95,25 +126,25 @@ struct DiarySummaryView: View {
                     .frame(width: 18, height: 18)
                     .accessibilityHidden(true)
                 Text(name).expFont(.caption).foregroundStyle(.secondary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(format(value, 1))
+                Text(amount)
                     .expFont(.title3, weight: .semibold)
                     .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Text("г").expFont(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(L("г")).expFont(.caption).foregroundStyle(.secondary).fixedSize()
             }
             NutritionProgressBar(
                 progress: NutritionProgress(value: value, goal: goal, mode: goals.goalMode),
                 color: color, track: Color.primary.opacity(0.06), height: 6.8
             )
-            Text("из \(format(goal, 0)) г").expFont(.caption2).foregroundStyle(.secondary)
+            Text(L("из %@ г", target)).expFont(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(L("%@ из %@ г", amount, target))
     }
 
     private func total(_ field: KeyPath<Product, Double?>) -> Double {

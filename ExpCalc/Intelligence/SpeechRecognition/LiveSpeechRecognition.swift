@@ -8,7 +8,8 @@ enum LiveSpeechRecognition {
     ) async {
         // Audio keeps arriving while the model is prepared. The stream retains the start
         // of the utterance and the fallback recording is independent of recognition.
-        var recognizer = try? await TinyASRSession.prepare(language: "ru")
+        let language = appUsesEnglish ? "en" : "ru"
+        var recognizer = try? await TinyASRSession.prepare(language: language)
         var previousText = ""
         var previousCommitted = ""
         for await samples in frames {

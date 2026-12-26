@@ -8,6 +8,7 @@ struct RoutedHTTPTransport: HTTPTransport {
     let session: HTTPSession
 
     func data(for input: APIRequest) async throws -> Data {
+        guard !session.isLocalOnly else { throw APIError.noReadyRoute }
         @Sendable func request(_ origin: URL) async throws -> Data {
             try await session.execute(input, at: origin)
         }
