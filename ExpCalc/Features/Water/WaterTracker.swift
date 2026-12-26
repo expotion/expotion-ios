@@ -274,13 +274,16 @@ struct WaterTracker: View {
             .foregroundStyle(.secondary)
 
         return VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Label(title, fixedSymbol: "drop.fill", size: 16)
+            HStack(spacing: 8) {
+                ExpSymbol("drop.fill", size: 16)
+                    .foregroundStyle(.blue)
+                    .accessibilityHidden(true)
+                Text(title)
                     .expFont(.subheadline, weight: .semibold)
                     .foregroundStyle(.blue)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if showsChevron {
-                    Spacer(minLength: 8)
                     ExpSymbol("chevron.right", size: 15, weight: .semibold)
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
