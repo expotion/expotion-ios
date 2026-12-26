@@ -258,10 +258,12 @@ final class VoiceMealEditorModel {
         chosenMeal = meal
         var collected: [MealBasket.Item] = []
         for row in pendingRows {
+            guard !Task.isCancelled else { return .pending }
             guard let index = rows.firstIndex(where: { $0.id == row.id }), let weight = row.weight, let selected = row.product else { continue }
             rows[index].error = nil
             do {
                 let product = try await writer.resolve(product: selected)
+                guard !Task.isCancelled else { return .pending }
                 rows[index].product = product
                 let example = row.voiceInputID.flatMap { examplesByInput[$0] }
                 if collecting {
@@ -271,10 +273,11 @@ final class VoiceMealEditorModel {
                 }
                 let entryID = try await writer.record(product: product, grams: weight, day: day, meal: meal, sampleID: row.sampleID)
                 rows[index].entryID = entryID
+                guard !Task.isCancelled else { return .pending }
                 corrections.record(example, product: product, grams: weight)
                 inputCounter.record(voiceInputID: row.voiceInputID)
             } catch {
-                guard !ConnectionRegion.needsCheck(error) else { return .pending }
+                guard !Task.isCancelled, !ConnectionRegion.needsCheck(error) else { return .pending }
                 rows[index].error = ConnectionRegion.inlineMessage(for: error)
             }
         }

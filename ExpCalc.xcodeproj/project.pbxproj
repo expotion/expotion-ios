@@ -13,6 +13,8 @@
 		D30000000000000000000001 /* ExpotionDomain in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000001 /* ExpotionDomain */; };
 		D30000000000000000000002 /* ExpotionDomain in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000002 /* ExpotionDomain */; };
 		D30000000000000000000003 /* ExpotionDesign in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000003 /* ExpotionDesign */; };
+		F10000000000000000000001 /* ExpotionWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* ExpotionWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		F10000000000000000000010 /* Expotion.icon in Resources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000000F /* Expotion.icon */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -37,6 +39,13 @@
 			remoteGlobalIDString = E00000000000000000000014;
 			remoteInfo = ExpotionWidgets;
 		};
+		F10000000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E00000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F10000000000000000000004;
+			remoteInfo = ExpotionWatch;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -51,6 +60,17 @@
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F10000000000000000000006 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				F10000000000000000000001 /* ExpotionWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -58,6 +78,8 @@
 		E00000000000000000000026 /* ExpCalcTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ExpCalcTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E00000000000000000000028 /* ExpCalcUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ExpCalcUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E00000000000000000000029 /* ExpotionWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ExpotionWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F10000000000000000000002 /* ExpotionWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ExpotionWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F1000000000000000000000F /* Expotion.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = ExpCalc/Expotion.icon; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -89,6 +111,16 @@
 		E0000000000000000000002C /* Configuration */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Configuration;
+			sourceTree = "<group>";
+		};
+		F10000000000000000000007 /* ExpotionWatch */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ExpotionWatch;
+			sourceTree = "<group>";
+		};
+		F10000000000000000000008 /* WatchLink */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WatchLink;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -127,6 +159,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F1000000000000000000000A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -137,6 +176,9 @@
 				E00000000000000000000025 /* ExpCalcTests */,
 				E00000000000000000000027 /* ExpCalcUITests */,
 				E0000000000000000000002A /* ExpotionWidgets */,
+				F10000000000000000000007 /* ExpotionWatch */,
+				F10000000000000000000008 /* WatchLink */,
+				F1000000000000000000000F /* Expotion.icon */,
 				E0000000000000000000002B /* Shared */,
 				E0000000000000000000002C /* Configuration */,
 				E00000000000000000000022 /* Products */,
@@ -150,6 +192,7 @@
 				E00000000000000000000026 /* ExpCalcTests.xctest */,
 				E00000000000000000000028 /* ExpCalcUITests.xctest */,
 				E00000000000000000000029 /* ExpotionWidgets.appex */,
+				F10000000000000000000002 /* ExpotionWatch.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -166,14 +209,17 @@
 				E00000000000000000000033 /* Resources */,
 				E00000000000000000000073 /* Bundle tinyasr models */,
 				E00000000000000000000072 /* Embed App Extensions */,
+				F10000000000000000000006 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				E00000000000000000000046 /* PBXTargetDependency */,
+				F10000000000000000000005 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				E00000000000000000000023 /* ExpCalc */,
+				F10000000000000000000008 /* WatchLink */,
 				E0000000000000000000002B /* Shared */,
 			);
 			name = ExpCalc;
@@ -246,6 +292,25 @@
 			productReference = E00000000000000000000029 /* ExpotionWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		F10000000000000000000004 /* ExpotionWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F1000000000000000000000C /* Build configuration list for PBXNativeTarget "ExpotionWatch" */;
+			buildPhases = (
+				F10000000000000000000009 /* Sources */,
+				F1000000000000000000000A /* Frameworks */,
+				F1000000000000000000000B /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				F10000000000000000000007 /* ExpotionWatch */,
+				F10000000000000000000008 /* WatchLink */,
+			);
+			name = ExpotionWatch;
+			productName = ExpotionWatch;
+			productReference = F10000000000000000000002 /* ExpotionWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -300,6 +365,7 @@
 				E00000000000000000000012 /* ExpCalcTests */,
 				E00000000000000000000013 /* ExpCalcUITests */,
 				E00000000000000000000014 /* ExpotionWidgets */,
+				F10000000000000000000004 /* ExpotionWatch */,
 			);
 		};
 /* End PBXProject section */
@@ -330,6 +396,14 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F1000000000000000000000B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F10000000000000000000010 /* Expotion.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -389,6 +463,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F10000000000000000000009 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -406,6 +487,11 @@
 			isa = PBXTargetDependency;
 			target = E00000000000000000000014 /* ExpotionWidgets */;
 			targetProxy = E00000000000000000000045 /* PBXContainerItemProxy */;
+		};
+		F10000000000000000000005 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F10000000000000000000004 /* ExpotionWatch */;
+			targetProxy = F10000000000000000000003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -648,6 +734,52 @@
 			};
 			name = Release;
 		};
+		F1000000000000000000000D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = Expotion;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Y65V6KJ64C;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Expotion Dev";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Для записи еды голосом часы передают речь на ваш iPhone для расшифровки.";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = ru.expcalc.app.dev;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ru.expcalc.app.dev.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		F1000000000000000000000E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = Expotion;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Y65V6KJ64C;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Expotion Dev";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Для записи еды голосом часы передают речь на ваш iPhone для расшифровки.";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = ru.expcalc.app.dev;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ru.expcalc.app.dev.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -692,6 +824,15 @@
 			buildConfigurations = (
 				E00000000000000000000069 /* Debug */,
 				E0000000000000000000006A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F1000000000000000000000C /* Build configuration list for PBXNativeTarget "ExpotionWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F1000000000000000000000D /* Debug */,
+				F1000000000000000000000E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
