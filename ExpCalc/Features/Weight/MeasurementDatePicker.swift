@@ -25,7 +25,13 @@ struct MeasurementDatePicker: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
-                picker.labelsHidden().accessibilityLabel(title)
+                ViewThatFits(in: .horizontal) {
+                    picker.labelsHidden().fixedSize()
+                    // Compact UIDatePicker has an intrinsic single-line width, even in a scroll view.
+                    picker.labelsHidden().dynamicTypeSize(...DynamicTypeSize.xxxLarge).fixedSize()
+                    picker.labelsHidden().dynamicTypeSize(...DynamicTypeSize.large)
+                }
+                .accessibilityLabel(title)
             }
         } else {
             picker

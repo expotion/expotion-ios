@@ -1,5 +1,6 @@
 import ExpotionDesign
 import SwiftUI
+import UIKit
 
 /// The inline navigation bar can't wrap a magnified title. Keep its back
 /// navigation and show the full heading in the scrollable list instead.
@@ -38,19 +39,51 @@ struct SettingsToggle: View {
     @Binding var isOn: Bool
     @Environment(\.expUsesLargeLayout) private var large
 
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.legibilityWeight) private var weight
+    @State private var rowWidth: CGFloat = 0
+
+    // A word split after a single character is harder to read than a taller row.
+    private var needsFullWidth: Bool {
+        guard rowWidth > 0 else { return false }
+        let font = UIFont.systemFont(ofSize: ExpTextStyle.body.size(at: size),
+                                     weight: weight == .bold ? .semibold : .regular)
+        let available = rowWidth - (icon == nil ? 0 : 52) - 78
+        return title.split(whereSeparator: { $0.isWhitespace }).contains {
+            (String($0) as NSString).size(withAttributes: [.font: font]).width > available
+        }
+    }
+
     var body: some View {
         if large {
-            Toggle(isOn: $isOn) {
-                HStack(spacing: 12) {
-                    if let icon { SettingIcon(symbol: icon, color: color) }
-                    Text(title)
-                        .expFont(.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if needsFullWidth {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            if let icon { SettingIcon(symbol: icon, color: color) }
+                            Spacer()
+                            Toggle(title, isOn: $isOn).labelsHidden()
+                        }
+                        Text(title)
+                            .expFont(.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityRepresentation { Toggle(title, isOn: $isOn) }
+                } else {
+                    Toggle(isOn: $isOn) {
+                        HStack(spacing: 12) {
+                            if let icon { SettingIcon(symbol: icon, color: color) }
+                            Text(title)
+                                .expFont(.body)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
                 }
             }
             .padding(.vertical, 6)
             .frame(minHeight: 52)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
             .accessibilityLabel(title)
         } else {
             Toggle(isOn: $isOn) {
