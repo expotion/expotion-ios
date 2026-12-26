@@ -30,8 +30,7 @@ struct SettingsList<Content: View>: View {
     }
 }
 
-/// Give the description the full row width when the icon and the native
-/// switch would leave only a few characters per line.
+/// Keep the native control centred beside a multiline label.
 struct SettingsToggle: View {
     let title: String
     var icon: String? = nil

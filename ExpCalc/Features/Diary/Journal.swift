@@ -237,7 +237,7 @@ private struct TrackerContent: View {
         .tint(ExpCalcStyle.green)
         .overlay(alignment: .bottom) {
             if usesQuickMenu && navigation.showsComposer {
-                TrackerComposer(select: { navigation.selectAction($0, day: model.day, features: features) }) {
+                TrackerComposer(isSearchShortcut: true, select: { navigation.selectAction($0, day: model.day, features: features) }) {
                     Button { navigation.openSearch() } label: {
                         ViewThatFits(in: .horizontal) {
                             if !large {

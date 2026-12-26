@@ -6,6 +6,7 @@ struct TrackerComposer<Field: View>: View {
     @Environment(\.expUsesLargeLayout) private var large
     var identifierPrefix = "tracker"
     var fadesAtKeyboard = false
+    var isSearchShortcut = false
     var showsQuickActions = true
     var createProduct: (() -> Void)? = nil
     var opensMenuOnEntry = false
@@ -23,7 +24,7 @@ struct TrackerComposer<Field: View>: View {
     }
 
     private var needsActionRow: Bool {
-        large && ((showsQuickActions && hasMenuActions) || (features.products && createProduct != nil))
+        large && !isSearchShortcut && ((showsQuickActions && hasMenuActions) || (features.products && createProduct != nil))
     }
 
     var body: some View {

@@ -6,10 +6,16 @@ struct DiaryDateHeader: View {
     @Binding var showCalendar: Bool
     let move: (Int) -> Void
     @Environment(\.expUsesLargeLayout) private var large
-    @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
     private var buttonDiameter: CGFloat { large ? ExpCalcStyle.minimumTapSize : ExpCalcStyle.dayControlSize }
-    private var dateControlHeight: CGFloat { max(buttonDiameter, dateTextHeight) }
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
+
+    private var calendarLabel: some View {
+        HStack(spacing: 6) {
+            ExpSymbol("calendar", size: 14)
+            Text(isToday ? L("Сегодня") : L("Дата")).fixedSize()
+        }
+        .fixedSize()
+    }
 
     var body: some View {
         let dateLayout = large
@@ -37,13 +43,18 @@ struct DiaryDateHeader: View {
             HStack(spacing: 6) {
                 ExpIconButton(title: L("Предыдущий день"), icon: "chevron.left", size: buttonDiameter) { move(-1) }
                 Button { showCalendar = true } label: {
-                    ViewThatFits(in: .horizontal) {
-                        Label(isToday ? L("Сегодня") : L("Дата"), fixedSymbol: "calendar", size: 14)
-                            .fixedSize(horizontal: true, vertical: false)
-                        ExpSymbol("calendar", size: 14)
+                    Group {
+                        if large {
+                            calendarLabel
+                        } else {
+                            ViewThatFits(in: .horizontal) {
+                                calendarLabel
+                                ExpSymbol("calendar", size: 14)
+                            }
+                        }
                     }
                     .padding(.horizontal, 10)
-                    .frame(minWidth: ExpCalcStyle.minimumTapSize, minHeight: dateControlHeight)
+                    .frame(minWidth: ExpCalcStyle.minimumTapSize, minHeight: buttonDiameter)
                     .contentShape(.capsule)
                 }
                 .expFont(.caption, weight: .medium)

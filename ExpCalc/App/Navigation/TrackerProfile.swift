@@ -21,13 +21,14 @@ struct TrackerProfile<Header: View>: View {
     @Environment(\.featureAccess) private var features
     @Environment(\.openURL) private var openURL
     @State private var support = false
+    @Environment(\.expUsesLargeLayout) private var large
     @Environment(RecordDeletionUndo.self) private var deletionUndo
 
     var body: some View {
         NavigationStack(path: $profilePath) {
             profile
                 .navigationTitle(L("Профиль"))
-                .toolbar(isProMode ? .hidden : .visible, for: .navigationBar)
+                .toolbar(isProMode || large ? .hidden : .visible, for: .navigationBar)
                 .navigationDestination(for: ProfileRoute.self) { route in
                     switch route {
                     case .account:
@@ -65,6 +66,14 @@ struct TrackerProfile<Header: View>: View {
 
     private var profile: some View {
         List {
+            if large && !isProMode {
+                Text(L("Профиль"))
+                    .expFont(.title2, weight: .bold)
+                    .accessibilityAddTraits(.isHeader)
+                    .listRowInsets(.init())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             if isProMode {
                 header()
                     .listRowInsets(.init())
@@ -199,9 +208,59 @@ private struct ProfileAccountView: View {
     private var deleting: Bool { account.deleting }
     @State private var failure: String?
     @State private var editing = false
+    @State private var editingSheet = false
     @State private var draft = ""
 
     private var name: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var canSaveName: Bool {
+        !name.isEmpty && name.count <= 40 && name != account.nickname && !account.saving && !deleting
+    }
+
+    private func saveName() {
+        guard canSaveName else { return }
+        let value = name
+        editing = false
+        editingSheet = false
+        Task { await account.save(.name(value)) }
+    }
+
+    private var nicknameEditor: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(L("Никнейм"))
+                    .expFont(.title2, weight: .bold)
+                    .accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextField(L("Никнейм"), text: $draft)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit(saveName)
+                    .expInputSurface()
+                    .accessibilityIdentifier("account.nickname.input")
+                Text(L("От 1 до 40 символов."))
+                    .expFont(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ExpPrimaryButton(title: L("Сохранить"), action: saveName)
+                    .disabled(!canSaveName)
+                    .accessibilityIdentifier("account.nickname.save")
+            }
+            .padding(20)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ExpIconButton(title: L("Отмена"), icon: "xmark") { editingSheet = false }
+                .accessibilityIdentifier("account.nickname.cancel")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 8)
+                .background(ExpCalcStyle.canvas)
+        }
+        .presentationBackground(ExpCalcStyle.canvas)
+        .presentationDetents([.large])
+    }
 
     @ViewBuilder private var deleteAction: some View {
         if deleting {
@@ -227,7 +286,8 @@ private struct ProfileAccountView: View {
                 ProfileIdentityRow(icon: icon, email: email)
                 Button {
                     draft = account.nickname
-                    editing = true
+                    if large { editingSheet = true }
+                    else { editing = true }
                 } label: {
                     ProfileSettingRow(title: L("Изменить никнейм"), icon: "pencil", color: .blue)
                 }
@@ -261,13 +321,10 @@ private struct ProfileAccountView: View {
             if !large { deleteAction }
         }
         .disabled(deleting || account.saving)
+        .sheet(isPresented: $editingSheet) { nicknameEditor }
         .alert(L("Никнейм"), isPresented: $editing) {
             TextField(L("Никнейм"), text: $draft).autocorrectionDisabled()
-            Button(L("Сохранить")) {
-                let value = name
-                editing = false
-                Task { await account.save(.name(value)) }
-            }.disabled(name.isEmpty || name.count > 40 || name == account.nickname)
+            Button(L("Сохранить"), action: saveName).disabled(!canSaveName)
             Button(L("Отмена"), role: .cancel) {}
         } message: { Text(L("От 1 до 40 символов.")) }
         .alert(L("Удалить аккаунт?"), isPresented: $confirmingDeletion) {
@@ -313,7 +370,7 @@ private struct ConsentSettings: View {
                 document(.terms, title: L("Пользовательское соглашение"), icon: "doc.text.fill", color: .blue)
                 document(.privacy, title: L("Политика конфиденциальности"), icon: "lock.fill", color: .indigo)
                 document(.consent, title: L("Согласие на обработку персональных данных"), icon: "hand.raised.fill", color: .teal)
-            } header: { Text(L("Документы")).font(.subheadline) }
+            } header: { Text(L("Документы")).expFont(.subheadline) }
             Section {
                 if let info = account.info {
                     consent(L("Принимаю условия соглашения"), "terms", info.termsAccepted, .terms(!info.termsAccepted))
@@ -324,10 +381,10 @@ private struct ConsentSettings: View {
                 if account.unavailable {
                     Button(L("Повторить загрузку")) { Task { await account.refresh() } }
                 }
-            } header: { Text(L("Мои согласия")).font(.subheadline) }
+            } header: { Text(L("Мои согласия")).expFont(.subheadline) }
             footer: {
                 Text(L("После отзыва согласия мы запросим его снова при следующем входе."))
-                    .font(.footnote)
+                    .expFont(.footnote)
             }
             Section {
                 SettingsToggle(title: L("Обработка с помощью ИИ"), isOn: Binding(
@@ -335,7 +392,7 @@ private struct ConsentSettings: View {
                 ))
                 .accessibilityIdentifier("consent.ai")
             } footer: {
-                Text(AccountSettings.aiDisclosure).font(.footnote)
+                Text(AccountSettings.aiDisclosure).expFont(.footnote)
             }
             Section {
                 SettingsToggle(title: L("Дообучение ИИ"), isOn: Binding(
@@ -349,7 +406,7 @@ private struct ConsentSettings: View {
                     Text(AccountSettings.trainingDisclosure)
                     Text(L("Без согласия голосовой ввод недоступен. Продукты можно добавить вручную."))
                     if let error = account.trainingError { Text(error).foregroundStyle(.red) }
-                }.font(.footnote)
+                }.expFont(.footnote)
             }
             .task { _ = await account.checkTraining() }
             if showsAnalytics, account.info?.personalDataAccepted == true || account.analyticsEnabled {
@@ -359,7 +416,7 @@ private struct ConsentSettings: View {
                     ))
                 } footer: {
                     Text(L("Яндекс AppMetrica получает технические данные устройства, статистику сеансов и способ ввода еды. Дневник и записи голоса не передаются."))
-                        .font(.footnote)
+                        .expFont(.footnote)
                 }
             }
         }
@@ -404,16 +461,16 @@ struct ProfileSettingRow: View {
     var body: some View {
         Group {
             if large {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        SettingIcon(symbol: icon, color: color)
-                        Spacer()
-                        indicator
+                HStack(spacing: 10) {
+                    SettingIcon(symbol: icon, color: color)
+                    VStack(alignment: .leading, spacing: 4) {
+                        name.expFont(.body)
+                        if let status {
+                            Text(status).expFont(.footnote).foregroundStyle(.secondary)
+                        }
                     }
-                    name
-                    if let status {
-                        Text(status).foregroundStyle(.secondary)
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    indicator
                 }
                 .padding(.vertical, 4)
             } else {
@@ -444,7 +501,7 @@ struct ProfileSettingRow: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(minHeight: 33)
         .contentShape(Rectangle())
-        .alignmentGuide(.listRowSeparatorLeading) { [large] in $0[.leading] + (large ? 0 : 43) }
+        .alignmentGuide(.listRowSeparatorLeading) { [large] in $0[.leading] + (large ? 50 : 43) }
         .accessibilityElement(children: .combine)
     }
 

@@ -121,10 +121,10 @@ final class DiarySession {
             loading = true
             defer { loading = false }
             do { try await openGuest() } catch { return false }
-            return state.auth != nil && current != nil
+            return recovery || (state.auth != nil && current != nil)
         }
         if current == nil && failure != nil { await start() }
-        return !loading && failure == nil && (current != nil || recovery)
+        return !loading && failure == nil && ((state.auth != nil && current != nil) || recovery)
     }
 
     private func openGuest() async throws {

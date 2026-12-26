@@ -55,6 +55,7 @@ struct MembershipSection: View {
                 Button(action: openBot) {
                     Label(account.linking ? L("Открываем бота…") : L("Проверить подписку в Telegram"),
                           systemImage: "paperplane.fill")
+                        .expFont(.body)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
