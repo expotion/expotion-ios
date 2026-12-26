@@ -9,7 +9,7 @@ enum HTTPResponseValidator {
             if http.statusCode == 401, !isAuth { await expired?() }
             let failure = try? JSONDecoder().decode(ErrorEnvelope.self, from: data)
             if isAuth && http.statusCode == 426 {
-                throw APIError.failed(status: 426, message: "Обновите Expotion, чтобы войти по коду из письма.")
+                throw APIError.failed(status: 426, message: L("Обновите Expotion, чтобы войти по коду из письма."))
             }
             if isAuth && http.statusCode == 429 { throw EmailRateLimit(seconds: max(1, failure?.retryAfter ?? HTTPPolicy.defaultResendInterval)) }
             let message = failure?.error ?? ""

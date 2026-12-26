@@ -61,7 +61,7 @@ final class WeightEditorModel {
         do {
             return try await writer.saveWeight(kg: value, date: key, time: timestamp)
         } catch APIError.failed(status: 405, message: _) where timestamp != nil {
-            issue = "Сервер пока не поддерживает замеры с указанием времени. Запись не сохранена."
+            issue = L("Сервер пока не поддерживает замеры с указанием времени. Запись не сохранена.")
         } catch {
             issue = ConnectionRegion.inlineMessage(for: error)
         }

@@ -11,6 +11,8 @@ enum VoiceProductMatcher {
 
     // Explicit forms avoid turning similar prefixes (рис, рисовая, риски) into synonyms.
     private static let forms: [String: String] = [
+        "eggs": "egg", "apples": "apple", "bananas": "banana", "oranges": "orange",
+        "tomatoes": "tomato", "potatoes": "potato", "cucumbers": "cucumber", "carrots": "carrot",
         "гречку": "гречка", "гречки": "гречка", "овсянку": "овсянка", "овсянки": "овсянка",
         "кашу": "каша", "каши": "каша", "риса": "рис", "творога": "творог",
         "яйца": "яйцо", "яиц": "яйцо", "яйцами": "яйцо", "молока": "молоко",

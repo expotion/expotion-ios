@@ -4,39 +4,35 @@ import SwiftUI
 struct SearchMenuSettings: View {
     @Environment(AccountSettings.self) private var account
     @Environment(\.featureAccess) private var features
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.expUsesLargeLayout) private var large
 
     var body: some View {
-        List {
+        SettingsList(title: L("Поиск и меню")) {
             Section {
-                let layout = typeSize.isAccessibilitySize
+                let layout = large
                     ? AnyLayout(VStackLayout(spacing: 24))
                     : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
                 layout {
-                    choice("Быстрый", quick: true)
-                    choice("Обычный", quick: false)
+                    choice(L("Быстрый"), quick: true)
+                    choice(L("Обычный"), quick: false)
                 }
                 .listRowInsets(EdgeInsets(top: 21, leading: 14, bottom: 18, trailing: 14))
             } footer: {
                 if !features.fullAccess {
-                    Text("Быстрый поиск доступен после подтверждения подписки в Telegram.")
+                    Text(L("Быстрый поиск доступен после подтверждения подписки в Telegram."))
                 }
             }
 
             Section {
-                SettingsDetail(title: "Быстрый", icon: "magnifyingglass",
-                               detail: "Поле поиска внизу дневника всегда под рукой. Коснитесь его, чтобы сразу найти продукт. Вкладки будут вверху.")
+                SettingsDetail(title: L("Быстрый"), icon: "magnifyingglass",
+                               detail: L("Поле поиска внизу дневника всегда под рукой. Коснитесь его, чтобы сразу найти продукт. Вкладки будут вверху."))
             }
             Section {
-                SettingsDetail(title: "Обычный", icon: "rectangle.bottomthird.inset.filled",
-                               detail: "Внизу только вкладки. Чтобы открыть поиск, нажмите «+» у нужного приёма пищи.", color: .indigo)
+                SettingsDetail(title: L("Обычный"), icon: "rectangle.bottomthird.inset.filled",
+                               detail: L("Внизу только вкладки. Чтобы открыть поиск, нажмите «+» у нужного приёма пищи."), color: .indigo)
             }
         }
         .listSectionSpacing(16)
-        .navigationTitle("Поиск и меню")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
     }
 
     private func choice(_ title: String, quick: Bool) -> some View {
@@ -49,9 +45,11 @@ struct SearchMenuSettings: View {
                 Text(title)
                     .expFont(.subheadline, weight: .medium)
                     .foregroundStyle(selected ? Color.white : .primary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(selected ? Color.blue : .clear, in: Capsule())
+                    .background(selected ? Color.blue : .clear, in: .rect(cornerRadius: large ? 18 : 24))
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())

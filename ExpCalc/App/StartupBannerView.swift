@@ -57,6 +57,7 @@ private final class StartupNotice {
             close: { [weak self] in self?.close() }
         ))
         host.view.backgroundColor = .clear
+        host.view.accessibilityViewIsModal = true
         overlay.rootViewController = host
         overlay.isUserInteractionEnabled = false
         overlay.windowLevel = .normal + 2
@@ -92,17 +93,21 @@ private struct NoticeCard: View {
         GeometryReader { proxy in
             ZStack {
                 Color.black.opacity(0.32).ignoresSafeArea().onTapGesture(perform: close)
+                    .accessibilityHidden(true)
                 VStack(spacing: 0) {
                     HStack {
                         Text("Expotion").font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
                         Spacer()
                         Button(action: close) {
-                            Image(systemName: "xmark").font(.body.bold()).frame(width: 44, height: 44)
+                            Image(systemName: "xmark").font(.system(size: 18, weight: .semibold))
+                                .frame(width: 44, height: 44)
                         }
                         .buttonStyle(.glass)
-                        .accessibilityLabel("Закрыть")
+                        .accessibilityLabel(L("Закрыть"))
                         .accessibilityIdentifier("startup.close")
-                        .accessibilityAction(.escape, close)
+                        .accessibilityShowsLargeContentViewer { Label(L("Закрыть"), systemImage: "xmark") }
                     }
                     .padding(.leading, 22).padding(.trailing, 12).padding(.vertical, 10)
                     NoticeHTML(html: html, height: $contentHeight, ready: {
@@ -114,6 +119,8 @@ private struct NoticeCard: View {
                 .frame(maxWidth: 430)
                 .background(.background, in: RoundedRectangle(cornerRadius: 28))
                 .clipShape(RoundedRectangle(cornerRadius: 28))
+                .accessibilityElement(children: .contain)
+                .accessibilityAction(.escape, close)
                 .padding(20)
             }
             .opacity(ready ? 1 : 0)

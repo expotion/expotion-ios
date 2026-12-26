@@ -1,7 +1,13 @@
 import ExpotionDesign
 import SwiftUI
 
-struct FoodSearchResults: View {
+private enum SearchAnchor: Hashable {
+    case results
+    case quick(String)
+}
+
+struct FoodSearchResults<Header: View>: View {
+    @Environment(\.expUsesLargeLayout) private var large
     @Environment(\.featureAccess) private var features
     @Environment(RecordDeletionUndo.self) private var deletionUndo
     let api: APIClient
@@ -13,15 +19,36 @@ struct FoodSearchResults: View {
     let resolving: Bool
     let choose: (Product) -> Void
     let onQuickAdd: (Product, Double) -> Void
+    @ViewBuilder let header: () -> Header
 
-    private static let placeholderInset: CGFloat = 45
+    private static var placeholderInset: CGFloat { 45 }
     private var term: String { model.term }
 
     var body: some View {
-        ScrollView {
-            searchContent.padding(.horizontal, 18)
+        ScrollViewReader { reader in
+            ScrollView {
+                // In the largest sizes the header itself can be taller than the
+                // space above the keyboard. It must scroll with the results.
+                header()
+                searchContent
+                    .padding(.horizontal, large ? 12 : 18)
+                    .id(SearchAnchor.results)
+            }
+            .scrollPosition($navigation.resultScroll)
+            .onChange(of: term) { _, value in
+                guard large, searching else { return }
+                if value.isEmpty {
+                    navigation.resultScroll.scrollTo(edge: .top)
+                } else {
+                    reader.scrollTo(SearchAnchor.results, anchor: .top)
+                }
+            }
+            .onChange(of: navigation.quickID) { _, id in
+                // Do not reuse the enclosing ForEach row ID. It could center a tall
+                // product card and leave the amount field behind the number pad.
+                if large, let id { reader.scrollTo(SearchAnchor.quick(id), anchor: .top) }
+            }
         }
-        .scrollPosition($navigation.resultScroll)
         .onScrollPhaseChange { _, phase in
             if phase == .interacting {
                 navigation.hasScrolledSearch = true
@@ -44,7 +71,7 @@ struct FoodSearchResults: View {
         return LazyVStack(alignment: .leading, spacing: ExpCalcStyle.productCardSpacing) {
             if !products.isEmpty {
                 if !collecting && term.isEmpty {
-                    Text("История продуктов")
+                    Text(L("История продуктов"))
                         .expFont(.caption, weight: .medium).foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                 }
@@ -52,16 +79,18 @@ struct FoodSearchResults: View {
                     resultCard(product)
                 }
             } else if model.isLoading {
-                ProgressView(term.isEmpty && !model.onlyMine ? "Загружаем историю" : "Ищем продукты")
+                ProgressView(term.isEmpty && !model.onlyMine ? L("Загружаем историю") : L("Ищем продукты"))
                     .frame(maxWidth: .infinity).padding(.vertical, Self.placeholderInset)
             } else if collecting && term.isEmpty && !model.onlyMine && model.historyLoaded {
                 VStack(spacing: 6) {
                     IllustrationSprite(art: .emptyHistory)
                         .frame(width: 108, height: 108)
-                    Text("Тут пока пусто")
+                        .accessibilityHidden(true)
+                    Text(L("Тут пока пусто"))
                         .expFont(.headline, weight: .semibold)
+                        .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("food.emptyHistory")
-                    Text("Добавьте и сохраните ваш первый приём пищи, чтобы появилась история.")
+                    Text(L("Добавьте и сохраните ваш первый приём пищи, чтобы появилась история."))
                         .expFont(.subheadline)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: 300)
@@ -70,7 +99,7 @@ struct FoodSearchResults: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 12)
             } else {
-                Text(term.isEmpty ? (model.onlyMine ? "Вы ещё не создали продукты или блюда" : "В истории пока нет продуктов") : "По запросу «\(term)» ничего нет")
+                Text(term.isEmpty ? (model.onlyMine ? L("Вы ещё не создали продукты или блюда") : L("В истории пока нет продуктов")) : L("По запросу «%@» ничего нет", term))
                     .expFont(.subheadline).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).multilineTextAlignment(.center)
                     .padding(.vertical, Self.placeholderInset)
@@ -83,12 +112,14 @@ struct FoodSearchResults: View {
 
     private func resultCard(_ product: Product) -> some View {
         VStack(spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(alignment: large ? .top : .center, spacing: 8) {
                 Button {
                     navigation.quickID = nil
                     choose(product)
                 } label: {
-                    ProductNutritionRow(product: product)
+                    ProductNutritionRow(product: product, portion: model.input.portion)
+                        .multilineTextAlignment(.leading)
+                        .frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("food.result.\(product.id)")
@@ -103,20 +134,21 @@ struct FoodSearchResults: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(ExpCalcStyle.green)
-                    .accessibilityLabel(navigation.quickID == product.id ? "Свернуть" : "Добавить \(product.name)")
+                    .foregroundStyle(ExpCalcStyle.link)
+                    .accessibilityLabel(navigation.quickID == product.id ? L("Свернуть") : L("Добавить %@", product.name))
+                    .accessibilityValue(navigation.quickID == product.id ? product.name : "")
                     .accessibilityIdentifier("food.quick.\(product.id)")
                 }
             }
             if features.advancedSearch && navigation.quickID == product.id {
                 Divider()
-                QuickPortion(product: product, api: api) { grams in
+                QuickPortion(product: product, api: api, portion: model.input.portion) { grams in
                     onQuickAdd(product, grams)
                 }
-                .id(product.id)
+                .id(SearchAnchor.quick(product.id))
             }
         }
-        .padding(13)
+        .padding(large ? 10 : 13)
         .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
     }
 }

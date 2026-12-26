@@ -12,7 +12,7 @@ struct WaterTracker: View {
     @State private var editor: WaterEditor?
     @State private var diaryEditor: WaterEditor?
     @Environment(RecordDeletionUndo.self) private var undo
-    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.expUsesLargeLayout) private var large
 
     init(day: Date, userID: String?, showWater: Binding<Bool>, onMutation: @escaping () -> Void, onDismiss: @escaping () -> Void) {
         self.day = day
@@ -30,7 +30,8 @@ struct WaterTracker: View {
     }
 
     var body: some View {
-        waterCard(summary, title: "Вода", openDetails: { showWater = true }) { diaryEditor = .entry }
+        waterCard(summary, title: L("Вода"), openDetails: { showWater = true }) { diaryEditor = .entry }
+        .accessibilityHidden(showWater)
         .sheet(isPresented: $showWater, onDismiss: onDismiss) {
             detail
                 .presentationBackground(ExpCalcStyle.canvas)
@@ -43,7 +44,7 @@ struct WaterTracker: View {
         let snapshot = summary
         let entries = snapshot.newestFirst
         return List {
-            waterCard(snapshot, title: "Выпито воды") { editor = .entry }
+            waterCard(snapshot, title: L("Выпито воды")) { editor = .entry }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -54,10 +55,11 @@ struct WaterTracker: View {
                         .font(.system(size: 38, weight: .light))
                         .foregroundStyle(.blue)
                         .accessibilityHidden(true)
-                    Text(Calendar.current.isDateInToday(day) ? "Сегодня ещё нет записей о воде." : "За этот день нет записей о воде.")
+                    Text(Calendar.current.isDateInToday(day) ? L("Сегодня ещё нет записей о воде.") : L("За этот день нет записей о воде."))
                         .expFont(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 32)
@@ -66,26 +68,11 @@ struct WaterTracker: View {
             } else {
                 Section {
                     ForEach(entries) { entry in
-                        HStack {
-                            Label {
-                                Text("\(entry.milliliters.formatted()) мл")
-                            } icon: {
-                                ExpSymbol("drop")
-                                    .foregroundStyle(.blue)
-                                    .accessibilityHidden(true)
+                        entryRow(entry)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(L("Удалить"), systemImage: "trash", role: .destructive) { remove(entry) }
+                                    .tint(.red)
                             }
-                            Spacer(minLength: 12)
-                            Text(entry.timeLabel).foregroundStyle(.secondary)
-                        }
-                        .expFont(.body)
-                        .monospacedDigit()
-                        .padding(.vertical, 8)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("water.entry.\(entry.milliliters)")
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("Удалить", systemImage: "trash", role: .destructive) { remove(entry) }
-                                .tint(.red)
-                        }
                     }
                 }
             }
@@ -95,16 +82,20 @@ struct WaterTracker: View {
         .background(ExpCalcStyle.canvas.ignoresSafeArea())
         .safeAreaInset(edge: .top) {
             HStack {
-                ExpIconButton(title: "Назад", icon: "chevron.left") { showWater = false }
+                ExpIconButton(title: L("Назад"), icon: "chevron.left") { showWater = false }
                 VStack(spacing: 3) {
-                    Text("Вода").expFont(.headline).accessibilityAddTraits(.isHeader)
-                    Text(day.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU"))))
+                    Text(L("Вода")).expFont(.headline)
+                    Text(day.formatted(.dateTime.day().month(.wide).locale(Locale.current)))
                         .expFont(.caption).foregroundStyle(.secondary)
                 }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
                 Menu {
-                    Button("Цель по воде", systemImage: "target") { editor = .goal }
-                    Button("Другой объём", systemImage: "drop") { editor = .entry }
+                    Button(L("Цель по воде"), systemImage: "target") { editor = .goal }
+                    Button(L("Другой объём"), systemImage: "drop") { editor = .entry }
                 } label: {
                     ExpSymbol("slider.horizontal.3", weight: .semibold)
                         .foregroundStyle(.secondary)
@@ -112,7 +103,8 @@ struct WaterTracker: View {
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
                 .tint(.secondary)
-                .accessibilityLabel("Настройки воды")
+                .accessibilityLabel(L("Настройки воды"))
+                .accessibilityIdentifier("water.settings")
             }
             .padding(.horizontal, 16)
             .padding(.top, 18)
@@ -123,44 +115,86 @@ struct WaterTracker: View {
         .sheet(item: $editor, content: editorSheet)
     }
 
+    private func entryRow(_ entry: WaterEntry) -> some View {
+        let volume = Text(L("%@ мл", entry.milliliters.formatted()))
+        let time = Text(entry.timeLabel).foregroundStyle(.secondary)
+        return HStack(spacing: 10) {
+            ExpSymbol("drop").foregroundStyle(.blue).accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack { volume; Spacer(minLength: 12); time }
+                VStack(alignment: .leading, spacing: 4) { volume; time }
+            }
+        }
+        .expFont(.body)
+        .monospacedDigit()
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("water.entry.\(entry.milliliters)")
+    }
+
     private func vesselControls(onCustom: @escaping () -> Void) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: textSize.isAccessibilitySize ? 2 : 5), spacing: 8) {
-            ForEach(WaterPreset.allCases) { preset in
-                Button {
-                    addEntry(milliliters: preset.rawValue, at: .now)
-                } label: {
-                    vesselLabel(title: "\(preset.rawValue) мл") {
-                        WaterVessel(preset: preset)
-                            .stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
-                            .frame(width: preset.iconSize, height: preset.iconSize)
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Добавить \(preset.rawValue) мл")
-                .accessibilityIdentifier("water.quick.\(preset.rawValue)")
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                ForEach(WaterPreset.allCases) { presetButton($0) }
+                customButton(onCustom)
             }
-            Button(action: onCustom) {
-                vesselLabel(title: "Другой") {
-                    Image(systemName: "drop").font(.system(size: 22))
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    presetButton(.small)
+                    presetButton(.glass)
                 }
+                HStack(spacing: 8) {
+                    presetButton(.mug)
+                    presetButton(.bottle)
+                }
+                customButton(onCustom, inline: true)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Другой объём воды")
+            VStack(spacing: 8) {
+                ForEach(WaterPreset.allCases) { presetButton($0, inline: true) }
+                customButton(onCustom, inline: true)
+            }
         }
     }
 
-    private func vesselLabel<Icon: View>(title: String, @ViewBuilder icon: () -> Icon) -> some View {
-        VStack(spacing: 4) {
+    private func presetButton(_ preset: WaterPreset, inline: Bool = false) -> some View {
+        Button {
+            addEntry(milliliters: preset.rawValue, at: .now)
+        } label: {
+            vesselLabel(title: L("%lld мл", preset.rawValue), inline: inline) {
+                WaterVessel(preset: preset)
+                    .stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                    .frame(width: preset.iconSize, height: preset.iconSize)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L("Добавить %lld мл", preset.rawValue))
+        .accessibilityIdentifier("water.quick.\(preset.rawValue)")
+    }
+
+    private func customButton(_ action: @escaping () -> Void, inline: Bool = false) -> some View {
+        Button(action: action) {
+            vesselLabel(title: L("Другой"), inline: inline) {
+                ExpSymbol("drop", size: 22)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L("Другой объём воды"))
+    }
+
+    private func vesselLabel<Icon: View>(title: String, inline: Bool, @ViewBuilder icon: () -> Icon) -> some View {
+        let layout = inline ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 4))
+        return layout {
             icon()
-                .frame(height: 31, alignment: .bottom)
+                .frame(width: 31, height: 31, alignment: inline ? .center : .bottom)
                 .accessibilityHidden(true)
             Text(title)
                 .expFont(.caption2, weight: .semibold)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .fixedSize(horizontal: !inline, vertical: true)
         }
         .foregroundStyle(.blue)
-        .frame(maxWidth: .infinity, minHeight: 54)
+        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 54)
         .contentShape(Rectangle())
     }
 
@@ -174,12 +208,12 @@ struct WaterTracker: View {
             return addEntry(milliliters: milliliters, at: time)
         }
         .presentationBackground(ExpCalcStyle.canvas)
-        .presentationDetents([.medium, .large])
+        .presentationDetents(large ? [.large] : [.medium, .large])
     }
 
     private func remove(_ entry: WaterEntry) {
         let id = entry.id
-        undo.schedule(.water(id), title: "Запись о воде удалена") {
+        undo.schedule(.water(id), title: L("Запись о воде удалена")) {
             if try store.remove(id: id) { onMutation() }
         }
     }
@@ -196,7 +230,7 @@ struct WaterTracker: View {
     }
 
     private func waterCard(_ snapshot: WaterDaySummary, title: String, openDetails: (() -> Void)? = nil, onCustom: @escaping () -> Void) -> some View {
-        let volumeSummary = "\(snapshot.total.formatted()) мл из \(snapshot.goal.formatted()) мл"
+        let volumeSummary = L("%@ мл из %@ мл", snapshot.total.formatted(), snapshot.goal.formatted())
         return VStack(spacing: 12) {
             if let openDetails {
                 Button(action: openDetails) {
@@ -207,6 +241,8 @@ struct WaterTracker: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(title)
                 .accessibilityValue(volumeSummary)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { openDetails() }
                 .accessibilityIdentifier("water.summary")
             } else {
                 progressCard(snapshot, title: title, showsChevron: false)
@@ -220,10 +256,10 @@ struct WaterTracker: View {
     }
 
     private func progressCard(_ snapshot: WaterDaySummary, title: String, showsChevron: Bool) -> some View {
-        let volume = Text("\(snapshot.total.formatted()) мл")
+        let volume = Text(L("%@ мл", snapshot.total.formatted()))
             .expFont(.title3, weight: .semibold)
             .monospacedDigit()
-        let goalLabel = Text("из \(snapshot.goal.formatted()) мл")
+        let goalLabel = Text(L("из %@ мл", snapshot.goal.formatted()))
             .expFont(.caption)
             .foregroundStyle(.secondary)
 
@@ -232,6 +268,7 @@ struct WaterTracker: View {
                 Label(title, fixedSymbol: "drop.fill", size: 16)
                     .expFont(.subheadline, weight: .semibold)
                     .foregroundStyle(.blue)
+                    .fixedSize(horizontal: false, vertical: true)
                 if showsChevron {
                     Spacer(minLength: 8)
                     ExpSymbol("chevron.right", size: 15, weight: .semibold)
@@ -249,6 +286,7 @@ struct WaterTracker: View {
                     volume
                     goalLabel
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
             DiaryProgressBar(fraction: snapshot.fraction, color: .blue)
         }

@@ -4,9 +4,9 @@ import TipKit
 
 struct GuestDiaryTip: Tip {
     let id: String
-    var title: Text { Text("Ваш дневник привязан только к этому устройству") }
+    var title: Text { Text(L("Ваш дневник привязан только к этому устройству")) }
     var message: Text? {
-        Text("\(Text("Войдите в аккаунт").foregroundStyle(ExpCalcStyle.green).fontWeight(.semibold)), чтобы не потерять данные.")
+        Text("\(Text(L("Войдите в аккаунт")).foregroundStyle(ExpCalcStyle.green).fontWeight(.semibold))\(L(", чтобы не потерять данные."))")
     }
     var image: Image? { Image(systemName: "icloud") }
 }
@@ -14,11 +14,15 @@ struct GuestDiaryTip: Tip {
 struct GuestDiaryPrompt: View {
     let tip: GuestDiaryTip
     let login: () -> Void
+    @Environment(\.expUsesLargeLayout) private var large
 
     var body: some View {
+        let layout = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         ZStack(alignment: .topTrailing) {
             Button(action: login) {
-                HStack(alignment: .top, spacing: 12) {
+                layout {
                     tip.image
                         .font(.system(size: 28))
                         .foregroundStyle(ExpCalcStyle.green)
@@ -26,7 +30,7 @@ struct GuestDiaryPrompt: View {
                     VStack(alignment: .leading, spacing: 4) {
                         tip.title
                             .font(.headline)
-                            .padding(.trailing, 28)
+                            .padding(.trailing, large ? 0 : 32)
                         tip.message
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -51,7 +55,7 @@ struct GuestDiaryPrompt: View {
                     .contentShape(Rectangle())
             }
             .padding(5)
-            .accessibilityLabel("Скрыть для этого дневника")
+            .accessibilityLabel(L("Скрыть для этого дневника"))
             .accessibilityIdentifier("diary.dismissGuestTip")
         }
         .buttonStyle(.plain)

@@ -17,10 +17,10 @@ enum TrackerTab: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .diary: "Дневник"
-        case .dashboard: "Дашборд"
-        case .routine: "Рутина"
-        case .profile: "Профиль"
+        case .diary: L("Дневник")
+        case .dashboard: L("Дашборд")
+        case .routine: L("Рутина")
+        case .profile: L("Профиль")
         }
     }
 

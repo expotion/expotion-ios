@@ -24,7 +24,10 @@ struct AuthRepository: Sendable {
     }
 
     func guest(token: String) async throws -> AuthSession {
-        let response: AuthSession = try await http.sendJSON("auth/guest", method: "POST", body: ["guestToken": token])
+        let response: AuthSession = try await http.send(
+            "auth/guest", method: "POST", contentType: "application/json",
+            body: JSONEncoder().encode(["guestToken": token]), timeout: HTTPPolicy.readTimeout
+        )
         guard !response.user.id.isEmpty, !response.sessionToken.isEmpty else { throw APIError.invalidResponse }
         return response
     }
@@ -44,7 +47,7 @@ struct AuthRepository: Sendable {
                                                      body: Request(email: email, consents: consents))
         guard response.ok else { throw APIError.invalidResponse }
         guard response.consentFlow == 2 else {
-            throw APIError.failed(status: 426, message: "Проверка согласий временно недоступна. Попробуйте позже.")
+            throw APIError.failed(status: 426, message: L("Проверка согласий временно недоступна. Попробуйте позже."))
         }
         return max(1, response.retryAfter ?? HTTPPolicy.defaultResendInterval)
     }

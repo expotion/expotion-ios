@@ -4,6 +4,8 @@ import SwiftUI
 private struct RecordDeletionUndoOverlay: ViewModifier {
     @Environment(RecordDeletionUndo.self) private var undo
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.expUsesLargeLayout) private var large
+    @AccessibilityFocusState(for: .voiceOver) private var undoFocused: Bool
     let bottomPadding: CGFloat
     let isEnabled: Bool
 
@@ -13,38 +15,47 @@ private struct RecordDeletionUndoOverlay: ViewModifier {
         content.overlay(alignment: .bottom) {
             Group {
                 if isEnabled, let banner = undo.banner {
-                    HStack(spacing: 12) {
-                        ExpCountdownRing(deadline: banner.deadline, interval: banner.interval)
-                        Text(banner.title)
-                            .expFont(.subheadline, weight: .semibold)
-                        Spacer(minLength: 0)
+                    let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                                       : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
+                        HStack(spacing: 12) {
+                            ExpCountdownRing(deadline: banner.deadline, interval: banner.interval)
+                            Text(banner.title)
+                                .expFont(.subheadline, weight: .semibold)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         Button(action: undo.undo) {
-                            Text("Отменить")
+                            Text(L("Отменить"))
                                 .expFont(.caption, weight: .semibold)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, large ? 8 : 4)
+                                .frame(maxWidth: large ? .infinity : nil)
                                 .overlay {
-                                    Capsule().strokeBorder(ExpCalcStyle.green, lineWidth: 1.5)
+                                    RoundedRectangle(cornerRadius: 22).strokeBorder(ExpCalcStyle.green, lineWidth: 1.5)
                                 }
                                 .frame(minWidth: ExpCalcStyle.minimumTapSize, minHeight: ExpCalcStyle.minimumTapSize)
                                 .contentShape(Rectangle())
                         }
+                        .layoutPriority(1)
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("recordDeletion.undo")
+                        .accessibilityValue(banner.title)
+                        .accessibilityFocused($undoFocused)
+                        .onChange(of: banner.deadline, initial: true) { undoFocused = true }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, large ? 12 : 6)
                 } else if isEnabled, let failure = undo.failure {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Не удалось удалить запись").expFont(.subheadline, weight: .semibold)
+                            Text(L("Не удалось удалить запись")).expFont(.subheadline, weight: .semibold)
                             Text(failure).expFont(.caption).foregroundStyle(.white.opacity(0.78))
                         }
                         Spacer(minLength: 0)
-                        ExpIconButton(title: "Закрыть", icon: "xmark", color: .white, action: undo.dismissFailure)
+                        ExpIconButton(title: L("Закрыть"), icon: "xmark", color: .white, action: undo.dismissFailure)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)

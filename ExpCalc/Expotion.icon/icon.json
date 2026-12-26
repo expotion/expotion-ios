@@ -50,6 +50,13 @@
           }
         }
       ],
+      "position" : {
+        "scale" : 1,
+        "translation-in-points" : [
+          2,
+          5
+        ]
+      },
       "shadow" : {
         "kind" : "neutral",
         "opacity" : 1
@@ -83,15 +90,22 @@
           "name" : "Ellipse 2",
           "opacity" : 1,
           "position" : {
-            "scale" : 1.04,
+            "scale" : 1.12,
             "translation-in-points" : [
               -208.0002281342173,
-              -218.99994145558685
+              -207.99994145558685
             ]
           }
         }
       ],
       "lighting" : "combined",
+      "position" : {
+        "scale" : 1,
+        "translation-in-points" : [
+          2,
+          5
+        ]
+      },
       "refractivity" : {
         "depth" : 0.2076171875,
         "enabled" : true,

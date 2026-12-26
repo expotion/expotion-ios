@@ -6,7 +6,7 @@ struct MyDishSticker: View {
     var body: some View {
         OwnershipSticker(asset: "MyDishFrames")
             .frame(width: 50, height: 20)
-            .accessibilityLabel("Моё блюдо")
+            .accessibilityLabel(L("Моё блюдо"))
     }
 }
 
@@ -18,7 +18,7 @@ struct MyProductMark: View {
         OwnershipSticker(asset: "MyProductFrames")
             .frame(width: 14, height: 14)
             .alignmentGuide(.firstTextBaseline) { ($0.height + capHeight) / 2 }
-            .accessibilityLabel("Создано мной")
+            .accessibilityLabel(L("Создано мной"))
     }
 }
 

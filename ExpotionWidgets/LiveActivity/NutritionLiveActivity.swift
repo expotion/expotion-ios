@@ -36,14 +36,19 @@ private struct NutritionLiveActivityCard: View {
     @Environment(\.isActivityFullscreen) private var isFullscreen
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private var showsGlass: Bool { !isLuminanceReduced && !isFullscreen && !reduceTransparency }
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var size
+
+    private var showsGlass: Bool {
+        !isLuminanceReduced && !isFullscreen && !reduceTransparency && contrast != .increased
+    }
     private var glassTint: Color {
         colorScheme == .dark ? .white.opacity(0.24) : .black.opacity(0.30)
     }
 
     var body: some View {
         NutritionCard(nutrition: nutrition, compact: false)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, size >= .xxLarge ? 12 : 18)
             .padding(.vertical, 12)
             .background {
                 if showsGlass {

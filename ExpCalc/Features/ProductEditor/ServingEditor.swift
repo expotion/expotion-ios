@@ -4,12 +4,12 @@ import SwiftUI
 struct ServingEditor: View {
     @Binding var form: ProductEditorForm
     @FocusState.Binding var focusedField: ProductEditorView.EditorField?
-    @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.expUsesLargeLayout) private var large
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !form.servings.isEmpty {
-                Text("Вес одной единицы")
+                Text(L("Вес одной единицы"))
                     .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -17,24 +17,28 @@ struct ServingEditor: View {
                 let key = field.id
                 let title = field.title
                 if field.customName != nil {
-                    TextField("Название порции", text: Binding(
+                    TextField(L("Название порции"), text: Binding(
                         get: { form.servings.first { $0.id == key }?.customName ?? "" },
                         set: { text in
                             form.updateServingName(id: key, text: text)
                         }
-                    ))
+                    ), axis: large ? .vertical : .horizontal)
                     .focused($focusedField, equals: .servingName(key))
+                    .accessibilityLabel(L("Название порции"))
+                    .id(ProductEditorView.EditorField.servingName(key))
                     .accessibilityIdentifier("newProduct.servingName")
                     .expInputSurface()
                 }
                 HStack(spacing: 8) {
-                    let layout = dynamicType.isAccessibilitySize
+                    let layout = large
                         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                         : AnyLayout(HStackLayout(spacing: 8))
                     layout {
-                        Text(field.customName == nil ? title : "Вес").expFont(.subheadline)
+                        Text(field.customName == nil ? title : L("Вес")).expFont(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityHidden(true)
                         HStack(spacing: 6) {
-                            TextField("Вес", text: Binding(
+                            TextField(L("Вес"), text: Binding(
                                 get: { form.servings.first { $0.id == key }?.grams ?? "" },
                                 set: { text in
                                     guard let index = form.servings.firstIndex(where: { $0.id == key }) else { return }
@@ -45,9 +49,10 @@ struct ServingEditor: View {
                                 .monospacedDigit()
                                 .multilineTextAlignment(.trailing)
                                 .focused($focusedField, equals: .serving(key))
-                                .accessibilityLabel("Вес в граммах · \(title)")
+                                .id(ProductEditorView.EditorField.serving(key))
+                                .accessibilityLabel(L("Вес в граммах · %@", title))
                                 .accessibilityIdentifier(field.customName == nil ? "newProduct.serving.\(key)" : "newProduct.customWeight")
-                            Text("г").foregroundStyle(.secondary)
+                            Text(L("г")).foregroundStyle(.secondary).accessibilityHidden(true)
                         }
                         .frame(minWidth: 84)
                     }
@@ -61,19 +66,19 @@ struct ServingEditor: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.red)
-                    .accessibilityLabel("Удалить · \(title)")
+                    .accessibilityLabel(L("Удалить · %@", title))
                 }
                 if field.weight == nil && !field.grams.isEmpty {
-                    Text("Укажи вес больше 0 и до 100 000 г.")
+                    Text(L("Укажи вес больше 0 и до 100 000 г."))
                         .expFont(.footnote).foregroundStyle(.red)
                 }
             }
             if form.hasDuplicateUnit {
-                Text("Такое название порции уже есть.").expFont(.footnote).foregroundStyle(.red)
+                Text(L("Такое название порции уже есть.")).expFont(.footnote).foregroundStyle(.red)
             }
             if form.servings.count < ServingField.keys.count {
                 Menu {
-                    Button("Своё название порции") {
+                    Button(L("Своё название порции")) {
                         let key = UUID().uuidString
                         form.servings.append(ServingField(id: key, customName: ""))
                         focusedField = .servingName(key)
@@ -89,10 +94,10 @@ struct ServingEditor: View {
                         }
                     }
                 } label: {
-                    Label("Создать порцию", fixedSymbol: "plus")
-                        .frame(maxWidth: .infinity, minHeight: 29)
+                    Label(L("Создать порцию"), fixedSymbol: "plus")
+                        .foodActionLabel(minHeight: 29)
                 }
-                .buttonStyle(.glass)
+                .foodSecondaryAction()
                 .tint(.primary)
                 .menuOrder(.fixed)
                 .accessibilityIdentifier("newProduct.addServing")

@@ -91,17 +91,17 @@ struct ProductEditorForm {
             overlongNutritionFields.remove(key)
             if inferredField == key { inferredField = nil }
         }
-        estimateNote = "Считано с упаковки. Проверь значения перед сохранением."
+        estimateNote = L("Считано с упаковки. Проверь значения перед сохранением.")
     }
 
     var nutritionValidationMessage: String? {
         if let invalid = NutritionInput.allCases.first(where: {
             nonemptyFoodText(nutrition[$0] ?? "") != nil && nutritionValue($0) == nil
         }) {
-            return "\(invalid.title): укажи число от 0 до \(invalid.maximum)."
+            return L("%@: укажи число от 0 до %lld.", invalid.title, invalid.maximum)
         }
         if let target = inferredField, let inferred = inferredNutritionValue(target), target.bounded(inferred) == nil {
-            return "Не удалось рассчитать допустимое значение. Проверь остальные поля КБЖУ."
+            return L("Не удалось рассчитать допустимое значение. Проверь остальные поля КБЖУ.")
         }
         return nil
     }
@@ -148,12 +148,12 @@ struct ProductEditorForm {
         overlongNutritionFields.removeAll()
         inferredField = nil
         let confidence = switch result.confidence {
-        case "high": "Высокая уверенность оценки"
-        case "medium": "Средняя уверенность оценки"
-        case "low": "Низкая уверенность оценки"
-        default: "Приблизительные значения"
+        case "high": L("Высокая уверенность оценки")
+        case "medium": L("Средняя уверенность оценки")
+        case "low": L("Низкая уверенность оценки")
+        default: L("Приблизительные значения")
         }
-        estimateNote = [confidence, result.notes ?? "Проверь значения перед сохранением."]
+        estimateNote = [confidence, result.notes ?? L("Проверь значения перед сохранением.")]
             .joined(separator: ". ")
     }
 }

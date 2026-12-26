@@ -3,27 +3,29 @@ import SwiftUI
 
 struct RoutineWeekPicker: View {
     let model: RoutineModel
-    private let locale = Locale(identifier: "ru_RU")
-    private let weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+    private let locale = Locale.current
+    private let weekdays = [L("Пн"), L("Вт"), L("Ср"), L("Чт"), L("Пт"), L("Сб"), L("Вс")]
 
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
-                ExpIconButton(title: "Предыдущая неделя", icon: "chevron.left", size: 36) { model.moveWeek(-1) }
+                ExpIconButton(title: L("Предыдущая неделя"), icon: "chevron.left") { model.moveWeek(-1) }
                 Spacer(minLength: 0)
                 Button { model.selectedDay = .now } label: {
                     Text(weekTitle)
                         .expFont(.subheadline, weight: .semibold)
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: ExpCalcStyle.minimumTapSize)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Вернуться к сегодняшнему дню")
+                .accessibilityHint(L("Вернуться к сегодняшнему дню"))
                 Spacer(minLength: 0)
-                ExpIconButton(title: "Следующая неделя", icon: "chevron.right", size: 36) { model.moveWeek(1) }
+                ExpIconButton(title: L("Следующая неделя"), icon: "chevron.right") { model.moveWeek(1) }
             }
-            HStack(spacing: 2) {
+            RoutineDayGrid(spacing: 2) {
                 ForEach(Array(model.week.enumerated()), id: \.element) { index, date in
                     dayButton(date, title: weekdays[index])
                 }
@@ -51,19 +53,22 @@ struct RoutineWeekPicker: View {
             VStack(spacing: 3) {
                 Text(title).expFont(.caption2, weight: .medium)
                 Text(date.formatted(.dateTime.day())).expFont(.subheadline, weight: .semibold)
-                Circle()
-                    .fill(items.isEmpty ? Color.clear : count == items.count ? ExpCalcStyle.green : Color.secondary.opacity(0.4))
-                    .frame(width: 4, height: 4)
+                Group {
+                    if !items.isEmpty && count == items.count {
+                        ExpSymbol("checkmark", size: 12, weight: .bold).foregroundStyle(ExpCalcStyle.green)
+                    } else {
+                        Circle().fill(items.isEmpty ? Color.clear : Color.secondary).frame(width: 6, height: 6)
+                    }
+                }
+                    .frame(height: 12)
                     .accessibilityHidden(true)
             }
-            .foregroundStyle(isSelected ? ExpCalcStyle.green : Color.primary)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(isSelected ? ExpCalcStyle.green.opacity(0.10) : .clear, in: .rect(cornerRadius: 10))
-            .contentShape(Rectangle())
+            .foregroundStyle(.primary)
+            .routineDaySelection(isSelected, background: .clear)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(date.formatted(.dateTime.weekday(.wide).day().month().locale(locale)))
-        .accessibilityValue(items.isEmpty ? "Нет целей" : "Выполнено \(count) из \(items.count)")
+        .accessibilityValue(items.isEmpty ? L("Нет целей") : L("Выполнено %lld из %lld", count, items.count))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("routine.day.\(key)")
     }

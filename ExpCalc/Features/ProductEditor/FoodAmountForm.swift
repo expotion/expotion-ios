@@ -3,6 +3,8 @@ import SwiftUI
 
 struct FoodAmountForm: View {
     @Environment(\.featureAccess) private var features
+    @Environment(\.expUsesLargeLayout) private var large
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(RecordDeletionUndo.self) private var deletionUndo
     private let original: Product
     @State private var recipe: Recipe?
@@ -30,6 +32,7 @@ struct FoodAmountForm: View {
     @Binding private var draftMeal: MealType?
     @Binding private var draftGrams: String?
 
+    @State private var pendingPortion: SearchPortion?
     @State private var selection: PortionSelection
     @State private var saving = false
     @State private var failure: String?
@@ -43,6 +46,7 @@ struct FoodAmountForm: View {
         title: String,
         buttonTitle: String,
         initialGrams: Double? = nil,
+        searchPortion: SearchPortion? = nil,
         initialMeal: MealType? = nil,
         showsMealPicker: Bool = true,
         onCopy: ((Product) -> Void)? = nil,
@@ -73,7 +77,9 @@ struct FoodAmountForm: View {
         _dayEntries = State(initialValue: diary.snapshot?.entries ?? [])
         _dayGoals = State(initialValue: diary.snapshot?.entries == nil ? nil : diary.snapshot?.goals)
         let text = draftGrams.wrappedValue ?? initialGrams.map { $0.formatted(.number.grouping(.never)) } ?? ""
-        _selection = State(initialValue: PortionSelection(grams: text))
+        let draft = searchPortion?.draft(for: product)
+        _selection = State(initialValue: PortionSelection(grams: draft?.input ?? text, selectedServing: draft?.selected))
+        _pendingPortion = State(initialValue: draft?.pending)
     }
 
     private var amount: Double? { selection.amount }
@@ -114,20 +120,28 @@ struct FoodAmountForm: View {
                 Label(recipeFailure, fixedSymbol: "arrow.clockwise")
             }
         } else {
-            ProgressView("Загружаем состав…")
+            ProgressView(L("Загружаем состав…"))
         }
     }
 
     private var contents: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if large {
+                    // Keep the two actions pinned without letting the title displace the keyboard viewport.
+                    Text(isDish ? L("Блюдо") : ownsProduct && features.products ? L("Продукт") : title)
+                        .expFont(.title2, weight: .semibold)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .top, spacing: 8) {
                         FoodProductTitle(product: product)
                         Spacer(minLength: 0)
                         if !isDish && features.products {
-                            ExpIconButton(title: ownsProduct ? "Редактировать продукт" : "Редактировать копию продукта",
-                                          icon: "pencil", size: ExpCalcStyle.dayControlSize, action: openEditor)
+                            ExpIconButton(title: ownsProduct ? L("Редактировать продукт") : L("Редактировать копию продукта"),
+                                          icon: "pencil", size: large ? ExpCalcStyle.minimumTapSize : ExpCalcStyle.dayControlSize,
+                                          action: openEditor)
                             .accessibilityIdentifier(ownsProduct ? "product.editPencil" : "food.editCopy")
                             .disabled(saving)
                         }
@@ -144,21 +158,30 @@ struct FoodAmountForm: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(onDelete == nil ? "Граммовка" : "Граммы")
+                    Text(selection.selectedServing == nil ? (onDelete == nil ? L("Граммовка") : L("Граммы")) : L("Количество"))
                         .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
-                    if !servingOptions.isEmpty {
+                    if let pendingPortion, selection.grams.isEmpty {
+                        Text(pendingPortion.hint).expFont(.footnote).foregroundStyle(.secondary)
+                    }
+                    if !large, !servingOptions.isEmpty {
                         quickServingButtons
                     }
-                    HStack(spacing: 8) {
-                        TextField(selection.selectedServing == nil ? "Граммы" : "Количество", text: $selection.grams, prompt: Text("0"))
+                    let layout = large && !servingOptions.isEmpty
+                        ? AnyLayout(VStackLayout(alignment: .center, spacing: 8))
+                        : AnyLayout(HStackLayout(spacing: 8))
+                    layout {
+                        TextField(selection.selectedServing == nil ? L("Граммы") : L("Количество"), text: $selection.grams, prompt: Text("0"))
                             .keyboardType(.decimalPad)
                             .focused($amountFocused)
                             .multilineTextAlignment(.center)
                             .expFont(.title2, weight: .semibold).monospacedDigit()
+                            .frame(minWidth: 80, minHeight: large ? ExpCalcStyle.minimumTapSize : nil)
+                            .accessibilityLabel(selection.selectedServing.map { L("Количество") + ", " + $0.unitLabel } ?? L("Граммы"))
                             .accessibilityIdentifier("foodAmount")
                         if servingOptions.isEmpty {
-                            Text("г").foregroundStyle(.secondary)
+                            Text(L("г")).foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
                         } else {
                             servingPicker
                         }
@@ -167,7 +190,7 @@ struct FoodAmountForm: View {
                 }
 
                 if let failure { Text(failure).expFont(.footnote).foregroundStyle(.red) }
-                ExpPrimaryButton(title: saving ? "Сохраняем…" : buttonTitle, action: save)
+                ExpPrimaryButton(title: saving ? L("Сохраняем…") : buttonTitle, action: save)
                 .disabled(amount == nil || saving)
                 .accessibilityIdentifier("saveFoodAmount")
                 if let amount {
@@ -182,22 +205,22 @@ struct FoodAmountForm: View {
                 if isDish { composition }
                 if features.products && ownsProduct {
                     Button(action: openEditor) {
-                        Label("Редактировать продукт", fixedSymbol: "pencil")
-                            .frame(maxWidth: .infinity, minHeight: 36)
+                        Label(L("Редактировать продукт"), fixedSymbol: "pencil")
+                            .foodActionLabel(minHeight: 36)
                     }
-                    .buttonStyle(.glass)
+                    .foodSecondaryAction()
                     .disabled(saving)
                     .accessibilityIdentifier("product.edit")
                 }
                 if let onDelete {
                     Button(role: .destructive) { confirmingDelete = true } label: {
-                        Text("Удалить").frame(maxWidth: .infinity, minHeight: 36)
+                        Text(L("Удалить")).foodActionLabel(minHeight: 36)
                     }
-                    .buttonStyle(.glass)
+                    .foodSecondaryAction()
                     .tint(.primary)
                     .disabled(saving)
-                    .confirmationDialog("Удалить запись?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                        Button("Удалить", role: .destructive) { submit(onDelete) }
+                    .confirmationDialog(L("Удалить запись?"), isPresented: $confirmingDelete, titleVisibility: .visible) {
+                        Button(L("Удалить"), role: .destructive) { submit(onDelete) }
                     }
                 }
             }
@@ -217,9 +240,9 @@ struct FoodAmountForm: View {
 
     private var page: some View {
         VStack(spacing: 8) {
-            FoodPageHeader(title: title, dish: isDish, editDish: recipeAction, editProduct: productAction) {
+            FoodPageHeader(title: large ? nil : title, dish: isDish, editDish: recipeAction, editProduct: productAction) {
                 if let onBack {
-                    FoodIconButton(title: backToDraft ? "Назад" : "Заменить", icon: backToDraft ? "chevron.left" : "arrow.left.arrow.right") {
+                    FoodIconButton(title: backToDraft ? L("Назад") : L("Заменить"), icon: backToDraft ? "chevron.left" : "arrow.left.arrow.right") {
                         draftMeal = chosenMeal
                         draftGrams = selection.selectedServing == nil ? selection.grams : amount.map(formatServingNumber)
                         amountFocused = false
@@ -228,7 +251,7 @@ struct FoodAmountForm: View {
                     .accessibilityIdentifier(backToDraft ? "newProduct.portionBack" : "food.changeProduct")
                     .disabled(saving)
                 }
-                FoodIconButton(title: "Закрыть", icon: "xmark", action: onClose)
+                FoodIconButton(title: L("Закрыть"), icon: "xmark", action: onClose)
                     .accessibilityIdentifier("food.close")
                     .disabled(saving)
             }
@@ -253,7 +276,7 @@ struct FoodAmountForm: View {
             }
         }
         .sheet(item: $ingredient) { line in
-            FoodAmountForm(product: line.product, title: "Продукт", buttonTitle: "Добавить",
+            FoodAmountForm(product: line.product, title: L("Продукт"), buttonTitle: L("Добавить"),
                            initialGrams: line.grams, initialMeal: chosenMeal ?? initialMeal,
                            diary: diary, onClose: { ingredient = nil }) { item, grams, meal in
                 if onDelete == nil {
@@ -274,7 +297,7 @@ struct FoodAmountForm: View {
                 recipe = detail
                 edited = detail.product
             } catch {
-                if !Task.isCancelled { recipeFailure = "Повторить загрузку состава" }
+                if !Task.isCancelled { recipeFailure = L("Повторить загрузку состава") }
             }
         }
     }
@@ -306,14 +329,21 @@ struct FoodAmountForm: View {
         }
         .onChange(of: original.id) { edited = nil }
         .onChange(of: product.id) { selection.resetServing() }
+        .onChange(of: selection.grams) { if !selection.grams.isEmpty { pendingPortion = nil } }
         .task(id: product.id) {
             guard let hydrated = await diary.details(for: product), !Task.isCancelled else { return }
+            if let pendingPortion, selection.grams.isEmpty, selection.selectedServing == nil {
+                let draft = pendingPortion.draft(for: hydrated)
+                selection.grams = draft.input
+                selection.selectedServing = draft.selected
+                self.pendingPortion = draft.pending
+            }
             selection.detailedServing = hydrated.defaultServing
             selection.detailedServings = hydrated.servings ?? []
         }
         .task {
 #if os(iOS)
-            if onDelete == nil, UIDevice.current.userInterfaceIdiom == .phone {
+            if !voiceOver, onDelete == nil, UIDevice.current.userInterfaceIdiom == .phone {
                 await Task.yield()
                 if !Task.isCancelled { amountFocused = true }
             }
@@ -339,8 +369,8 @@ struct FoodAmountForm: View {
             Button {
                 selection.applyServing(nil)
             } label: {
-                if selection.selectedServing == nil { Label("Граммы", fixedSymbol: "checkmark", size: 12) }
-                else { Text("Граммы") }
+                if selection.selectedServing == nil { Label(L("Граммы"), fixedSymbol: "checkmark", size: 12) }
+                else { Text(L("Граммы")) }
             }
             ForEach(servingOptions, id: \.self) { serving in
                 Button {
@@ -352,18 +382,21 @@ struct FoodAmountForm: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(selection.selectedServing?.name ?? "г")
-                    .lineLimit(1)
+                Text(large ? selection.selectedServing?.unitLabel ?? L("Граммы") : selection.selectedServing?.name ?? L("г"))
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                 ExpSymbol("chevron.up.chevron.down", size: 11, weight: .semibold)
+                    .accessibilityHidden(true)
             }
             .expFont(.subheadline, weight: .medium)
             .foregroundStyle(.primary)
             .padding(.horizontal, 4)
-            .frame(minHeight: 44)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel("Единица порции")
-        .accessibilityValue(selection.selectedServing?.unitLabel ?? "Граммы")
+        .buttonStyle(.plain)
+        .accessibilityLabel(L("Единица порции"))
+        .accessibilityValue(selection.selectedServing?.unitLabel ?? L("Граммы"))
         .accessibilityIdentifier("food.serving")
     }
 
@@ -384,7 +417,7 @@ struct FoodAmountForm: View {
         return Button {
             selection.applyServing(serving)
         } label: {
-            Text(serving?.unitLabel ?? "Граммы")
+            Text(serving?.unitLabel ?? L("Граммы"))
                 .expFont(.subheadline, weight: .medium)
                 .fixedSize(horizontal: true, vertical: false)
         }

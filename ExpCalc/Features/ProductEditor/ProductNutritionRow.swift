@@ -3,11 +3,22 @@ import SwiftUI
 
 struct ProductNutritionRow: View {
     let product: Product
+    var portion: SearchPortion? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             FoodProductTitle(product: product, showAuthor: true)
-            FoodProductNutrients(product: product, serving: product.defaultServing)
+            if let portion {
+                if let serving = portion.preview(for: product) {
+                    FoodProductNutrients(product: product, serving: serving)
+                } else {
+                    Text(portion.hint)
+                        .expFont(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                FoodProductNutrients(product: product, serving: product.defaultServing)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -62,7 +73,7 @@ struct FoodProductNutrients: View {
     }
 
     private func unit(inline: Bool) -> some View {
-        Text(serving?.defaultLabel ?? "100 г")
+        Text(serving?.defaultLabel ?? L("100 г"))
             .fixedSize(horizontal: inline, vertical: true)
             .foregroundStyle(.secondary)
     }
@@ -70,7 +81,7 @@ struct FoodProductNutrients: View {
     private func nutrients(inline: Bool) -> some View {
         ForEach(NutritionInput.allCases) { kind in
             let value = product.diaryNutrient(kind.nutrient, grams: grams).map { value in
-                "\(diaryNumber(value))\(kind == .energy ? " ккал" : "")"
+                "\(diaryNumber(value))\(kind == .energy ? L(" ккал") : "")"
             } ?? "—"
             Text(kind == .energy ? value : "\(kind.abbreviation) \(value)")
                 .fontWeight(kind == .energy ? .semibold : .regular)

@@ -3,23 +3,38 @@ import SwiftUI
 public enum ExpTextStyle: Sendable {
     case caption2, caption, footnote, subheadline, body, headline, title3, title2, largeTitle, calorieTotal
 
-    private var metrics: (points: CGFloat, style: UIFont.TextStyle) {
+    private var baseSize: CGFloat {
         switch self {
-        case .caption2: (12, .caption2)
-        case .caption: (13, .caption1)
-        case .footnote: (14, .footnote)
-        case .subheadline: (15, .subheadline)
-        case .body: (17, .body)
-        case .headline: (16, .headline)
-        case .title3: (19, .title3)
-        case .title2: (21, .title2)
-        case .largeTitle: (30, .largeTitle)
-        case .calorieTotal: (48, .largeTitle)
+        case .caption2: 12
+        case .caption: 13
+        case .footnote: 14
+        case .subheadline: 15
+        case .body: 17
+        case .headline: 16
+        case .title3: 19
+        case .title2: 21
+        case .largeTitle: 30
+        case .calorieTotal: 48
         }
     }
 
     public func size(at typeSize: DynamicTypeSize) -> CGFloat {
-        let (points, style) = metrics
+        let points = baseSize
+        // Grow through all five accessibility categories without letting short interface
+        // labels consume the whole screen. Long-form native text retains its system style.
+        let maximum: CGFloat
+        switch self {
+        case .caption2: maximum = 20
+        case .caption: maximum = 21
+        case .footnote: maximum = 23
+        case .subheadline: maximum = 24
+        case .headline, .body: maximum = 26
+        case .title3: maximum = 29
+        case .title2: maximum = 32
+        case .largeTitle: maximum = 40
+        case .calorieTotal: maximum = 68
+        }
+        let fraction: CGFloat
         switch typeSize {
         case .xSmall: return points
         case .small: return points * 1.025
@@ -28,14 +43,14 @@ public enum ExpTextStyle: Sendable {
         case .xLarge: return points * 1.125
         case .xxLarge: return points * 1.175
         case .xxxLarge: return points * 1.225
-        default:
-            let fontMetrics = UIFontMetrics(forTextStyle: style)
-            let reference = UITraitCollection(preferredContentSizeCategory: .extraExtraExtraLarge)
-            let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
-            let referencePoints = fontMetrics.scaledValue(for: points, compatibleWith: reference)
-            let accessibilityPoints = fontMetrics.scaledValue(for: points, compatibleWith: traits)
-            return points * 1.225 * accessibilityPoints / referencePoints
+        case .accessibility1: fraction = 0.2
+        case .accessibility2: fraction = 0.4
+        case .accessibility3: fraction = 0.6
+        case .accessibility4: fraction = 0.8
+        default: fraction = 1
         }
+        let start = points * 1.225
+        return start + fraction * (maximum - start)
     }
 }
 
