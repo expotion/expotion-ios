@@ -84,10 +84,10 @@ struct TrackerProfile<Header: View>: View {
                 if let onLogin {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(L("Войдите, чтобы сохранить данные"))
-                            .expFont(.headline)
+                            .expFont(.headline, weight: .medium)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
-                        ExpPrimaryButton(title: L("Войти")) {
+                        ExpPrimaryButton(title: L("Войти"), titleWeight: .medium) {
                             Task {
                                 await deletionUndo.finishBeforeLogin()
                                 onLogin()

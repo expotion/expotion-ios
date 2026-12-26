@@ -29,7 +29,7 @@ struct ConnectionSheet: View {
     @State private var started = Date.now
     @State private var checking = true
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .headline) private var timerWidth: CGFloat = 56
+    private var timerWidth: CGFloat { ExpTextStyle.headline.size(at: typeSize) * 3.5 }
     let close: () -> Void
     let recovered: @MainActor @Sendable () async -> Bool
 
@@ -56,7 +56,7 @@ struct ConnectionSheet: View {
                     .frame(width: 117, height: 94)
                     .accessibilityHidden(true)
                 Text(L("Обнаружена проблема\nс подключением"))
-                    .font(.title2.bold()).padding(.top, 12)
+                    .expFont(.title3, weight: .medium).padding(.top, 12)
                     .accessibilityAddTraits(.isHeader)
                 Text(L("Причина может быть в вашем VPN или интернете."))
                     .foregroundStyle(.secondary).padding(.top, 9)
@@ -78,9 +78,9 @@ struct ConnectionSheet: View {
                 Text(L("Попробуйте отключить VPN или сменить сеть с мобильной на Wi-Fi или наоборот."))
                     .fontWeight(.medium)
                 Text(LocalizedStringKey(L("Если после повторного подключения проблема остаётся, обратитесь в [службу технической поддержки](https://expotion.tech/app_support).")))
-                    .font(.subheadline).foregroundStyle(.secondary).tint(ExpCalcStyle.link).padding(.top, 12)
+                    .expFont(.footnote).foregroundStyle(.secondary).tint(ExpCalcStyle.link).padding(.top, 12)
             }
-            .font(.callout).multilineTextAlignment(.center)
+            .expFont(.subheadline).multilineTextAlignment(.center)
             .padding(20)
             .overlay(alignment: .topTrailing) {
                 Button(action: close) {
@@ -103,7 +103,7 @@ struct ConnectionSheet: View {
                         .padding(.vertical, typeSize.isAccessibilitySize ? 8 : 0)
                         .contentShape(Rectangle())
                 }
-                .font(.body.weight(.medium)).tint(ExpCalcStyle.link)
+                .expFont(.body).tint(ExpCalcStyle.link)
                 .accessibilityIdentifier("connection.offline")
             }
             .padding(.horizontal, 20)
@@ -141,7 +141,7 @@ struct ConnectionSheet: View {
                     Text(L("Повторить снова"))
                 }
             }
-            .font(.headline)
+            .expFont(.headline, weight: .medium)
             .multilineTextAlignment(.center)
             .lineLimit(nil)
             .fixedSize(horizontal: false, vertical: true)
@@ -159,7 +159,7 @@ struct ConnectionSheet: View {
             : AnyLayout(HStackLayout(spacing: 12))
         return layout {
             if !typeSize.isAccessibilitySize { status }
-            Text(title).fontWeight(.medium)
+            Text(title).expFont(.subheadline)
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             HStack(spacing: 7) {
                 if typeSize.isAccessibilitySize { status }

@@ -6,7 +6,7 @@ struct GuestDiaryTip: Tip {
     let id: String
     var title: Text { Text(L("Ваш дневник привязан только к этому устройству")) }
     var message: Text? {
-        Text("\(Text(L("Войдите в аккаунт")).foregroundStyle(ExpCalcStyle.green).fontWeight(.semibold))\(L(", чтобы не потерять данные."))")
+        Text("\(Text(L("Войдите в аккаунт")).foregroundStyle(ExpCalcStyle.green).fontWeight(.medium))\(L(", чтобы не потерять данные."))")
     }
     var image: Image? { Image(systemName: "icloud") }
 }
@@ -29,10 +29,10 @@ struct GuestDiaryPrompt: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         tip.title
-                            .font(.headline)
+                            .expFont(.headline, weight: .medium)
                             .padding(.trailing, large ? 0 : 32)
                         tip.message
-                            .font(.subheadline)
+                            .expFont(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                     .multilineTextAlignment(.leading)

@@ -1,4 +1,5 @@
 import Accessibility
+import ExpotionDesign
 import SwiftUI
 
 struct ConnectionSuccess: View {
@@ -56,7 +57,7 @@ struct ConnectionSuccess: View {
                 }
                 .accessibilityHidden(true)
             Text(L("Подключение восстановлено"))
-                .font(.title3.bold()).multilineTextAlignment(.center)
+                .expFont(.title3, weight: .medium).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .onAppear {

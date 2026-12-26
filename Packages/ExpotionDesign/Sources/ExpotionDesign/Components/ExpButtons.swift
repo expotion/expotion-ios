@@ -39,13 +39,15 @@ public struct ExpPrimaryButton: View {
     var icon: String? = nil
     var iconOnly = false
     var diameter: CGFloat = ExpCalcStyle.addButtonSize
+    let titleWeight: Font.Weight
     let action: () -> Void
 
     public init(title: String, icon: String? = nil, iconOnly: Bool = false,
-                diameter: CGFloat = ExpCalcStyle.addButtonSize, action: @escaping () -> Void) {
+                diameter: CGFloat = ExpCalcStyle.addButtonSize, titleWeight: Font.Weight = .semibold, action: @escaping () -> Void) {
         self.title = title
         self.icon = icon
         self.iconOnly = iconOnly
+        self.titleWeight = titleWeight
         self.diameter = diameter
         self.action = action
     }
@@ -61,7 +63,7 @@ public struct ExpPrimaryButton: View {
                     ExpSymbol(icon, size: iconOnly ? ExpCalcStyle.largeIconSize : ExpCalcStyle.standardIconSize, weight: .semibold)
                 }
                 if !iconOnly {
-                    Text(title).expFont(.headline, weight: .semibold)
+                    Text(title).expFont(.headline, weight: titleWeight)
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
                 }
