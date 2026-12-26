@@ -26,6 +26,7 @@ struct WatchVoiceView: View {
                 }
             }
             .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
             .multilineTextAlignment(.center)
             .privacySensitive()
         }
@@ -588,6 +589,6 @@ private extension View {
         buttonStyle(.borderedProminent)
             .tint(.watchGreen)
             .foregroundStyle(.white)
-            .font(.headline)
+            .font(.body.weight(.medium))
     }
 }
