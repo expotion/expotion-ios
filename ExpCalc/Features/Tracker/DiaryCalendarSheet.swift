@@ -9,26 +9,26 @@ struct DiaryCalendarSheet: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Text("Дата").expFont(.headline)
+                Text(L("Дата")).expFont(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                ExpIconButton(title: "Закрыть календарь", icon: "xmark", action: close)
+                ExpIconButton(title: L("Закрыть календарь"), icon: "xmark", action: close)
             }
             .padding(.horizontal, 20)
             .padding(.top, 24)
 
             ScrollView {
-                DatePicker("Дата", selection: $day, in: ...Date.now, displayedComponents: .date)
+                DatePicker(L("Дата"), selection: $day, in: ...Date.now, displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .labelsHidden()
-                    .environment(\.locale, Locale(identifier: "ru_RU"))
+                    .environment(\.locale, Locale.current)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("diary.datePicker")
             }
             .scrollBounceBehavior(.basedOnSize)
             .padding(.horizontal, 20)
 
-            Button("Сегодня") { day = .now; close() }
+            Button(L("Сегодня")) { day = .now; close() }
                 .buttonStyle(.glass)
                 .tint(.primary)
                 .padding(.bottom, 16)

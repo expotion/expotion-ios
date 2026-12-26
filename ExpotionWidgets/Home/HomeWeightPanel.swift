@@ -11,9 +11,9 @@ struct HomeWeightPanel: View {
         return VStack(spacing: 3) {
             HStack(spacing: 10) {
                 if let last = values.last ?? untimed {
-                    Text("\(last.formatted(.number.precision(.fractionLength(1)))) кг")
+                    Text(L("%@ кг", last.formatted(.number.precision(.fractionLength(1)))))
                         .font(.system(size: 17, weight: .semibold))
-                } else { Text("Вес").fontWeight(.semibold) }
+                } else { Text(L("Вес")).fontWeight(.semibold) }
                 Spacer(minLength: 0)
                 Button(intent: ChooseWeightPeriod(key: entry.key, period: entry.choosingPeriod ? entry.weightPeriod : nil)) {
                     HStack(spacing: 4) {
@@ -24,7 +24,7 @@ struct HomeWeightPanel: View {
                     .foregroundStyle(.secondary).frame(minHeight: 28).contentShape(Rectangle())
                 }
                 Link(destination: NutritionShortcut.weight.url) { WidgetPlusIcon(tall: entry.tall) }
-                    .accessibilityLabel("Добавить вес")
+                    .accessibilityLabel(L("Добавить вес"))
             }
             if entry.choosingPeriod {
                 VStack(spacing: 4) {
@@ -34,7 +34,7 @@ struct HomeWeightPanel: View {
                 .frame(maxHeight: 104)
                 .frame(maxHeight: .infinity)
             } else if values.isEmpty {
-                Text(untimed == nil ? "Нет замеров за этот период" : "Замер без времени")
+                Text(untimed == nil ? L("Нет замеров за этот период") : L("Замер без времени"))
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 weightChart(series, low: values.min() ?? 0, high: values.max() ?? 0)
@@ -87,10 +87,10 @@ struct HomeWeightPanel: View {
         case .week: return WidgetFormat.weekday(i, ending: entry.date)
         case .month:
             let date = calendar.date(byAdding: .day, value: i - 29, to: entry.date) ?? entry.date
-            return date.formatted(.dateTime.locale(Locale(identifier: "ru_RU")).day().month(.twoDigits))
+            return date.formatted(.dateTime.locale(Locale.current).day().month(.twoDigits))
         case .sixMonths:
             let date = calendar.date(byAdding: .month, value: i - 5, to: entry.date) ?? entry.date
-            return date.formatted(.dateTime.locale(Locale(identifier: "ru_RU")).month(.abbreviated))
+            return date.formatted(.dateTime.locale(Locale.current).month(.abbreviated))
         }
     }
 }
@@ -98,10 +98,10 @@ struct HomeWeightPanel: View {
 private extension HomeWeightPeriod {
     var title: String {
         switch self {
-        case .day: "За день"
-        case .week: "За неделю"
-        case .month: "За месяц"
-        case .sixMonths: "За 6 месяцев"
+        case .day: L("За день")
+        case .week: L("За неделю")
+        case .month: L("За месяц")
+        case .sixMonths: L("За 6 месяцев")
         }
     }
 

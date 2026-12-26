@@ -15,8 +15,8 @@ struct HomeDiaryWidget: Widget {
                 .containerBackground(.background, for: .widget)
                 .widgetURL(entry.widgetsEnabled ? entry.destination.url : nil)
         }
-        .configurationDisplayName("Мой день")
-        .description("КБЖУ, приёмы пищи, вес и рутина. Выбери раздел и нижний блок в настройках виджета.")
+        .configurationDisplayName(L("Мой день"))
+        .description(L("КБЖУ, приёмы пищи, вес и рутина. Выбери раздел и нижний блок в настройках виджета."))
         .supportedFamilies(families)
         .contentMarginsDisabled()
     }

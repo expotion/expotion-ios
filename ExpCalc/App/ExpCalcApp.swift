@@ -82,12 +82,12 @@ private struct SessionView: View {
                     .id(session.revision)
             } else if session.recovery && session.failure == nil {
                 VStack(spacing: 16) {
-                    Text("Чтобы восстановить доступ к дневнику, подтвердите почту.")
-                    ExpPrimaryButton(title: "Войти") { login = true }
+                    Text(L("Чтобы восстановить доступ к дневнику, подтвердите почту."))
+                    ExpPrimaryButton(title: L("Войти")) { login = true }
                     if session.canRetryGuest {
-                        Button("Повторить загрузку дневника") { Task { await session.start() } }
+                        Button(L("Повторить загрузку дневника")) { Task { await session.start() } }
                     } else {
-                        Button("Выйти из аккаунта", role: .destructive) {
+                        Button(L("Выйти из аккаунта"), role: .destructive) {
                             NutritionSurfaces().signOut()
                             session.logout()
                         }
@@ -96,7 +96,7 @@ private struct SessionView: View {
             } else if let failure = session.failure, !ConnectionPresenter.shared.checkingSilently {
                 VStack(spacing: 16) {
                     Text(failure)
-                    Button("Повторить") { Task { await session.start() } }
+                    Button(L("Повторить")) { Task { await session.start() } }
                 }.padding(24)
             } else {
                 ProgressView()
@@ -126,9 +126,9 @@ private struct SessionView: View {
             if !$0 { session.telegramNotice = nil }
         })) {
             if session.telegramEmailRequired {
-                Button("Войти по почте") { login = true }
+                Button(L("Войти по почте")) { login = true }
             }
-            Button("Закрыть", role: .cancel) { session.dismissTelegramRecovery() }
+            Button(L("Закрыть"), role: .cancel) { session.dismissTelegramRecovery() }
         } message: { Text(session.telegramNotice ?? "") }
         .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
             Task { await SessionSync.connectionRestored(session) }

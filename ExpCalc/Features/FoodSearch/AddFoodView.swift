@@ -19,7 +19,7 @@ struct AddFoodView: View {
     let api: APIClient
     let day: String
     let onSaved: () -> Void
-    private let onProductSelected: ((Product) -> Void)?
+    private let onProductSelected: ((Product, SearchPortion?) -> Void)?
     private let excludingProductID: String?
     private let productSearch: MealProductSearch?
     private var searchPrefix: String { productSearch?.rawValue ?? "food" }
@@ -37,11 +37,13 @@ struct AddFoodView: View {
     }
     private let onScannerVisibility: (Bool) -> Void
 
+    @Environment(AccountSettings.self) private var account
     @Environment(\.dismiss) private var dismiss
     @Environment(\.featureAccess) private var features
     @FocusState private var searching: Bool
     @State private var model: FoodSearchModel
     @State private var navigation: FoodSearchCoordinator
+    @State private var selectedPortion: SearchPortion?
     @State private var scanner: FoodSearchScanner
     @State private var basket = MealBasket()
     @State private var meal: MealType
@@ -62,7 +64,7 @@ struct AddFoodView: View {
         productSearch: MealProductSearch? = nil,
         initialQuery: String = "",
         excludingProductID: String? = nil,
-        onProductSelected: ((Product) -> Void)? = nil,
+        onProductSelected: ((Product, SearchPortion?) -> Void)? = nil,
         trackerSearch: TrackerSearchContext? = nil,
         diarySnapshot: FoodDiarySnapshot? = nil,
         focusesSearchOnEntry: Bool = true,
@@ -114,6 +116,10 @@ struct AddFoodView: View {
                     navigation.quickID = nil
                     navigation.resultScroll.scrollTo(edge: .top)
                 }
+                .onChange(of: model.input.portion) { _, _ in
+                    navigation.draftGrams = nil
+                    navigation.quickID = nil
+                }
                 .onChange(of: term) { _, _ in
                     navigation.hasScrolledSearch = false
                     navigation.quickID = nil
@@ -137,7 +143,7 @@ struct AddFoodView: View {
             basket.replaceProduct(product)
         }
         .disabled(basket.saving)
-        .alert("Не удалось сохранить приём", isPresented: Binding(
+        .alert(L("Не удалось сохранить приём"), isPresented: Binding(
             get: { finishError != nil }, set: { if !$0 { finishError = nil } }
         )) { Button("OK") {} } message: { Text(finishError ?? "") }
         .opacity(scanner.showsEntryCamera ? 0 : 1)
@@ -149,7 +155,7 @@ struct AddFoodView: View {
                     api: api, onBack: scanner.showCamera,
                     onSelect: { product in
                         scanner.completed()
-                        choose(product)
+                        choose(product, fromSearch: false)
                     },
                     onMissing: { presentBarcodeEditor($0) },
                     onScan: scanner.showCamera
@@ -194,7 +200,7 @@ struct AddFoodView: View {
             }
         }
         .onDisappear { scanner.cancel() }
-        .alert("Не удалось открыть продукт", isPresented: navigation.sheet == nil ? actionErrorPresented : .constant(false)) {
+        .alert(L("Не удалось открыть продукт"), isPresented: navigation.sheet == nil ? actionErrorPresented : .constant(false)) {
             Button("OK", role: .cancel) { scanner.errorMessage = nil }
         } message: {
             Text(scanner.errorMessage ?? "")
@@ -231,9 +237,10 @@ struct AddFoodView: View {
             }
         case .voice:
             VoiceMealEditorView(api: api, day: day, initialMeal: meal, onSaved: {}, pendingItems: basket.items, onCollect: { items in
+                guard navigation.sheet == .voice, !basket.saving else { return }
+                basket.onTrainingExample = account.enqueueTraining
                 for item in items { basket.add(item) }
-                navigation.sheet = nil
-                returnToSearch()
+                navigation.dismissSheet(then: .finishMeal)
             })
         case .weight:
             WeightEditorView(api: api, day: DiaryDay.date(day) ?? .now) {
@@ -267,8 +274,9 @@ struct AddFoodView: View {
         let diary = PortionDiary(api: api, day: day, snapshot: currentSnapshot, pending: basket.items)
         return FoodAmountForm(
             product: product,
-            title: "Порция",
-            buttonTitle: collecting ? "Добавить" : "Добавить в дневник",
+            title: L("Порция"),
+            buttonTitle: collecting ? L("Добавить") : L("Добавить в дневник"),
+            searchPortion: selectedPortion,
             initialMeal: collecting ? meal : nil,
             diary: diary,
             onBack: onBack,
@@ -291,8 +299,8 @@ struct AddFoodView: View {
         @Bindable var model = model
         return VStack(spacing: 8) {
             if productSearch != nil {
-                FoodPageHeader(title: "Поиск продуктов") {
-                    FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
+                FoodPageHeader(title: L("Поиск продуктов")) {
+                    FoodIconButton(title: L("Закрыть"), icon: "xmark", action: close)
                         .accessibilityIdentifier("\(searchPrefix).close")
                 }
                 .padding(.top, 8)
@@ -312,15 +320,15 @@ struct AddFoodView: View {
                     navigation.sheet = .basket
                 }, finish: finishMeal, perform: perform)
                 HStack(spacing: 8) {
-                    Text(term.isEmpty ? (model.onlyMine ? "Мои продукты и блюда" : "История продуктов") : "Поиск")
+                    Text(term.isEmpty ? (model.onlyMine ? L("Мои продукты и блюда") : L("История продуктов")) : L("Поиск"))
                         .expFont(.caption, weight: .medium)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("food.resultsHeading")
                     Spacer(minLength: 0)
                     if features.advancedSearch {
-                        Picker("Автор", selection: $model.onlyMine) {
-                            Text("Все").tag(false)
-                            Text("Мои").tag(true)
+                        Picker(L("Автор"), selection: $model.onlyMine) {
+                            Text(L("Все")).tag(false)
+                            Text(L("Мои")).tag(true)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
@@ -332,17 +340,18 @@ struct AddFoodView: View {
                 .padding(.horizontal, 24)
                 .padding(.bottom, 3)
             } else {
-                FoodPageHeader(title: navigation.hasScrolledSearch ? nil : "Поиск продуктов") {
+                FoodPageHeader(title: navigation.hasScrolledSearch ? nil : L("Поиск продуктов")) {
                     if features.products {
-                        FoodIconButton(title: "Новый продукт", icon: "plus") {
+                        FoodIconButton(title: L("Новый продукт"), icon: "plus") {
                             searching = false
+                            selectedPortion = model.input.portion
                             let code = queryBarcode
                             navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
                         }
                         .accessibilityIdentifier("food.newProduct")
                         .disabled(scanner.resolving)
                     }
-                    FoodIconButton(title: "Закрыть", icon: "xmark", action: close)
+                    FoodIconButton(title: L("Закрыть"), icon: "xmark", action: close)
                         .accessibilityIdentifier("food.close")
                 }
             }
@@ -354,7 +363,7 @@ struct AddFoodView: View {
                 collecting: collecting,
                 excludingProductID: excludingProductID,
                 resolving: scanner.resolving,
-                choose: choose,
+                choose: { choose($0) },
                 onQuickAdd: { product, grams in
                     basket.add(product, grams: grams)
                     returnToSearch()
@@ -390,11 +399,11 @@ struct AddFoodView: View {
     @ViewBuilder
     private var creationActions: some View {
         if features.products {
-            creationButton("Создать продукт", action: .product)
+            creationButton(L("Создать продукт"), action: .product)
                 .accessibilityIdentifier("\(searchPrefix).createProduct")
         }
         if productSearch == .voice && features.recipes {
-            creationButton("Создать блюдо", action: .recipe)
+            creationButton(L("Создать блюдо"), action: .recipe)
                 .accessibilityIdentifier("voice.createRecipe")
         }
     }
@@ -425,13 +434,17 @@ struct AddFoodView: View {
         case .voice: if features.voice { navigation.sheet = .voice }
         case .product:
             guard features.products else { return }
+            selectedPortion = model.input.portion
             let code = queryBarcode
             navigation.sheet = .editor(name: code == nil ? term : "", barcode: code ?? "")
-        case .recipe: if features.recipes { navigation.sheet = .recipe }
+        case .recipe:
+            selectedPortion = model.input.portion
+            if features.recipes { navigation.sheet = .recipe }
         }
     }
 
     private func returnToSearch() {
+        selectedPortion = nil
         model.query = ""
         navigation.returnToSearch()
         Task { @MainActor in
@@ -453,7 +466,7 @@ struct AddFoodView: View {
             } catch {
                 if count != basket.items.count { onSaved() }
                 guard let message = ConnectionRegion.inlineMessage(for: error) else { return }
-                finishError = "Осталось сохранить: \(basket.items.count). \(message)"
+                finishError = L("Осталось сохранить: %lld. %@", basket.items.count, message)
             }
         }
     }
@@ -477,7 +490,7 @@ struct AddFoodView: View {
     }
 
     private var searchField: some View {
-        TextField("Поиск продукта", text: Binding(
+        TextField(L("Поиск продукта"), text: Binding(
             get: { model.query },
             set: { value in
                 if value != model.query { navigation.editedSearch = true }
@@ -494,6 +507,7 @@ struct AddFoodView: View {
         guard features.barcode else { return }
         navigation.quickID = nil
         searching = false
+        selectedPortion = nil
         scanner.showCamera()
     }
 
@@ -501,7 +515,7 @@ struct AddFoodView: View {
         scanner.completed()
         searching = false
         guard features.products else {
-            scanner.errorMessage = "Продукт не найден. Попробуйте поиск по названию."
+            scanner.errorMessage = L("Продукт не найден. Попробуйте поиск по названию.")
             return
         }
         navigation.sheet = .editor(name: BarcodeQuery.exactCode(term) == nil ? term : "", barcode: barcode, label: label)
@@ -517,7 +531,8 @@ struct AddFoodView: View {
         }
     }
 
-    private func choose(_ product: Product) {
+    private func choose(_ product: Product, fromSearch: Bool = true) {
+        selectedPortion = fromSearch ? model.input.portion : nil
         navigation.rememberSelection()
         if product.catalog == true || product.id.hasPrefix("catalog:") {
             guard let barcode = product.barcode else {
@@ -533,11 +548,11 @@ struct AddFoodView: View {
 
     private func select(_ product: Product) {
         guard product.id != excludingProductID else {
-            scanner.errorMessage = "Блюдо нельзя добавить в собственный состав."
+            scanner.errorMessage = L("Блюдо нельзя добавить в собственный состав.")
             return
         }
         if let onProductSelected {
-            onProductSelected(product)
+            onProductSelected(product, selectedPortion)
             close()
         } else {
             navigation.present(product, animated: !collecting) { searching = false }
@@ -557,6 +572,7 @@ struct AddFoodView: View {
     private func applySheetResult() {
         switch navigation.takeSheetResult() {
         case .close: close()
+        case .finishMeal: finishMeal()
         case .select(let product):
             if model.onlyMine { model.retry += 1 }
             select(product)

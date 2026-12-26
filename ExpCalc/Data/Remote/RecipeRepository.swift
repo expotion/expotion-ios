@@ -22,7 +22,7 @@ struct RecipeRepository: Sendable {
         let offline = await context.isOffline
         if id.hasPrefix("offline-recipe:") || offline {
             guard let cached = try await cache.cached(productID: id, api: context) else {
-                throw APIError.failed(status: 404, message: "Для загрузки состава нужно подключение.")
+                throw APIError.failed(status: 404, message: L("Для загрузки состава нужно подключение."))
             }
             return cached
         }

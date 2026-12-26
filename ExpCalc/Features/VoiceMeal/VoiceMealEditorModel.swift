@@ -26,6 +26,10 @@ final class VoiceMealEditorModel {
     var transcript = ""
     var committedText = ""
     @ObservationIgnored private var recordingRevision = 0
+    @ObservationIgnored var trainingEpoch: UUID?
+    @ObservationIgnored var onTrainingExample: ((TrainingExample) -> Void)?
+    @ObservationIgnored private var examplesByInput: [UUID: TrainingExample] = [:]
+    @ObservationIgnored private var corrections = TrainingCorrections()
     private var microphoneID: UUID?
     private var voiceInputID: UUID?
     var reviewing = false
@@ -92,6 +96,8 @@ final class VoiceMealEditorModel {
     }
 
     func restart() {
+        examplesByInput.removeAll()
+        corrections = TrainingCorrections()
         microphoneID = nil
         voiceInputID = nil
         recordingRevision += 1
@@ -135,7 +141,10 @@ final class VoiceMealEditorModel {
             voiceInputID = UUID()
         }
         if isFinal && text.isEmpty { microphoneID = nil }
-        if !text.isEmpty && voiceInputID == nil { voiceInputID = UUID() }
+        if !text.isEmpty && voiceInputID == nil {
+            voiceInputID = UUID()
+            microphoneID = UUID()
+        }
         hasRecording = !isFinal || !text.isEmpty
         isDictating = !isFinal
         committedText = stableText
@@ -180,6 +189,7 @@ final class VoiceMealEditorModel {
             response = try await extractor.extract(.transcript(text, requestID: microphoneID))
         } else if let data {
             if voiceInputID == nil { voiceInputID = UUID() }
+            if microphoneID == nil && !data.isEmpty { microphoneID = UUID() }
             response = try await extractor.extract(.audio(data))
         } else {
             throw MealEntryError.emptyRecording
@@ -190,6 +200,15 @@ final class VoiceMealEditorModel {
         transcript = response.transcript
         applyItems(response.items, sampleID: sampleID)
         guard !rows.isEmpty else { throw MealEntryError.emptyRecording }
+        if let microphoneID, let voiceInputID, let onTrainingExample,
+           examplesByInput[voiceInputID] == nil, !response.items.isEmpty,
+           !response.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            var example = TrainingExample(requestId: microphoneID, transcript: response.transcript, items: response.items)
+            example.local = response.local == true
+            example.consentEpoch = trainingEpoch
+            examplesByInput[voiceInputID] = example
+            onTrainingExample(example)
+        }
         reviewing = true
     }
 
@@ -244,13 +263,15 @@ final class VoiceMealEditorModel {
             do {
                 let product = try await writer.resolve(product: selected)
                 rows[index].product = product
+                let example = row.voiceInputID.flatMap { examplesByInput[$0] }
                 if collecting {
                     collected.append(MealBasket.Item(product: product, grams: weight, sampleID: row.sampleID,
-                                                     voiceInputID: row.voiceInputID))
+                                                     voiceInputID: row.voiceInputID, trainingExample: example))
                     continue
                 }
                 let entryID = try await writer.record(product: product, grams: weight, day: day, meal: meal, sampleID: row.sampleID)
                 rows[index].entryID = entryID
+                corrections.record(example, product: product, grams: weight)
                 inputCounter.record(voiceInputID: row.voiceInputID)
             } catch {
                 guard !ConnectionRegion.needsCheck(error) else { return .pending }
@@ -259,10 +280,11 @@ final class VoiceMealEditorModel {
         }
         if collecting {
             if collected.count == rows.count && !collected.isEmpty { return .collected(collected) }
-            error = "Проверь продукты с ошибками и повтори."
+            error = L("Проверь продукты с ошибками и повтори.")
             return .pending
         }
         if pendingRows.isEmpty {
+            corrections.flush(to: onTrainingExample)
             // Each supplement is a separate dictation. Manual additions have no sample.
             var entries: [UUID: [String]] = [:]
             for row in rows {
@@ -275,7 +297,7 @@ final class VoiceMealEditorModel {
             }
             return .saved
         }
-        error = "Сохранено \(rows.count - pendingRows.count) из \(rows.count). Проверь ошибки и повтори."
+        error = L("Сохранено %lld из %lld. Проверь ошибки и повтори.", rows.count - pendingRows.count, rows.count)
         return .pending
     }
 }

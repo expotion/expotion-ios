@@ -8,7 +8,7 @@ struct RoutineProgress: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             RoutineChart(points: model.chartPoints, period: period, anchor: min(model.calendar.startOfDay(for: model.selectedDay), model.today)) {
-                Picker("Период", selection: $period) {
+                Picker(L("Период"), selection: $period) {
                     ForEach(RoutinePeriod.allCases) { value in
                         Text(value.title).accessibilityLabel(value.accessibleTitle).tag(value)
                     }
@@ -18,13 +18,13 @@ struct RoutineProgress: View {
             }
             .id(period)
             if model.history.loading {
-                ProgressView("Загружаем историю")
+                ProgressView(L("Загружаем историю"))
                     .expFont(.caption)
             } else if let historyError = model.history.errorMessage {
                 HStack {
                     Text(historyError).expFont(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Повторить") { model.history.retry() }.expFont(.caption, weight: .semibold)
+                    Button(L("Повторить")) { model.history.retry() }.expFont(.caption, weight: .semibold)
                 }
             }
         }

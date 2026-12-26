@@ -3,7 +3,7 @@ import SwiftUI
 
 func weightValue(_ weight: Double, signed: Bool = false) -> String {
     let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
-    return weight.formatted(signed ? format.sign(strategy: .always()) : format) + " кг"
+    return weight.formatted(signed ? format.sign(strategy: .always()) : format) + L(" кг")
 }
 
 let weightCanvas = Color(uiColor: .systemGroupedBackground)

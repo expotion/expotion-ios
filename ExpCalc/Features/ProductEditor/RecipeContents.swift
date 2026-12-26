@@ -10,9 +10,9 @@ struct RecipeContents: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Состав")
+                Text(L("Состав"))
                 Spacer()
-                Text("Выход \(formatServingNumber(recipe.finishedWeight)) г")
+                Text(L("Выход %@ г", formatServingNumber(recipe.finishedWeight)))
             }
             .expFont(.subheadline, weight: .medium)
             .foregroundStyle(.secondary)
@@ -26,7 +26,7 @@ struct RecipeContents: View {
                             Text(ProductLimits.name(line.product.name))
                                 .multilineTextAlignment(.leading)
                             Spacer(minLength: 0)
-                            Text("\(formatServingNumber(line.grams)) г")
+                            Text(L("%@ г", formatServingNumber(line.grams)))
                                 .monospacedDigit().foregroundStyle(.secondary).fixedSize()
                             ExpSymbol("chevron.right", size: 12, weight: .semibold)
                                 .foregroundStyle(.tertiary)
@@ -42,7 +42,7 @@ struct RecipeContents: View {
             .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
             if features.recipes && recipe.product.isMine == true {
                 Button(action: edit) {
-                    Label("Редактировать блюдо", fixedSymbol: "pencil")
+                    Label(L("Редактировать блюдо"), fixedSymbol: "pencil")
                         .frame(maxWidth: .infinity, minHeight: 36)
                 }
                 .buttonStyle(.glass)

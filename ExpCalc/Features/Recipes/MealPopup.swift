@@ -17,7 +17,7 @@ struct MealPopup<Content: View>: View {
                     Text(subtitle).expFont(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                let closeButton = ExpIconButton(title: "Закрыть", icon: "xmark", size: 44, action: close)
+                let closeButton = ExpIconButton(title: L("Закрыть"), icon: "xmark", size: 44, action: close)
                 if let closeID {
                     closeButton.accessibilityIdentifier(closeID)
                 } else {

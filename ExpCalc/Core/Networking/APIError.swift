@@ -11,17 +11,17 @@ enum APIError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case .invalidRequest:
-            "Проверь введённые данные."
+            L("Проверь введённые данные.")
         case .invalidResponse:
-            "Ответ сервера не удалось прочитать."
+            L("Ответ сервера не удалось прочитать.")
         case .noReadyRoute:
-            "Сервер Expotion недоступен. Попробуй ещё раз."
+            L("Сервер Expotion недоступен. Попробуй ещё раз.")
         case .invalidProductNutrition:
-            "На 100 г допустимо до \(ProductLimits.maxCalories) ккал и до \(ProductLimits.maxMacro) г каждого из БЖУ."
+            L("На 100 г допустимо до %lld ккал и до %lld г каждого из БЖУ.", ProductLimits.maxCalories, ProductLimits.maxMacro)
         case .goalsNotSaved:
-            "Сервер не подтвердил новые значения. Попробуй сохранить ещё раз."
+            L("Сервер не подтвердил новые значения. Попробуй сохранить ещё раз.")
         case let .failed(status, message):
-            message.isEmpty ? "Сервер вернул ошибку (\(status))." : message
+            message.isEmpty ? L("Сервер вернул ошибку (%lld).", status) : message
         }
     }
 }

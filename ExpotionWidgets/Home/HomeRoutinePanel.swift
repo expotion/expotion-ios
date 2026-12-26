@@ -16,9 +16,9 @@ struct HomeRoutinePanel: View {
         return VStack(alignment: .leading, spacing: 0) {
             Link(destination: NutritionShortcut.routine.url) {
                 HStack {
-                    Text("Действия:").fontWeight(.semibold)
+                    Text(L("Действия:")).fontWeight(.semibold)
                     Spacer()
-                    Text("\(data.tasks.filter(\.completed).count) из \(data.tasks.count) ›").foregroundStyle(.secondary)
+                    Text(L("%lld из %lld ›", data.tasks.filter(\.completed).count, data.tasks.count)).foregroundStyle(.secondary)
                 }.frame(height: 20 * scale)
             }
             ForEach(data.tasks.prefix(capacity)) { task in
@@ -31,7 +31,7 @@ struct HomeRoutinePanel: View {
             }
             if capacity > data.tasks.count {
                 Link(destination: NutritionShortcut.addRoutine.url) {
-                    Label("Добавить рутину", systemImage: "plus").foregroundStyle(.green)
+                    Label(L("Добавить рутину"), systemImage: "plus").foregroundStyle(.green)
                         .frame(maxWidth: .infinity, alignment: .leading).frame(height: row)
                 }
             }

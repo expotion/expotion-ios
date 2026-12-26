@@ -19,7 +19,7 @@ struct NutritionSnapshot: Codable, Hashable, Sendable {
 
     static let preview = Self(day: .now, calories: 1500, calorieGoal: 2000,
                               protein: 100, proteinGoal: 150, fat: 48, fatGoal: 67, carbs: 165, carbGoal: 250,
-                              upcomingRoutines: ["Тренировка", "Читать 30 минут", "Подвести итоги дня"])
+                              upcomingRoutines: [L("Тренировка"), L("Читать 30 минут"), L("Подвести итоги дня")])
     static var empty: Self { empty(on: .now) }
 
     static func empty(on day: Date) -> Self {
@@ -40,7 +40,13 @@ struct NutritionActivityAttributes: ActivityAttributes {
 }
 
 enum NutritionSurfaceStore {
-    static let group = "group.ru.expcalc.app.dev"
+    static let group: String = {
+        guard let identifier = Bundle.main.object(forInfoDictionaryKey: "ExpotionAppGroup") as? String,
+              !identifier.isEmpty else {
+            preconditionFailure("Missing ExpotionAppGroup in Info.plist")
+        }
+        return identifier
+    }()
     private static let key = AppEnvironment.key("nutrition.snapshot")
 
     private static let widgetsKey = AppEnvironment.key("nutrition.widgetsEnabled")
@@ -72,10 +78,12 @@ enum NutritionShortcut: String {
     case addRoutine = "add-routine"
     case weight, voice, breakfast, lunch, dinner, snack, water, more
 
-    var url: URL { URL(string: "expotion-dev://\(rawValue)")! }
+    private static let scheme = Bundle.main.object(forInfoDictionaryKey: "ExpotionURLScheme") as? String ?? "expotion-dev"
+
+    var url: URL { URL(string: "\(Self.scheme)://\(rawValue)")! }
 
     init?(url: URL) {
-        guard url.scheme == "expotion-dev", let host = url.host else { return nil }
+        guard url.scheme == Self.scheme, let host = url.host else { return nil }
         self.init(rawValue: host)
     }
 }

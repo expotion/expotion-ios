@@ -3,13 +3,13 @@ import SwiftUI
 
 struct RoutineWeekPicker: View {
     let model: RoutineModel
-    private let locale = Locale(identifier: "ru_RU")
-    private let weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+    private let locale = Locale.current
+    private let weekdays = [L("Пн"), L("Вт"), L("Ср"), L("Чт"), L("Пт"), L("Сб"), L("Вс")]
 
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
-                ExpIconButton(title: "Предыдущая неделя", icon: "chevron.left", size: 36) { model.moveWeek(-1) }
+                ExpIconButton(title: L("Предыдущая неделя"), icon: "chevron.left", size: 36) { model.moveWeek(-1) }
                 Spacer(minLength: 0)
                 Button { model.selectedDay = .now } label: {
                     Text(weekTitle)
@@ -19,9 +19,9 @@ struct RoutineWeekPicker: View {
                         .minimumScaleFactor(0.75)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Вернуться к сегодняшнему дню")
+                .accessibilityHint(L("Вернуться к сегодняшнему дню"))
                 Spacer(minLength: 0)
-                ExpIconButton(title: "Следующая неделя", icon: "chevron.right", size: 36) { model.moveWeek(1) }
+                ExpIconButton(title: L("Следующая неделя"), icon: "chevron.right", size: 36) { model.moveWeek(1) }
             }
             HStack(spacing: 2) {
                 ForEach(Array(model.week.enumerated()), id: \.element) { index, date in
@@ -63,7 +63,7 @@ struct RoutineWeekPicker: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(date.formatted(.dateTime.weekday(.wide).day().month().locale(locale)))
-        .accessibilityValue(items.isEmpty ? "Нет целей" : "Выполнено \(count) из \(items.count)")
+        .accessibilityValue(items.isEmpty ? L("Нет целей") : L("Выполнено %lld из %lld", count, items.count))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("routine.day.\(key)")
     }

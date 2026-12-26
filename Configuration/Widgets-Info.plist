@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>ExpotionURLScheme</key>
+	<string>$(EXPOTION_URL_SCHEME)</string>
+	<key>ExpotionAppGroup</key>
+	<string>$(EXPOTION_APP_GROUP)</string>
 	<key>ExpotionAPIEnvironment</key>
 	<string>$(EXPOTION_API_ENVIRONMENT)</string>
 	<key>NSExtension</key>

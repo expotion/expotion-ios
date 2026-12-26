@@ -18,7 +18,10 @@ final class ExpCalcAppDelegate: NSObject, UIApplicationDelegate {
 }
 
 final class ExpCalcSceneDelegate: NSObject, UIWindowSceneDelegate {
+    private var keyboardDismissal: KeyboardDismissal?
+
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        keyboardDismissal = KeyboardDismissal(scene: scene)
         if let shortcutItem = options.shortcutItem, NutritionShortcutRouter.shared.open(shortcutItem) { return }
         self.scene(scene, openURLContexts: options.urlContexts)
     }

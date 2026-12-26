@@ -13,6 +13,14 @@ struct VoiceMealEditorView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model: VoiceMealEditorModel
+    @Environment(AccountSettings.self) private var account
+    @State private var permissionHeight: CGFloat = 440
+    @State private var checkedTraining = false
+    @State private var checkingTraining = true
+
+    private var canRecord: Bool {
+        account.aiSharingAllowed && checkedTraining && account.trainingAllowed
+    }
     @State private var meter = VoiceLightMeter()
     @State private var selecting: Selection?
 
@@ -39,11 +47,69 @@ struct VoiceMealEditorView: View {
         var adding = false
     }
 
+    private var permission: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                Image(systemName: "sparkles")
+                    .font(.largeTitle)
+                    .foregroundStyle(ExpCalcStyle.green)
+                    .accessibilityHidden(true)
+                Text(checkedTraining ? L("Разрешить обработку с помощью ИИ?") : L("Разрешить обработку и дообучение ИИ?"))
+                    .expFont(.title2, weight: .semibold)
+                    .accessibilityAddTraits(.isHeader)
+                VStack(spacing: 12) {
+                    Text(L("Для разбора еды Expotion отправит описание в OpenRouter и провайдеру модели. Если устройство не сможет распознать речь, отправим аудиозапись."))
+                    if !checkedTraining {
+                        Text(L("Для дообучения ИИ мы сохраним расшифровку, результат разбора и ваши исправления на устройстве и отправим их на сервер Expotion, когда появится связь. Аудиозапись вашего голоса не сохраняем, в том числе на вашем устройстве."))
+                            .accessibilityIdentifier("ai.training.description")
+                    }
+                }
+                .expFont(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                if let error = account.trainingError {
+                    Text(error).expFont(.footnote).foregroundStyle(.red)
+                }
+                VStack(spacing: 8) {
+                    ExpPrimaryButton(title: L("Разрешить")) {
+                        Task {
+                            if !checkedTraining {
+                                guard await account.setTraining(true) else { return }
+                                model.trainingEpoch = account.training.consentEpoch
+                                checkedTraining = true
+                            }
+                            account.setAISharing(true)
+                        }
+                    }
+                    .accessibilityIdentifier("ai.allow")
+                    Button(role: .cancel, action: close) {
+                        Text(L("Отменить"))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("ai.decline")
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(20)
+            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { permissionHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color(uiColor: .systemBackground))
+    }
+
     var body: some View {
         Group {
-            if model.reviewing {
-                MealPopup(title: onCollect == nil ? "Голосовая запись" : "Голос / Текст",
-                          subtitle: onCollect == nil ? "Проверь и сохрани" : "Проверь продукты и порции", close: {
+            if checkingTraining {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !canRecord {
+                permission.disabled(account.trainingBusy)
+            } else if model.reviewing {
+                MealPopup(title: onCollect == nil ? L("Голосовая запись") : L("Голос / Текст"),
+                          subtitle: onCollect == nil ? L("Проверь и сохрани") : L("Проверь продукты и порции"), close: {
                     if !model.saving { close() }
                 }) {
                     review
@@ -55,20 +121,20 @@ struct VoiceMealEditorView: View {
             } else {
                 VStack(spacing: 10) {
                     HStack {
-                        Text("Запись голосом")
+                        Text(L("Запись голосом"))
                             .expFont(.title2, weight: .semibold)
                             .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 8)
-                        ExpIconButton(title: "Ввести текст", icon: "keyboard") {
+                        ExpIconButton(title: L("Ввести текст"), icon: "keyboard") {
                             if !model.transcript.isEmpty { model.typedText = model.transcript }
                             model.isDictating = false
                             model.usingVoice = false
                         }
                         .disabled(model.extracting)
-                        ExpIconButton(title: "Закрыть", icon: "xmark", action: close)
+                        ExpIconButton(title: L("Закрыть"), icon: "xmark", action: close)
                     }
                     if model.hasPrevious && !model.isDictating && !model.extracting && !model.hasRecording {
-                        Button("Вернуться к продуктам") { model.returnToReview() }
+                        Button(L("Вернуться к продуктам")) { model.returnToReview() }
                     }
                     liveRecording
                         .environment(\.voiceLightMeter, meter)
@@ -83,11 +149,23 @@ struct VoiceMealEditorView: View {
             }
         }
         .presentationBackground(ExpCalcStyle.canvas)
-        .presentationDetents([.large])
+        .task {
+            model.onTrainingExample = account.enqueueTraining
+            checkedTraining = await account.checkTraining()
+            model.trainingEpoch = account.training.consentEpoch
+            checkingTraining = false
+        }
+        .onChange(of: account.trainingAllowed) { _, allowed in
+            if !allowed { checkedTraining = false }
+        }
+        .interactiveDismissDisabled(account.trainingBusy)
+        .presentationDetents(canRecord ? [.large] : [.height(permissionHeight)])
+        .presentationDragIndicator(canRecord ? .hidden : .visible)
+        .presentationCornerRadius(canRecord ? 28 : 34)
         .sheet(item: $selecting) { selection in
             let diary = PortionDiary(api: api, day: day, pending: pendingItems)
             if let product = selection.editing {
-                FoodAmountForm(product: product, title: "Порция", buttonTitle: "Готово",
+                FoodAmountForm(product: product, title: L("Порция"), buttonTitle: L("Готово"),
                                initialGrams: selection.grams, initialMeal: model.chosenMeal ?? initialMeal,
                                showsMealPicker: false, diary: diary, onClose: { selecting = nil }) { product, grams, meal in
                     model.setPortion(product, grams: grams, id: selection.id, meal: meal)
@@ -95,11 +173,16 @@ struct VoiceMealEditorView: View {
                 }
                 .presentationBackground(ExpCalcStyle.canvas)
             } else {
-                AddFoodView(api: api, day: day, productSearch: .voice, initialQuery: selection.query, onProductSelected: { product in
+                AddFoodView(api: api, day: day, productSearch: .voice, initialQuery: selection.query, onProductSelected: { product, portion in
                     if selection.adding {
-                        model.rows.append(VoiceRow(name: product.name, grams: "", product: product))
+                        var row = VoiceRow(name: product.name, grams: "", product: product)
+                        if let portion { row.apply(portion) }
+                        model.rows.append(row)
                     } else {
                         model.select(product, id: selection.id)
+                        if let portion, let index = model.rows.firstIndex(where: { $0.id == selection.id }) {
+                            model.rows[index].apply(portion)
+                        }
                     }
                 }, onSaved: {})
                 .presentationBackground(ExpCalcStyle.canvas)
@@ -127,7 +210,7 @@ struct VoiceMealEditorView: View {
             if model.isDictating || !model.transcript.isEmpty {
                 Group {
                     if model.transcript.isEmpty {
-                        Text("Слушаю…")
+                        Text(L("Слушаю…"))
                             .expFont(.body)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -138,7 +221,7 @@ struct VoiceMealEditorView: View {
                             isDictating: model.isDictating,
                             maxHeight: typeSize.isAccessibilitySize ? 184 : 104
                         )
-                        .accessibilityLabel("Расшифровка")
+                        .accessibilityLabel(L("Расшифровка"))
                         .accessibilityValue(model.isDictating ? model.committedText : model.transcript)
                     }
                 }
@@ -182,26 +265,26 @@ struct VoiceMealEditorView: View {
 
     private var input: some View {
         @Bindable var model = model
-        return MealPopup(title: "Голос / Текст", subtitle: "Расскажи или напиши, что съел", close: close) {
+        return MealPopup(title: L("Голос / Текст"), subtitle: L("Расскажи или напиши, что съел"), close: close) {
             VStack(spacing: 14) {
-                ExpPrimaryButton(title: "Записать голосом", icon: "mic.fill") {
+                ExpPrimaryButton(title: L("Записать голосом"), icon: "mic.fill") {
                     model.transcript = ""
                     model.error = nil
                     model.usingVoice = true
                 }
-                TextField("Например, рис 150 г и два яйца", text: $model.typedText, axis: .vertical)
+                TextField(L("Например, рис 150 г и два яйца"), text: $model.typedText, axis: .vertical)
                     .lineLimit(1...4)
                     .expInputSurface()
                     .voiceRecognitionGlow(active: model.parsing || !model.typedText.isEmpty,
                                           cornerRadius: ExpCalcStyle.smallCardRadius)
-                    .accessibilityLabel("Описание приёма пищи")
+                    .accessibilityLabel(L("Описание приёма пищи"))
                 if let error = model.error {
                     Text(error).expFont(.footnote).foregroundStyle(.red)
                 }
                 Button {
                     model.parsing = true
                 } label: {
-                    Label(model.parsing ? "Разбираю…" : "Разобрать текст", fixedSymbol: "text.magnifyingglass", size: 13)
+                    Label(model.parsing ? L("Разбираю…") : L("Разобрать текст"), fixedSymbol: "text.magnifyingglass", size: 13)
                         .frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.glass)
@@ -228,10 +311,10 @@ struct VoiceMealEditorView: View {
                 Label(error, fixedSymbol: "exclamationmark.circle").foregroundStyle(.red)
             }
             if model.rows.isEmpty {
-                Text("Все строки удалены.").foregroundStyle(.secondary)
+                Text(L("Все строки удалены.")).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
             }
-            secondaryAction("Добавить продукт", symbol: "plus") {
+            secondaryAction(L("Добавить продукт"), symbol: "plus") {
                 selecting = Selection(id: UUID(), query: "", adding: true)
             }
             .disabled(model.saving)
@@ -244,15 +327,16 @@ struct VoiceMealEditorView: View {
 
     @ViewBuilder
     private var reviewActions: some View {
-        secondaryAction("Дополнить", symbol: "waveform", action: model.supplement)
+        secondaryAction(L("Дополнить"), symbol: "waveform", action: model.supplement)
             .disabled(model.saving || model.rows.contains { $0.saved })
         ExpPrimaryButton(
-            title: model.saving ? "Сохраняю…" : (onCollect == nil ? "Сохранить" : "В список"),
+            title: model.saving ? L("Сохраняю…") : L("Сохранить"),
             icon: "checkmark", diameter: ExpCalcStyle.minimumTapSize
         ) {
             Task { await save() }
         }
         .disabled(!model.canSave)
+        .accessibilityIdentifier("voice.save")
     }
 
     private func secondaryAction(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {

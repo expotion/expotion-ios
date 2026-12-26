@@ -39,17 +39,17 @@ final class RecipeEditorModel {
         name = ProductLimits.limitInput(value, maximumLength: ProductLimits.maxNameLength)
     }
 
-    func add(_ product: Product) {
+    func add(_ product: Product, searchPortion: SearchPortion? = nil) {
         guard canAddIngredient, product.id != editingProductID else { return }
-        ingredients.append(Ingredient(product: product))
+        ingredients.append(Ingredient(product: product, portion: searchPortion?.draft(for: product) ?? QuickPortionDraft()))
     }
 
-    func update(id: UUID, product: Product, grams: Double? = nil) {
+    func update(id: UUID, product: Product, grams: Double? = nil, searchPortion: SearchPortion? = nil) {
         guard product.id != editingProductID, let index = ingredients.firstIndex(where: { $0.id == id }) else { return }
         let mass = grams ?? ingredients[index].weight
         ingredients[index].product = product
         // Serving sizes belong to the previous product. Carry only the mass across.
-        ingredients[index].portion = QuickPortionDraft(input: mass.map {
+        ingredients[index].portion = searchPortion?.draft(for: product) ?? QuickPortionDraft(input: mass.map {
             $0.formatted(.number.grouping(.never).precision(.fractionLength(0...6)))
         } ?? "")
         error = nil

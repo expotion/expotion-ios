@@ -44,7 +44,7 @@ struct AuthRepository: Sendable {
                                                      body: Request(email: email, consents: consents))
         guard response.ok else { throw APIError.invalidResponse }
         guard response.consentFlow == 2 else {
-            throw APIError.failed(status: 426, message: "Проверка согласий временно недоступна. Попробуйте позже.")
+            throw APIError.failed(status: 426, message: L("Проверка согласий временно недоступна. Попробуйте позже."))
         }
         return max(1, response.retryAfter ?? HTTPPolicy.defaultResendInterval)
     }

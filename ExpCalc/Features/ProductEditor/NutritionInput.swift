@@ -6,10 +6,10 @@ enum NutritionInput: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .energy: "Калории"
-        case .protein: "Белки, г"
-        case .fat: "Жиры, г"
-        case .carbs: "Углеводы, г"
+        case .energy: L("Калории")
+        case .protein: L("Белки, г")
+        case .fat: L("Жиры, г")
+        case .carbs: L("Углеводы, г")
         }
     }
 
@@ -29,10 +29,10 @@ enum NutritionInput: String, CaseIterable, Identifiable {
 
     var abbreviation: String {
         switch self {
-        case .energy: "К"
-        case .protein: "Б"
-        case .fat: "Ж"
-        case .carbs: "У"
+        case .energy: L("К")
+        case .protein: L("Б")
+        case .fat: L("Ж")
+        case .carbs: L("У")
         }
     }
 

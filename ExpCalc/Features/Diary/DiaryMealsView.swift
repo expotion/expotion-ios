@@ -56,7 +56,7 @@ struct DiaryMealsView: View {
                             if !rows.isEmpty {
                                 Text(mealSummary(rows)).expFont(.caption).foregroundStyle(.secondary)
                             } else if model.loadedDay == key {
-                                Text("Нет записей").expFont(.caption).foregroundStyle(.secondary)
+                                Text(L("Нет записей")).expFont(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -65,8 +65,8 @@ struct DiaryMealsView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("meal.\(meal.rawValue)")
-                .accessibilityHint(rows.isEmpty ? "Добавить продукт" : expanded ? "Свернуть" : "Раскрыть")
-                ExpPrimaryButton(title: "Добавить продукт · \(meal.title)", icon: "plus", iconOnly: true, diameter: 44) {
+                .accessibilityHint(rows.isEmpty ? L("Добавить продукт") : expanded ? L("Свернуть") : L("Раскрыть"))
+                ExpPrimaryButton(title: L("Добавить продукт · %@", meal.title), icon: "plus", iconOnly: true, diameter: 44) {
                     openSearch(meal)
                 }
                 .accessibilityIdentifier("meal.add.\(meal.rawValue)")
@@ -94,7 +94,7 @@ struct DiaryMealsView: View {
             let precision = field == \Product.caloriesPer100g ? 0 : 1
             return diaryNumber(values.reduce(0, +), digits: 0...precision)
         }
-        return "\(total(\.caloriesPer100g)) ккал  ·  Б \(total(\.proteinPer100g))  Ж \(total(\.fatPer100g))  У \(total(\.carbsPer100g))"
+        return L("%@ ккал  ·  Б %@  Ж %@  У %@", total(\.caloriesPer100g), total(\.proteinPer100g), total(\.fatPer100g), total(\.carbsPer100g))
     }
 
     private func openSearch(_ meal: MealType) {
@@ -128,7 +128,7 @@ struct DiaryMealsView: View {
                         let brand = Text(ProductLimits.brand(entry.product.brand).map { " · \($0)" } ?? "")
                             .fontWeight(.regular).foregroundStyle(.secondary)
                         Text("\(ProductLimits.name(entry.product.name))\(brand)").expFont(.subheadline, weight: .regular)
-                        Text("\(diaryNumber(entry.grams, digits: 0...3)) г  ·  Б \(portion(\.proteinPer100g, entry))  Ж \(portion(\.fatPer100g, entry))  У \(portion(\.carbsPer100g, entry))")
+                        Text(L("%@ г  ·  Б %@  Ж %@  У %@", diaryNumber(entry.grams, digits: 0...3), portion(\.proteinPer100g, entry), portion(\.fatPer100g, entry), portion(\.carbsPer100g, entry)))
                             .expFont(.caption).foregroundStyle(.secondary)
                     }
                     if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
@@ -137,7 +137,7 @@ struct DiaryMealsView: View {
                             .expFont(.subheadline, weight: .medium)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
-                        Text("ккал").expFont(.caption2).foregroundStyle(.secondary)
+                        Text(L("ккал")).expFont(.caption2).foregroundStyle(.secondary)
                     }.monospacedDigit()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -149,16 +149,16 @@ struct DiaryMealsView: View {
         .padding(.horizontal, ExpCalcStyle.diaryCardContentInset)
         .background(ExpCalcStyle.surface)
         .contextMenu {
-            Menu("Перенести", systemImage: "arrow.right") {
+            Menu(L("Перенести"), systemImage: "arrow.right") {
                 ForEach(MealType.allCases.filter { $0 != meal }, id: \.self) { target in
                     Button(target.title) { changeEntry(entry, to: target) }
                         .accessibilityIdentifier("meal.move.\(target.rawValue)")
                 }
             }
-            Button("Дублировать", systemImage: "plus.square.on.square") {
+            Button(L("Дублировать"), systemImage: "plus.square.on.square") {
                 changeEntry(entry, to: meal, duplicate: true)
             }
-            Button("Удалить", systemImage: "trash", role: .destructive) { deleteMealEntry(entry) }
+            Button(L("Удалить"), systemImage: "trash", role: .destructive) { deleteMealEntry(entry) }
                 .tint(.red)
         }
         .tint(.primary)

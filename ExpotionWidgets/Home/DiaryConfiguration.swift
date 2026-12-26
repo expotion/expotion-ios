@@ -9,10 +9,10 @@ enum HomePage: String, AppEnum {
     ]
     var label: String {
         switch self {
-        case .automatic: "Автоматически"
-        case .meals: "Приёмы пищи"
-        case .weight: "Вес"
-        case .routine: "Рутина"
+        case .automatic: L("Автоматически")
+        case .meals: L("Приёмы пищи")
+        case .weight: L("Вес")
+        case .routine: L("Рутина")
         }
     }
 }

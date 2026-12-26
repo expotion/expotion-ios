@@ -18,8 +18,8 @@ struct CacheSettings: View {
 
     private var size: String {
         guard let bytes else { return "…" }
-        return bytes == 0 ? "0 Б" : Int64(bytes).formatted(
-            .byteCount(style: .file, spellsOutZero: false).locale(Locale(identifier: "ru_RU"))
+        return bytes == 0 ? L("0 Б") : Int64(bytes).formatted(
+            .byteCount(style: .file, spellsOutZero: false).locale(.autoupdatingCurrent)
         )
     }
 
@@ -37,7 +37,7 @@ struct CacheSettings: View {
                         .monospacedDigit()
                         .contentTransition(.numericText())
                         .accessibilityIdentifier("cache.size")
-                    Text("Кеш продуктов").foregroundStyle(.secondary)
+                    Text(L("Кеш продуктов")).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
@@ -46,7 +46,7 @@ struct CacheSettings: View {
             }
 
             Section {
-                Picker("Максимальный размер", selection: Binding(
+                Picker(L("Максимальный размер"), selection: Binding(
                     get: { limit ?? 0 },
                     set: { value in
                         changingLimit = true
@@ -54,18 +54,18 @@ struct CacheSettings: View {
                     }
                 )) {
                     ForEach(limits, id: \.self) { mb in
-                        Text(mb == 0 ? "Без ограничений" : "\(mb) МБ").tag(mb * 1_000_000)
+                        Text(mb == 0 ? L("Без ограничений") : L("%lld МБ", mb)).tag(mb * 1_000_000)
                     }
                 }
                 .pickerStyle(.menu)
                 .disabled(limit == nil || changingLimit || clearing)
                 .accessibilityIdentifier("cache.limit")
             } footer: {
-                Text("При превышении лимита сначала удаляются старые результаты поиска, затем кешированные продукты из дневника. Записи дневника и изменения, ожидающие синхронизации, сохраняются.")
+                Text(L("При превышении лимита сначала удаляются старые результаты поиска, затем кешированные продукты из дневника. Записи дневника и изменения, ожидающие синхронизации, сохраняются."))
             }
 
             Section {
-                Label("Продукты из поиска и дневника", fixedSymbol: "magnifyingglass")
+                Label(L("Продукты из поиска и дневника"), fixedSymbol: "magnifyingglass")
                     .labelStyle(.titleAndIcon)
                 Button {
                     confirming = true
@@ -75,7 +75,7 @@ struct CacheSettings: View {
                         if clearing {
                             ProgressView()
                         } else {
-                            Text((bytes ?? 0) > 0 ? "Очистить кеш · \(size)" : "Очистить кеш")
+                            Text((bytes ?? 0) > 0 ? L("Очистить кеш · %@", size) : L("Очистить кеш"))
                                 .expFont(.headline)
                         }
                         Spacer()
@@ -84,36 +84,36 @@ struct CacheSettings: View {
                 }
                 .disabled(changingLimit || clearing || (bytes ?? 0) == 0)
                 .accessibilityIdentifier("cache.clear")
-                .confirmationDialog("Очистить кеш продуктов?", isPresented: $confirming, titleVisibility: .visible) {
-                    Button("Очистить кеш", role: .destructive) {
+                .confirmationDialog(L("Очистить кеш продуктов?"), isPresented: $confirming, titleVisibility: .visible) {
+                    Button(L("Очистить кеш"), role: .destructive) {
                         clearing = true
                         Task { await clearCache() }
                     }
-                    Button("Отмена", role: .cancel) {}
+                    Button(L("Отмена"), role: .cancel) {}
                 } message: {
-                    Text("Локальные копии продуктов будут удалены. Записи дневника и изменения, которые ещё не отправлены на сервер, сохранятся.")
+                    Text(L("Локальные копии продуктов будут удалены. Записи дневника и изменения, которые ещё не отправлены на сервер, сохранятся."))
                 }
             } footer: {
-                Text("Кеш ускоряет поиск и позволяет находить продукты без интернета. После очистки он заполнится снова при подключении к сети.")
+                Text(L("Кеш ускоряет поиск и позволяет находить продукты без интернета. После очистки он заполнится снова при подключении к сети."))
             }
 
             Section {
-                LabeledContent("Ожидают синхронизации", value: pending.map(String.init) ?? "…")
+                LabeledContent(L("Ожидают синхронизации"), value: pending.map(String.init) ?? "…")
                     .accessibilityIdentifier("cache.pending")
                 if ConnectionPresenter.shared.isOffline && !ConnectionPresenter.shared.checkingSilently {
-                    Button("Проверить подключение") {
+                    Button(L("Проверить подключение")) {
                         ConnectionPresenter.shared.showAgain()
                     }
                     .accessibilityIdentifier("cache.reconnect")
                 }
             } footer: {
                 if let pending, pending > 0 {
-                    Text("Очистка кеша не затронет эти изменения.")
+                    Text(L("Очистка кеша не затронет эти изменения."))
                 }
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Использование памяти")
+        .navigationTitle(L("Использование памяти"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
@@ -123,11 +123,11 @@ struct CacheSettings: View {
         .onReceive(NotificationCenter.default.publisher(for: .offlineSyncFinished)) { _ in
             Task { await refresh() }
         }
-        .alert("Не удалось изменить лимит", isPresented: $limitFailed) {
-            Button("Закрыть", role: .cancel) {}
+        .alert(L("Не удалось изменить лимит"), isPresented: $limitFailed) {
+            Button(L("Закрыть"), role: .cancel) {}
         }
-        .alert("Не удалось очистить кеш", isPresented: $clearFailed) {
-            Button("Закрыть", role: .cancel) {}
+        .alert(L("Не удалось очистить кеш"), isPresented: $clearFailed) {
+            Button(L("Закрыть"), role: .cancel) {}
         }
     }
 

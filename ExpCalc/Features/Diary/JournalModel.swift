@@ -145,7 +145,7 @@ final class JournalModel {
 
     func scheduleDeletion(_ entry: Entry, undo: RecordDeletionUndo, using writer: some JournalWriting,
                           onCommit: @escaping () -> Void) {
-        undo.schedule(.meal(entry.id), title: "Запись питания удалена") {
+        undo.schedule(.meal(entry.id), title: L("Запись питания удалена")) {
             try await writer.deleteEntry(id: entry.id, date: entry.date)
             onCommit()
         }

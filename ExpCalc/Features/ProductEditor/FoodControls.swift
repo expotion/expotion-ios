@@ -8,7 +8,7 @@ struct MealPicker: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
             let current = selection ?? initial ?? MealType.inferred(at: context.date)
-            Picker("Приём пищи", selection: Binding(get: { current }, set: { selection = $0 })) {
+            Picker(L("Приём пищи"), selection: Binding(get: { current }, set: { selection = $0 })) {
                 ForEach(MealType.allCases, id: \.self) { meal in
                     Text(meal.title).tag(meal)
                 }
@@ -38,21 +38,21 @@ struct FoodPageHeader<Actions: View>: View {
             if dish {
                 HStack(spacing: 6) {
                     ExpSymbol(MealSearchAction.recipe.symbol, size: 15, weight: .medium)
-                    Text("Блюдо")
+                    Text(L("Блюдо"))
                         .expFont(.title2, weight: .semibold)
                         .lineLimit(1).minimumScaleFactor(0.75)
                         .accessibilityAddTraits(.isHeader)
                     if let editDish {
                         Button(action: editDish) { MyDishSticker().frame(minWidth: 75, minHeight: 44, alignment: .leading).contentShape(Rectangle()) }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Редактировать моё блюдо")
+                            .accessibilityLabel(L("Редактировать моё блюдо"))
                             .accessibilityIdentifier("recipe.mine")
                     }
                 }
                 .frame(minHeight: ExpCalcStyle.searchControlSize)
             } else if let editProduct {
                 HStack(spacing: 6) {
-                    Text("Продукт")
+                    Text(L("Продукт"))
                         .expFont(.title2, weight: .semibold)
                         .lineLimit(1).minimumScaleFactor(0.75)
                         .accessibilityAddTraits(.isHeader)
@@ -60,7 +60,7 @@ struct FoodPageHeader<Actions: View>: View {
                         MyDishSticker().frame(minWidth: 50, minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Редактировать мой продукт")
+                    .accessibilityLabel(L("Редактировать мой продукт"))
                     .accessibilityIdentifier("product.mine")
                 }
                 .frame(minHeight: ExpCalcStyle.searchControlSize)

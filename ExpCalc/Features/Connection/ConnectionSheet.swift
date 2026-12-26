@@ -5,10 +5,10 @@ enum ConnectionRegion: String, CaseIterable, Sendable {
 
     var title: String {
         switch self {
-        case .primary: "Россия"
-        case .relay: "Амстердам"
-        case .kz: "Казахстан"
-        case .zrh: "Цюрих"
+        case .primary: L("Россия")
+        case .relay: L("Амстердам")
+        case .kz: L("Казахстан")
+        case .zrh: L("Цюрих")
         }
     }
 
@@ -52,9 +52,9 @@ struct ConnectionSheet: View {
                 ConnectionArtwork()
                     .frame(width: 117, height: 94)
                     .accessibilityHidden(true)
-                Text("Обнаружена проблема\nс подключением")
+                Text(L("Обнаружена проблема\nс подключением"))
                     .font(.title2.bold()).padding(.top, 12)
-                Text("Причина может быть в вашем VPN или интернете.")
+                Text(L("Причина может быть в вашем VPN или интернете."))
                     .foregroundStyle(.secondary).padding(.top, 9)
                 VStack(spacing: 0) {
                     if APIClient.usesProductionRoutes {
@@ -69,9 +69,9 @@ struct ConnectionSheet: View {
                 .padding(.horizontal, 15)
                 .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 21))
                 .padding(.vertical, 18)
-                Text("Попробуйте отключить VPN или сменить сеть с мобильной на Wi-Fi или наоборот.")
+                Text(L("Попробуйте отключить VPN или сменить сеть с мобильной на Wi-Fi или наоборот."))
                     .fontWeight(.medium)
-                Text("Если после повторного подключения проблема остаётся, обратитесь в [службу технической поддержки](https://expotion.tech/app_support).")
+                Text(LocalizedStringKey(L("Если после повторного подключения проблема остаётся, обратитесь в [службу технической поддержки](https://expotion.tech/app_support).")))
                     .font(.subheadline).foregroundStyle(.secondary).tint(.green).padding(.top, 12)
             }
             .font(.callout).multilineTextAlignment(.center)
@@ -82,7 +82,7 @@ struct ConnectionSheet: View {
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
-                .accessibilityLabel("Закрыть").padding(16)
+                .accessibilityLabel(L("Закрыть")).padding(16)
             }
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -94,18 +94,18 @@ struct ConnectionSheet: View {
                 } label: {
                     HStack(spacing: 6) {
                         if checking {
-                            Text("Подключаемся…")
+                            Text(L("Подключаемся…"))
                             Text(timerInterval: started...started.addingTimeInterval(Double(ConnectionCheck.seconds)))
                                 .monospacedDigit().frame(width: 56)
                         } else {
-                            Text("Повторить снова")
+                            Text(L("Повторить снова"))
                         }
                     }
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.glassProminent).tint(.green)
                 .disabled(checking).padding(.top, 8)
-                Button(action: close) { Text("Работать офлайн").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }
+                Button(action: close) { Text(L("Работать офлайн")).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }
                     .font(.body.weight(.medium)).tint(Color(red: 0, green: 0.48, blue: 0.24))
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("connection.offline")
@@ -149,6 +149,6 @@ struct ConnectionSheet: View {
         .frame(minHeight: 47)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(checking ? "Проверка" : "Нет ответа")
+        .accessibilityValue(checking ? L("Проверка") : L("Нет ответа"))
     }
 }

@@ -33,7 +33,7 @@ struct MealProductCard: View {
                                     Text(detail).expFont(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                             } else {
-                                Text(loading ? "Ищем в каталоге…" : "Уточните продукт")
+                                Text(loading ? L("Ищем в каталоге…") : L("Уточните продукт"))
                                     .expFont(.caption).foregroundStyle(loading ? Color.secondary : .orange)
                             }
                         }
@@ -42,12 +42,12 @@ struct MealProductCard: View {
                 }.buttonStyle(.plain)
                 if !saved {
                     if product != nil {
-                        control("Редактировать порцию", "pencil", edit)
-                        control("Заменить продукт", "arrow.left.arrow.right", search)
+                        control(L("Редактировать порцию"), "pencil", edit)
+                        control(L("Заменить продукт"), "arrow.left.arrow.right", search)
                     } else {
-                        control("Найти продукт", "magnifyingglass", search)
+                        control(L("Найти продукт"), "magnifyingglass", search)
                     }
-                    control("Убрать продукт", "xmark", remove)
+                    control(L("Убрать продукт"), "xmark", remove)
                 }
             }
             Divider()
@@ -61,12 +61,12 @@ struct MealProductCard: View {
                             FoodProductNutrients(product: product, serving: ProductServing(key: "gram", quantity: grams, grams: grams))
                         } else {
                             if let grams {
-                                Text("Порция \(diaryNumber(grams)) г")
+                                Text(L("Порция %@ г", diaryNumber(grams)))
                             } else if let amount, let unit {
                                 Text("\(diaryNumber(amount)) \(unit)")
                             }
                             if !loading {
-                                Text(product == nil ? "Найти или создать продукт" : "Уточнить порцию")
+                                Text(product == nil ? L("Найти или создать продукт") : L("Уточнить порцию"))
                                     .foregroundStyle(.orange)
                             }
                         }
@@ -77,7 +77,7 @@ struct MealProductCard: View {
                 }.buttonStyle(.plain)
             }
             if let error { Text(error).expFont(.caption).foregroundStyle(.red) }
-            if saved { Text("Сохранено").foregroundStyle(.green) }
+            if saved { Text(L("Сохранено")).foregroundStyle(.green) }
         }
         .mealCard()
         .voiceRecognitionGlow(active: loading)

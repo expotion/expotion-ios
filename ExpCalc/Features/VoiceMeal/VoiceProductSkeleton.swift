@@ -14,6 +14,6 @@ struct VoiceProductSkeleton: View {
         .mealCard()
         .voiceRecognitionGlow(active: true)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Определяем продукт")
+        .accessibilityLabel(L("Определяем продукт"))
     }
 }

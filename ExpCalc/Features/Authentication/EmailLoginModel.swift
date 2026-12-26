@@ -47,9 +47,9 @@ final class EmailLoginModel {
             lookupFailed = true
             if let limit = error as? EmailRateLimit {
                 retryAt = now().addingTimeInterval(TimeInterval(limit.seconds))
-                failure = "Слишком много попыток. Попробуйте позже."
+                failure = L("Слишком много попыток. Попробуйте позже.")
             } else {
-                failure = ConnectionRegion.inlineMessage(for: error) ?? "Не удалось проверить согласия."
+                failure = ConnectionRegion.inlineMessage(for: error) ?? L("Не удалось проверить согласия.")
             }
         }
     }
@@ -158,7 +158,7 @@ final class EmailLoginModel {
                     self.retryLookup()
                 } else if let limit = error as? EmailRateLimit {
                     self.retryAt = self.now().addingTimeInterval(TimeInterval(limit.seconds))
-                    self.failure = "Слишком много попыток. Попробуйте позже."
+                    self.failure = L("Слишком много попыток. Попробуйте позже.")
                 } else {
                     self.failure = ConnectionRegion.inlineMessage(for: error)
                 }

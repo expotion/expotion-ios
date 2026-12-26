@@ -23,7 +23,7 @@ final class NutritionSurfaces {
             fullAccess: features.fullAccess, weight: features.weight, routine: features.routine,
             voice: features.voice, barcode: features.barcode,
             more: features.products || features.recipes || features.weight || features.barcode || features.voice,
-            expiresAt: features.expiresAt
+            expiresAt: features.expiresAt, water: features.water
         ).at(.now)
         let widgetsEnabled = features.widgets && permissions.fullAccess
         if NutritionSurfaceStore.widgetsEnabled != widgetsEnabled {
@@ -33,6 +33,7 @@ final class NutritionSurfaces {
         // Apply revocations even when the network is down or the next refresh is cancelled.
         if var existing = HomeData.load(), existing.features != permissions {
             existing.features = permissions
+            existing.updateWater(userID: api.userID)
             existing.expert = isProMode
             HomeData.save(existing)
             if var current = NutritionSurfaceStore.load() {
@@ -112,7 +113,7 @@ final class NutritionSurfaces {
             if (entries != nil && goals != nil) || snapshot.calorieGoal > 0 {
                 await updateActivity(snapshot, canStart: liveEnabled || starting)
             } else {
-                error = "Не удалось загрузить КБЖУ для эфира активности."
+                error = L("Не удалось загрузить КБЖУ для эфира активности.")
             }
         }
         guard !Task.isCancelled, !retired else { return }
@@ -201,7 +202,7 @@ final class NutritionSurfaces {
 
     private func updateActivity(_ snapshot: NutritionSnapshot, canStart: Bool) async {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            error = "Включи эфиры активности для Expotion в системных настройках iOS."
+            error = L("Включи эфиры активности для Expotion в системных настройках iOS.")
             return
         }
         error = nil
@@ -225,7 +226,7 @@ final class NutritionSurfaces {
             let reachedGoal = snapshot.calorieGoal > 0 && previous.calories < snapshot.calorieGoal
                 && snapshot.calories >= snapshot.calorieGoal
             let alert = reachedGoal
-                ? AlertConfiguration(title: "Цель по калориям достигнута", body: "Итоги дня обновлены в эфире Expotion.", sound: .default)
+                ? AlertConfiguration(title: "\(L("Цель по калориям достигнута"))", body: "\(L("Итоги дня обновлены в эфире Expotion."))", sound: .default)
                 : nil
             await current.update(content, alertConfiguration: alert)
             return
@@ -234,7 +235,7 @@ final class NutritionSurfaces {
         do {
             activityID = try Live.request(attributes: NutritionActivityAttributes(), content: content).id
         } catch {
-            self.error = "Не удалось запустить эфир активности. Проверь системные настройки iOS."
+            self.error = L("Не удалось запустить эфир активности. Проверь системные настройки iOS.")
         }
     }
 

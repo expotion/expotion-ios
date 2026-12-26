@@ -29,12 +29,12 @@ struct WeightEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(alignment: .top) {
-                        DashboardEditorHeading(title: recordForDate == nil ? "Добавить вес" : "Обновить вес", subtitle: "Запись веса")
+                        DashboardEditorHeading(title: recordForDate == nil ? L("Добавить вес") : L("Обновить вес"), subtitle: L("Запись веса"))
                         Spacer()
-                        ExpIconButton(title: "Закрыть", icon: "xmark", color: .primary) { dismiss() }
+                        ExpIconButton(title: L("Закрыть"), icon: "xmark", color: .primary) { dismiss() }
                             .disabled(saving)
                     }
-                    DashboardNumberField(label: "Вес", unit: "кг") {
+                    DashboardNumberField(label: L("Вес"), unit: L("кг")) {
                         TextField("0", text: Binding(
                             get: { model.kilograms(expert: isProMode) },
                             set: { model.update($0) }
@@ -42,11 +42,11 @@ struct WeightEditorView: View {
                             .keyboardType(.decimalPad)
                             .focused($focused)
                             .disabled(saving)
-                            .accessibilityLabel("Вес в килограммах")
+                            .accessibilityLabel(L("Вес в килограммах"))
                             .accessibilityIdentifier("weight.kg")
                     }
                     VStack(alignment: .leading, spacing: 7) {
-                        Text("Дата").expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
+                        Text(L("Дата")).expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
                         Button {
                             focused = false
                             showsCalendar = true
@@ -68,15 +68,15 @@ struct WeightEditorView: View {
                         .accessibilityIdentifier("weight.openCalendar")
                     }
                     if let editing {
-                        if let time = editing.time { LabeledContent("Время замера", value: time) }
+                        if let time = editing.time { LabeledContent(L("Время замера"), value: time) }
                     } else if isProMode {
-                        DatePicker("Время замера", selection: $model.time, displayedComponents: .hourAndMinute)
+                        DatePicker(L("Время замера"), selection: $model.time, displayedComponents: .hourAndMinute)
                             .accessibilityIdentifier("weight.time")
                             .disabled(saving)
                     }
                     if let issue = model.issue { Text(issue).foregroundStyle(.red) }
                     ExpPrimaryButton(
-                        title: saving ? "Сохраняю…" : recordForDate == nil ? "Сохранить" : "Обновить запись",
+                        title: saving ? L("Сохраняю…") : recordForDate == nil ? L("Сохранить") : L("Обновить запись"),
                         action: save
                     )
                         .disabled(!model.canSave(expert: isProMode))

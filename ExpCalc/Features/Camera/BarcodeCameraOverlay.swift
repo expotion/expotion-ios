@@ -9,7 +9,7 @@ struct BarcodeLoadingIndicator: View {
             .background(.black.opacity(0.8), in: .circle)
             .glassEffect(.regular.tint(.black.opacity(0.45)), in: .circle)
             .environment(\.colorScheme, .dark)
-            .accessibilityLabel("Поиск продукта по штрихкоду")
+            .accessibilityLabel(L("Поиск продукта по штрихкоду"))
     }
 }
 

@@ -100,7 +100,7 @@ private struct NoticeCard: View {
                             Image(systemName: "xmark").font(.body.bold()).frame(width: 44, height: 44)
                         }
                         .buttonStyle(.glass)
-                        .accessibilityLabel("Закрыть")
+                        .accessibilityLabel(L("Закрыть"))
                         .accessibilityIdentifier("startup.close")
                         .accessibilityAction(.escape, close)
                     }

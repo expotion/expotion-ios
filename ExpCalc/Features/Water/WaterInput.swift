@@ -5,7 +5,7 @@ enum WaterEditor: String, Identifiable {
     case entry, goal
 
     var id: Self { self }
-    var title: String { self == .entry ? "Добавить воду" : "Цель по воде" }
+    var title: String { self == .entry ? L("Добавить воду") : L("Цель по воде") }
 }
 
 struct WaterInput: View {
@@ -32,26 +32,26 @@ struct WaterInput: View {
                 HStack {
                     Text(mode.title).expFont(.title2, weight: .semibold).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    ExpIconButton(title: "Закрыть", icon: "xmark") { dismiss() }
+                    ExpIconButton(title: L("Закрыть"), icon: "xmark") { dismiss() }
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Объём, мл").expFont(.subheadline).foregroundStyle(.secondary)
+                    Text(L("Объём, мл")).expFont(.subheadline).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
-                    TextField("Объём, мл", text: $amount, prompt: Text("0"))
+                    TextField(L("Объём, мл"), text: $amount, prompt: Text("0"))
                         .keyboardType(.numberPad)
                         .expInputSurface()
                         .accessibilityIdentifier("water.amount")
                 }
                 if mode == .entry {
-                    DatePicker("Время добавления", selection: $time, displayedComponents: .hourAndMinute)
+                    DatePicker(L("Время добавления"), selection: $time, displayedComponents: .hourAndMinute)
                         .expFont(.body)
                         .accessibilityIdentifier("water.time")
                 }
                 if failed {
-                    Text("Не удалось сохранить запись.").expFont(.footnote).foregroundStyle(.red)
+                    Text(L("Не удалось сохранить запись.")).expFont(.footnote).foregroundStyle(.red)
                 }
                 Button(action: save) {
-                    Text("Сохранить").frame(maxWidth: .infinity, minHeight: 36)
+                    Text(L("Сохранить")).frame(maxWidth: .infinity, minHeight: 36)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(.primary)

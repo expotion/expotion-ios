@@ -11,12 +11,12 @@ struct HomeWeekChart: View {
         return VStack(spacing: 3) {
             Divider()
             HStack {
-                Text("За 7 дней").fontWeight(.semibold)
+                Text(L("За 7 дней")).fontWeight(.semibold)
                 Spacer()
                 if logged.isEmpty {
-                    Text("Нет записей").foregroundStyle(.secondary)
+                    Text(L("Нет записей")).foregroundStyle(.secondary)
                 } else {
-                    Text("В среднем \(WidgetFormat.integer(logged.reduce(0, +) / Double(logged.count))) ккал").foregroundStyle(.secondary)
+                    Text(L("В среднем %@ ккал", WidgetFormat.integer(logged.reduce(0, +) / Double(logged.count)))).foregroundStyle(.secondary)
                 }
             }.font(.system(size: 12))
             HStack(spacing: 8) {
@@ -31,7 +31,7 @@ struct HomeWeekChart: View {
                         }
                         Text(WidgetFormat.weekday(i, ending: date)).font(.system(size: 10)).foregroundStyle(.secondary)
                     }.accessibilityElement(children: .ignore).accessibilityLabel(WidgetFormat.weekday(i, ending: date))
-                        .accessibilityValue(value.map { "\(WidgetFormat.integer($0)) ккал" } ?? "Нет записей")
+                        .accessibilityValue(value.map { L("%@ ккал", WidgetFormat.integer($0)) } ?? L("Нет записей"))
                 }
             }
         }

@@ -3,6 +3,43 @@ import Testing
 @testable import ExpCalc
 
 struct FeatureAccessTests {
+    @MainActor @Test func waterPreferenceGatesShortcutsAndSurvivesRelaunch() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let api = APIClient(context: RepositoryContext(session: HTTPSession(), connection: nil))
+        let account = AccountSettings(api: api, defaults: defaults)
+        let navigation = TrackerCoordinator()
+        #expect(account.preferences.water)
+        navigation.open(.init(shortcut: .water), features: account.preferences)
+        #expect(navigation.isWaterDetailOpen)
+        account.set(\.water, false)
+        navigation.reconcile(features: account.preferences)
+        #expect(!navigation.isWaterDetailOpen)
+        let restored = AccountSettings(api: api, defaults: defaults)
+        #expect(!restored.preferences.water)
+        navigation.open(.init(shortcut: .water), features: restored.preferences)
+        #expect(!navigation.isWaterDetailOpen)
+        restored.set(\.water, true)
+        #expect(restored.preferences.water)
+        #expect(!FeatureAccess(fullAccess: false).water)
+    }
+
+    @MainActor @Test func aiPermissionIsLocalAndRevocable() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let api = APIClient(context: RepositoryContext(session: HTTPSession(), connection: nil))
+        let account = AccountSettings(api: api, defaults: defaults)
+        #expect(!account.aiSharingAllowed)
+        account.setAISharing(true)
+        let restored = AccountSettings(api: api, defaults: defaults)
+        #expect(restored.aiSharingAllowed)
+        #expect(!restored.analyticsEnabled)
+        restored.setAISharing(false)
+        #expect(!AccountSettings(api: api, defaults: defaults).aiSharingAllowed)
+    }
+
     @MainActor @Test func remoteVoiceRestrictionIsReversibleAndCannotGrantAccess() {
         let now = Date.now
         var preferences = FeatureAccess()

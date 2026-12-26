@@ -26,7 +26,7 @@ struct HomeDiaryView: View {
             VStack(spacing: gap) {
                 if tall {
                     HStack {
-                        Text("Сегодня").font(.system(size: 19, weight: .bold))
+                        Text(L("Сегодня")).font(.system(size: 19, weight: .bold))
                         Spacer()
                         if nutrition.calorieGoal > 0 {
                             Text(entry.calorieBalance)

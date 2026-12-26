@@ -112,10 +112,10 @@ private struct TrackerContent: View {
                                                 isProMode: isProMode, revision: model.revision, features: features)
             }
         }
-        .alert("Остались несохранённые изменения", isPresented: $logout.pendingLogout) {
-            Button("Понятно", role: .cancel) {}
+        .alert(L("Остались несохранённые изменения"), isPresented: $logout.pendingLogout) {
+            Button(L("Понятно"), role: .cancel) {}
         } message: {
-            Text("Дождитесь синхронизации дневника перед выходом.")
+            Text(L("Дождитесь синхронизации дневника перед выходом."))
         }
         .onReceive(NotificationCenter.default.publisher(for: .foodProductUpdated)) { event in
             guard event.object as? DiaryCache === api.diary, !logout.signingOut else { return }
@@ -237,7 +237,7 @@ private struct TrackerContent: View {
             if usesQuickMenu && navigation.showsComposer {
                 TrackerComposer(select: { navigation.selectAction($0, day: model.day, features: features) }) {
                     Button { navigation.openSearch() } label: {
-                        Text("Поиск продукта")
+                        Text(L("Поиск продукта"))
                             .expFont(.body)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.searchControlSize, alignment: .leading)

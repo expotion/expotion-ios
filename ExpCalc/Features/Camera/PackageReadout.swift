@@ -14,12 +14,12 @@ struct PackageReadout: View {
                 Button { apply(values) } label: {
                     VStack(spacing: 5) {
                         HStack(spacing: 12) {
-                            value("ккал", values.calories)
-                            value("Б", values.protein)
-                            value("Ж", values.fat)
-                            value("У", values.carbs)
+                            value(L("ккал"), values.calories)
+                            value(L("Б"), values.protein)
+                            value(L("Ж"), values.fat)
+                            value(L("У"), values.carbs)
                         }
-                        Label("Заполнить на 100 г", fixedSymbol: "checkmark", size: 12)
+                        Label(L("Заполнить на 100 г"), fixedSymbol: "checkmark", size: 12)
                             .font(.caption.weight(.medium))
                     }
                     .padding(.horizontal, 14)

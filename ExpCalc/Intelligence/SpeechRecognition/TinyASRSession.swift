@@ -188,11 +188,11 @@ private enum TinyASRError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingModels: "Модель распознавания речи не найдена."
-        case .invalidModel(let message): "Не удалось загрузить модель речи. \(message)"
-        case .unsupportedLanguage: "Модель не поддерживает этот язык."
-        case .sessionCreation: "Не удалось запустить распознавание речи."
-        case .recognition: "Не удалось распознать запись."
+        case .missingModels: L("Модель распознавания речи не найдена.")
+        case .invalidModel(let message): L("Не удалось загрузить модель речи. %@", message)
+        case .unsupportedLanguage: L("Модель не поддерживает этот язык.")
+        case .sessionCreation: L("Не удалось запустить распознавание речи.")
+        case .recognition: L("Не удалось распознать запись.")
         }
     }
 }

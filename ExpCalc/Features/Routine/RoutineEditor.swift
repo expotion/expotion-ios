@@ -20,7 +20,7 @@ struct RoutineEditor: View {
     @State private var issue: String?
     @FocusState private var focused: Bool
 
-    private let weekdayNames = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+    private let weekdayNames = [L("Пн"), L("Вт"), L("Ср"), L("Чт"), L("Пт"), L("Сб"), L("Вс")]
     private let titleLimit = 200
     private var recurrence: RoutineRecurrence { oneTime ? .once : .daily }
     private var cleanTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -30,9 +30,9 @@ struct RoutineEditor: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(route.item == nil ? "Новая цель" : "Переименовать цель")
+                    Text(route.item == nil ? L("Новая цель") : L("Переименовать цель"))
                         .expFont(.title2, weight: .semibold).accessibilityAddTraits(.isHeader)
-                    TextField("Название цели", text: $title)
+                    TextField(L("Название цели"), text: $title)
                         .textInputAutocapitalization(.sentences)
                         .focused($focused)
                         .expInputSurface()
@@ -41,23 +41,23 @@ struct RoutineEditor: View {
                         .onSubmit(submit)
 
                     if route.item == nil {
-                        Text(oneTime ? "На выбранную дату" : "Повторять по дням")
+                        Text(oneTime ? L("На выбранную дату") : L("Повторять по дням"))
                             .expFont(.subheadline, weight: .semibold)
-                        Toggle("Разовая цель", isOn: $oneTime)
+                        Toggle(L("Разовая цель"), isOn: $oneTime)
                             .tint(ExpCalcStyle.green)
                             .expInputSurface()
                             .accessibilityIdentifier("routine.oneTime")
                         if !oneTime { weekdayPicker }
-                        Text(date.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU"))))
+                        Text(date.formatted(.dateTime.day().month(.wide).locale(Locale.current)))
                             .expFont(.footnote).foregroundStyle(.secondary)
-                            .accessibilityLabel("Дата начала")
+                            .accessibilityLabel(L("Дата начала"))
                     }
 
                     if let issue { Text(issue).expFont(.footnote).foregroundStyle(.red) }
                     if cleanTitle.utf16.count > titleLimit {
-                        Text("До \(titleLimit) символов").expFont(.footnote).foregroundStyle(.secondary)
+                        Text(L("До %lld символов", titleLimit)).expFont(.footnote).foregroundStyle(.secondary)
                     }
-                    ExpPrimaryButton(title: saving ? "Сохраняем…" : "Сохранить", action: submit)
+                    ExpPrimaryButton(title: saving ? L("Сохраняем…") : L("Сохранить"), action: submit)
                         .disabled(!isValid || saving)
                         .accessibilityIdentifier("routine.save")
                 }
@@ -66,7 +66,7 @@ struct RoutineEditor: View {
             .background(ExpCalcStyle.canvas.ignoresSafeArea())
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть", systemImage: "xmark") { dismiss() }
+                    Button(L("Закрыть"), systemImage: "xmark") { dismiss() }
                         .tint(.primary).disabled(saving)
                 }
             }

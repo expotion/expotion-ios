@@ -1,6 +1,6 @@
 import Foundation
 
-let weightLocale = Locale(identifier: "ru_RU")
+let weightLocale = Locale.current
 
 enum WeightRange: CaseIterable, Identifiable {
     case day, week, month, sixMonths, year
@@ -8,21 +8,21 @@ enum WeightRange: CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .day: "Д"
-        case .week: "Н"
-        case .month: "М"
-        case .sixMonths: "6М"
-        case .year: "Г"
+        case .day: L("Д")
+        case .week: L("Н")
+        case .month: L("М")
+        case .sixMonths: L("6М")
+        case .year: L("Г")
         }
     }
 
     var accessibleTitle: String {
         switch self {
-        case .day: "День"
-        case .week: "Неделя"
-        case .month: "Месяц"
-        case .sixMonths: "Шесть месяцев"
-        case .year: "Год"
+        case .day: L("День")
+        case .week: L("Неделя")
+        case .month: L("Месяц")
+        case .sixMonths: L("Шесть месяцев")
+        case .year: L("Год")
         }
     }
 

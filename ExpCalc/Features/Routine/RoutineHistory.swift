@@ -76,7 +76,7 @@ final class RoutineHistory {
             days = fetched
         } catch {
             guard !Task.isCancelled, activeLoad == token, !ConnectionRegion.needsCheck(error) else { return }
-            errorMessage = "Не удалось загрузить всю историю"
+            errorMessage = L("Не удалось загрузить всю историю")
         }
     }
 }

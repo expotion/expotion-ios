@@ -11,14 +11,16 @@ extension ProductServing {
     var name: String { names.0 }
 
     var unitLabel: String {
-        "\(customName ?? name.capitalized) · \(formatServingNumber(gramsPerUnit ?? 0)) г"
+        L("%@ · %@ г", customName ?? name.capitalized, formatServingNumber(gramsPerUnit ?? 0))
     }
 
     var defaultLabel: String {
-        let mass = "\(formatServingNumber(grams)) г"
+        let mass = L("%@ г", formatServingNumber(grams))
         guard key != "gram" else { return mass }
         let unit: String
-        if let integer = Int(exactly: quantity) {
+        if Bundle.main.preferredLocalizations.first == "en" {
+            unit = quantity == 1 ? names.0 : names.1
+        } else if let integer = Int(exactly: quantity) {
             let last = integer % 10
             let decade = integer % 100
             unit = (11...14).contains(decade) ? names.2 : last == 1 ? names.0 : (2...4).contains(last) ? names.1 : names.2
@@ -31,21 +33,21 @@ extension ProductServing {
     private var names: (String, String, String) {
         if let customName { return (customName, customName, customName) }
         return switch key {
-        case "slice": ("кусочек", "кусочка", "кусочков")
-        case "piece", "each", "whole": ("штука", "штуки", "штук")
-        case "package": ("упаковка", "упаковки", "упаковок")
-        case "bag": ("пакет", "пакета", "пакетов")
-        case "bottle": ("бутылка", "бутылки", "бутылок")
-        case "can": ("банка", "банки", "банок")
-        case "bar": ("батончик", "батончика", "батончиков")
-        case "glass": ("стакан", "стакана", "стаканов")
-        case "cup": ("чашка", "чашки", "чашек")
-        case "bowl": ("миска", "миски", "мисок")
-        case "tablespoon": ("столовая ложка", "столовые ложки", "столовых ложек")
-        case "teaspoon": ("чайная ложка", "чайные ложки", "чайных ложек")
-        case "cookie": ("печенье", "печенья", "печений")
-        case "candy": ("конфета", "конфеты", "конфет")
-        default: ("порция", "порции", "порций")
+        case "slice": (L("кусочек"), L("кусочка"), L("кусочков"))
+        case "piece", "each", "whole": (L("штука"), L("штуки"), L("штук"))
+        case "package": (L("упаковка"), L("упаковки"), L("упаковок"))
+        case "bag": (L("пакет"), L("пакета"), L("пакетов"))
+        case "bottle": (L("бутылка"), L("бутылки"), L("бутылок"))
+        case "can": (L("банка"), L("банки"), L("банок"))
+        case "bar": (L("батончик"), L("батончика"), L("батончиков"))
+        case "glass": (L("стакан"), L("стакана"), L("стаканов"))
+        case "cup": (L("чашка"), L("чашки"), L("чашек"))
+        case "bowl": (L("миска"), L("миски"), L("мисок"))
+        case "tablespoon": (L("столовая ложка"), L("столовые ложки"), L("столовых ложек"))
+        case "teaspoon": (L("чайная ложка"), L("чайные ложки"), L("чайных ложек"))
+        case "cookie": (L("печенье"), L("печенья"), L("печений"))
+        case "candy": (L("конфета"), L("конфеты"), L("конфет"))
+        default: (L("порция"), L("порции"), L("порций"))
         }
     }
 }

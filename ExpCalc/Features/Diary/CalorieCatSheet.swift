@@ -13,7 +13,7 @@ struct CalorieCatSheet: View {
                 .frame(width: 174, height: 174)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            Text("найс хаваешь")
+            Text(L("найс хаваешь"))
                 .font(.system(.title2, weight: .bold))
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("diary.cat.caption")
@@ -25,7 +25,7 @@ struct CalorieCatSheet: View {
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .overlay(alignment: .topTrailing) {
-            ExpIconButton(title: "Закрыть", icon: "xmark", size: 36) { dismiss() }
+            ExpIconButton(title: L("Закрыть"), icon: "xmark", size: 36) { dismiss() }
                 .accessibilityIdentifier("diary.cat.close")
                 .padding(18)
         }
