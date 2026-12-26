@@ -6,6 +6,15 @@ struct HTTPSession: Sendable {
     static let usesProductionRoutes = AppEnvironment.isProduction
 
     let userID: String?
+    private(set) var guestStorageID: String?
+    var storageID: String? { guestStorageID ?? userID }
+    var isLocalOnly: Bool { guestStorageID != nil && bearer == nil }
+
+    func offlineGuest(_ owner: String) -> Self {
+        var local = HTTPSession(baseURL: cacheEnvironment == baseURL.absoluteString ? baseURL : nil, session: session, routes: routes)
+        local.guestStorageID = owner
+        return local
+    }
     let baseURL: URL
     private let session: URLSession
     let cacheEnvironment: String
@@ -15,6 +24,7 @@ struct HTTPSession: Sendable {
     static let development = URL(string: "https://1337.expotion.tech")!
 
     var managedConnection: Bool {
+        if isLocalOnly { return true }
         #if DEBUG
         if baseURL.host == "fixture.invalid" && ProcessInfo.processInfo.arguments.contains(where: { ["-offlineDiaryFixture", "-recoverGuestFixture", "-recoverEntriesFixture"].contains($0) }) { return true }
         #endif
@@ -36,8 +46,9 @@ struct HTTPSession: Sendable {
         self.routes = routes ?? (baseURL == nil && Self.usesProductionRoutes ? .production : nil)
     }
 
-    func authenticated(_ auth: AuthSession, expired: (@Sendable () async -> Void)? = nil) -> HTTPSession {
+    func authenticated(_ auth: AuthSession, guestStorageID: String? = nil, expired: (@Sendable () async -> Void)? = nil) -> HTTPSession {
         var client = HTTPSession(baseURL: cacheEnvironment == baseURL.absoluteString ? baseURL : nil, userID: auth.user.id, session: session, routes: routes)
+        client.guestStorageID = guestStorageID
         client.bearer = auth.sessionToken
         client.expired = expired
         return client
@@ -53,6 +64,7 @@ struct HTTPSession: Sendable {
     }
 
     func execute(_ input: APIRequest, at origin: URL) async throws -> Data {
+        guard !isLocalOnly else { throw APIError.noReadyRoute }
         let request = try buildRequest(input, at: origin)
         try Task.checkCancellation()
         if input.path == "voice-meal", input.method == "POST" {
@@ -93,7 +105,7 @@ struct HTTPSession: Sendable {
         if let contentType = input.contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         if path == "voice-meal", input.method == "POST", let id = input.voiceRequestID {
             request.setValue(id.uuidString.lowercased(), forHTTPHeaderField: "X-Voice-Request-Id")
-            if let userID, !userID.isEmpty,
+            if let userID = storageID, !userID.isEmpty,
                let consentID = TrainingDelivery.consentID(scope: cacheEnvironment + "." + userID) {
                 request.setValue(consentID.uuidString.lowercased(), forHTTPHeaderField: "X-Voice-Consent-Id")
             }

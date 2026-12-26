@@ -25,7 +25,7 @@ struct CalorieCatSheet: View {
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .overlay(alignment: .topTrailing) {
-            ExpIconButton(title: L("Закрыть"), icon: "xmark", size: 36) { dismiss() }
+            ExpIconButton(title: L("Закрыть"), icon: "xmark") { dismiss() }
                 .accessibilityIdentifier("diary.cat.close")
                 .padding(18)
         }

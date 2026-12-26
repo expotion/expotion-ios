@@ -12,10 +12,12 @@ final class DiarySession {
     private var tracker: APIClient?
     private var state = StoredDiarySession() {
         didSet {
-            guard oldValue.auth?.sessionToken != state.auth?.sessionToken else { return }
+            guard oldValue.auth?.sessionToken != state.auth?.sessionToken || oldValue.storageID != state.storageID else { return }
             revision = UUID()
-            tracker = state.auth.map { auth in
-                api.authenticated(auth) { [weak self] in await self?.expired(auth) }
+            if let auth = state.auth {
+                tracker = api.authenticated(auth, guestStorageID: state.guestStorageID) { [weak self] in await self?.expired(auth) }
+            } else {
+                tracker = state.storageID.map { api.offlineGuest($0) }
             }
         }
     }
@@ -42,7 +44,7 @@ final class DiarySession {
     private(set) var loginEmail = ""
     var canRetryGuest: Bool { state.guestToken != nil }
     var account: User? { state.guestToken == nil ? state.auth?.user : nil }
-    var userID: String? { recovery || failure != nil ? nil : state.auth?.user.id }
+    var userID: String? { recovery || failure != nil ? nil : state.storageID }
     var current: APIClient? {
         userID == nil ? nil : tracker
     }
@@ -114,6 +116,13 @@ final class DiarySession {
     // guest identity, and let an in-flight sign-in finish before reporting success.
     func resumeAfterConnectionFailure() async -> Bool {
         guard !loading else { return false }
+        if state.auth == nil, state.guestStorageID != nil, !recovery {
+            guard !authenticating, !deleting else { return false }
+            loading = true
+            defer { loading = false }
+            do { try await openGuest() } catch { return false }
+            return state.auth != nil && current != nil
+        }
         if current == nil && failure != nil { await start() }
         return !loading && failure == nil && (current != nil || recovery)
     }
@@ -125,8 +134,16 @@ final class DiarySession {
             guard state.guestToken == token, state.auth == nil || state.auth?.user.id == auth.user.id else {
                 throw APIError.invalidResponse
             }
-            try persist(StoredDiarySession(guestToken: token, auth: auth))
+            try persist(StoredDiarySession(guestStorageID: state.guestStorageID, guestToken: token, auth: auth))
             recovery = false
+            failure = nil
+        } catch where HTTPPolicy.needsCheck(error) && !Task.isCancelled && state.guestToken == token &&
+            state.auth == nil && state.verifyingEmail == nil && state.telegramCode == nil && state.deletedOwner == nil {
+            if state.guestStorageID == nil {
+                var guest = state
+                guest.guestStorageID = "local:" + UUID().uuidString
+                try persist(guest)
+            }
         } catch APIError.failed(status: 409, message: _) {
             loginEmail = state.verifyingEmail ?? ""
             recovery = true
@@ -158,6 +175,9 @@ final class DiarySession {
 
     func request(_ email: String, _ consents: EmailConsents = .init()) async throws -> Int {
         guard !deleting, !authenticating else { throw APIError.invalidRequest }
+        if state.auth == nil, state.guestStorageID != nil, !recovery {
+            guard await resumeAfterConnectionFailure() else { throw APIError.noReadyRoute }
+        }
         authenticating = true
         defer { authenticating = false }
         let retry = try await api.authRepository.requestCode(email: email, consents: consents)
@@ -176,11 +196,14 @@ final class DiarySession {
 
     func verify(_ email: String, _ code: String) async throws {
         guard !deleting, !authenticating else { throw APIError.invalidRequest }
+        if state.auth == nil, state.guestStorageID != nil, !recovery {
+            guard await resumeAfterConnectionFailure() else { throw APIError.noReadyRoute }
+        }
         authenticating = true
         defer { authenticating = false }
         let before = state
         if before.guestToken != nil {
-            try await transfer.prepare(client: current, marksOwner: recovery ? nil : before.auth?.user.id)
+            try await transfer.prepare(client: current, marksOwner: recovery ? nil : before.storageID)
             // Recover from a lost response with the same guest and a fresh code.
             var pending = before
             if let telegramEmailCode {
@@ -226,7 +249,7 @@ final class DiarySession {
             throw error
         }
         do {
-            try persist(StoredDiarySession(auth: auth, waterSource: before.guestToken == nil ? nil : before.auth?.user.id))
+            try persist(StoredDiarySession(auth: auth, waterSource: before.guestToken == nil ? nil : before.storageID))
             try finishTransfer()
         } catch {
             recovery = true
@@ -247,7 +270,7 @@ final class DiarySession {
         defer { authenticating = false; telegramBusy = false }
         do {
             if state.guestToken != nil {
-                try await transfer.prepare(client: client, marksOwner: original.user.id)
+                try await transfer.prepare(client: client, marksOwner: state.storageID)
             }
             guard state.auth?.sessionToken == original.sessionToken else { throw APIError.invalidRequest }
             var pending = state
@@ -300,7 +323,7 @@ final class DiarySession {
             NotificationCenter.default.post(name: .telegramAccountLinked, object: nil)
         case let .signedIn(auth, token):
             guard state.guestToken != nil, auth.user.id != original.user.id else { throw APIError.invalidResponse }
-            try persist(StoredDiarySession(guestToken: token, auth: auth, waterSource: original.user.id))
+            try persist(StoredDiarySession(guestToken: token, auth: auth, waterSource: state.storageID))
             try finishTransfer()
         }
     }

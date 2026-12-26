@@ -41,21 +41,18 @@ struct SettingsToggle: View {
 
     var body: some View {
         if large {
-            VStack(alignment: .leading, spacing: 6) {
-                if let icon {
-                    HStack {
-                        SettingIcon(symbol: icon, color: color)
-                        Spacer()
-                        control
-                    }
-                    label
-                } else {
-                    label
-                    control.frame(maxWidth: .infinity, alignment: .trailing)
+            Toggle(isOn: $isOn) {
+                HStack(spacing: 12) {
+                    if let icon { SettingIcon(symbol: icon, color: color) }
+                    Text(title)
+                        .expFont(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(.vertical, 4)
-            .accessibilityRepresentation { Toggle(title, isOn: $isOn) }
+            .padding(.vertical, 6)
+            .frame(minHeight: 52)
+            .accessibilityLabel(title)
         } else {
             Toggle(isOn: $isOn) {
                 if let icon {
@@ -67,19 +64,6 @@ struct SettingsToggle: View {
         }
     }
 
-    private var label: some View {
-        Text(title)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { isOn.toggle() }
-    }
-
-    private var control: some View {
-        Toggle(title, isOn: $isOn)
-            .labelsHidden()
-            .frame(minHeight: 44)
-    }
 }
 
 struct SettingsDetail: View {

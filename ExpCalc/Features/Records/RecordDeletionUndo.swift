@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 @MainActor
 @Observable
@@ -20,11 +21,11 @@ final class RecordDeletionUndo {
     // Keep saved deletions hidden from diary and chart snapshots until the session ends.
     private var hidden: Set<ID> = []
     private var timer: Task<Void, Never>?
-    private let duration: Duration
+    private let duration: Duration?
     private(set) var banner: Banner?
     private(set) var failure: String?
 
-    init(duration: Duration = .seconds(5)) {
+    init(duration: Duration? = nil) {
         self.duration = duration
     }
 
@@ -35,6 +36,9 @@ final class RecordDeletionUndo {
     func schedule(_ id: ID, title: String, commit: @escaping () async throws -> Void) {
         guard hidden.insert(id).inserted else { return }
         pending[id] = commit
+        let needsReadingTime = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning ||
+            UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory
+        let duration = self.duration ?? .seconds(needsReadingTime ? 15 : 5)
         let seconds = duration.components
         let interval = Double(seconds.seconds) + Double(seconds.attoseconds) / 1e18
         let deadline = Date.now.addingTimeInterval(interval)

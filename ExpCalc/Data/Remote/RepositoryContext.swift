@@ -15,7 +15,7 @@ struct RepositoryContext: Sendable {
     init(session: HTTPSession, connection: HTTPConnectionEvents?) {
         self.connection = session.managedConnection ? connection : nil
         self.session = session
-        diary = DiaryCache(userID: session.userID, environment: session.cacheEnvironment)
+        diary = DiaryCache(userID: session.storageID, environment: session.cacheEnvironment)
     }
 
     var http: HTTPClient {
@@ -36,7 +36,7 @@ struct RepositoryContext: Sendable {
     }
 
     func localFallback<T>(_ remote: () async throws -> T, local: () async throws -> T) async throws -> T {
-        guard !replaying, session.userID != nil else { return try await remote() }
+        guard !replaying, session.storageID != nil else { return try await remote() }
         if await OfflineStore.shared.isOffline(api: self) { return try await local() }
         do { return try await remote() }
         catch {
@@ -53,14 +53,14 @@ struct RepositoryContext: Sendable {
         if await OfflineStore.shared.isOffline(api: self) { return nil }
         do { return try await fetch() }
         catch {
-            guard session.managedConnection, session.userID != nil, !Task.isCancelled, HTTPPolicy.needsCheck(error) else { throw error }
+            guard session.managedConnection, session.storageID != nil, !Task.isCancelled, HTTPPolicy.needsCheck(error) else { throw error }
             return nil
         }
     }
 }
 
 extension RepositoryContext: MetricSyncScope, RecipeSyncScope {
-    var userID: String? { session.userID }
+    var userID: String? { session.storageID }
     var cacheEnvironment: String { session.cacheEnvironment }
     var managedConnection: Bool { session.managedConnection }
     var onlineOnly: Self {
@@ -73,6 +73,7 @@ extension RepositoryContext: MetricSyncScope, RecipeSyncScope {
     var recipeRepository: RecipeRepository { RecipeRepository(context: self) }
     var isOffline: Bool {
         get async {
+            if session.isLocalOnly { return true }
             guard !replaying, let events = connection else { return false }
             return await events.isOffline()
         }

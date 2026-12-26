@@ -28,6 +28,7 @@ public struct ExpIconButton: View {
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel(title)
+        .accessibilityShowsLargeContentViewer { Label(title, systemImage: icon) }
     }
 }
 
@@ -50,7 +51,7 @@ public struct ExpPrimaryButton: View {
     }
 
     private var buttonShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: diameter / 2, style: .continuous)
+        RoundedRectangle(cornerRadius: diameter / 2, style: .circular)
     }
 
     public var body: some View {

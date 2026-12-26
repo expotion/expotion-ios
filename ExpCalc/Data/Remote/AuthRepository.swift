@@ -24,7 +24,10 @@ struct AuthRepository: Sendable {
     }
 
     func guest(token: String) async throws -> AuthSession {
-        let response: AuthSession = try await http.sendJSON("auth/guest", method: "POST", body: ["guestToken": token])
+        let response: AuthSession = try await http.send(
+            "auth/guest", method: "POST", contentType: "application/json",
+            body: JSONEncoder().encode(["guestToken": token]), timeout: HTTPPolicy.readTimeout
+        )
         guard !response.user.id.isEmpty, !response.sessionToken.isEmpty else { throw APIError.invalidResponse }
         return response
     }

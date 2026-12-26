@@ -240,6 +240,8 @@ struct WaterTracker: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(title)
                 .accessibilityValue(volumeSummary)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { openDetails() }
                 .accessibilityIdentifier("water.summary")
             } else {
                 progressCard(snapshot, title: title, showsChevron: false)

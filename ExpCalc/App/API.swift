@@ -6,7 +6,7 @@ struct APIClient: SyncScope {
     static let development = HTTPSession.development
 
     private var context: RepositoryContext
-    var userID: String? { context.session.userID }
+    var userID: String? { context.userID }
     var cacheEnvironment: String { context.session.cacheEnvironment }
     var managedConnection: Bool { context.session.managedConnection }
     var replaying: Bool { context.replaying }
@@ -27,9 +27,13 @@ struct APIClient: SyncScope {
         self.context = context
     }
 
-    func authenticated(_ auth: AuthSession, expired: (@Sendable () async -> Void)? = nil) -> APIClient {
-        let identity = context.session.authenticated(auth, expired: expired)
-        return APIClient(context: RepositoryContext(session: identity, connection: context.connection?.scoped(to: identity.userID)))
+    func offlineGuest(_ owner: String) -> APIClient {
+        APIClient(context: RepositoryContext(session: context.session.offlineGuest(owner), connection: nil))
+    }
+
+    func authenticated(_ auth: AuthSession, guestStorageID: String? = nil, expired: (@Sendable () async -> Void)? = nil) -> APIClient {
+        let identity = context.session.authenticated(auth, guestStorageID: guestStorageID, expired: expired)
+        return APIClient(context: RepositoryContext(session: identity, connection: context.connection?.scoped(to: identity.storageID)))
     }
 
     var onlineOnly: APIClient {
@@ -42,7 +46,7 @@ struct APIClient: SyncScope {
         await ConnectionCheck.verifyReads(reads, using: context.http.transport)
     }
 
-    var authRepository: AuthRepository { AuthRepository(http: context.http, userID: userID) }
+    var authRepository: AuthRepository { AuthRepository(http: context.http, userID: context.session.userID) }
     var diaryRepository: DiaryRepository { DiaryRepository(context: context) }
     var productRepository: ProductRepository { ProductRepository(context: context) }
     var weightRepository: WeightRepository { WeightRepository(context: context) }
