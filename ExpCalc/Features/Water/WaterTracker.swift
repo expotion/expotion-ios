@@ -31,6 +31,7 @@ struct WaterTracker: View {
 
     var body: some View {
         waterCard(summary, title: L("Вода"), openDetails: { showWater = true }) { diaryEditor = .entry }
+        .accessibilityHidden(showWater)
         .sheet(isPresented: $showWater, onDismiss: onDismiss) {
             detail
                 .presentationBackground(ExpCalcStyle.canvas)

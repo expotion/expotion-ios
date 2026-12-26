@@ -47,6 +47,10 @@ final class LargeDiaryTests: LargeTextCase {
         meal.coordinate(withNormalizedOffset: .init(dx: 0.94, dy: 0.5))
             .press(forDuration: 0.06, thenDragTo: meal.coordinate(withNormalizedOffset: .init(dx: 0.01, dy: 0.5)))
         let undo = app.buttons["recordDeletion.undo"]
+        // The system may leave a revealed action instead of completing the swipe on narrow screens.
+        if !undo.waitForExistence(timeout: 1), app.buttons["Удалить"].exists {
+            app.buttons["Удалить"].tap()
+        }
         XCTAssertTrue(undo.waitForExistence(timeout: 3))
         XCTAssertTrue(undo.isHittable)
         let shot = XCTAttachment(screenshot: app.screenshot())
