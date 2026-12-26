@@ -7,19 +7,21 @@ import Testing
 struct WatchVoiceTests {
     private final class Microphone: WatchRecordingSource {
         var feed: (@MainActor @Sendable (Data, Float) -> Void)?
+        var interruption: (@MainActor @Sendable () -> Void)?
         var active = false
 
         func start(onFrame: @escaping @MainActor @Sendable (Data, Float) -> Void,
                    onFailure: @escaping @MainActor @Sendable () -> Void) async throws {
             active = true
             feed = onFrame
+            interruption = onFailure
         }
 
         func stop() { active = false }
     }
 
     private final class Phone: WatchTransport {
-        let repository = WatchMealDraftTests.Fixture([
+        var repository = WatchMealDraftTests.Fixture([
             VoiceMealItem(name: "Рис", grams: 150, cookingMethod: nil, quantity: nil, unit: nil),
             VoiceMealItem(name: "Плов", grams: nil, cookingMethod: nil, quantity: nil, unit: nil)
         ])
@@ -27,6 +29,8 @@ struct WatchVoiceTests {
         var forbidden: WatchIssue?
         var updates = 0
         var packets = [Int]()
+        var loseFirstAudioReply = false
+        var loseSearchRequest = false
         var loseFinishResponse = false
         var loseSaveResponse = false
         var loseSaveRequest = false
@@ -65,9 +69,14 @@ struct WatchVoiceTests {
                 return try WatchWire.decode(WatchReply.self, from: WatchWire.encode(WatchReply.today(snapshot)))
             }
             guard let dictation, dictation.id == input.id else { return .failure(.expired) }
+            if case .search = input.command, loseSearchRequest { throw WatchIssue.phone }
             if case let .audio(_, bytes) = input.command { packets.append(bytes.count) }
             if case .save = input.command, loseSaveRequest { throw WatchIssue.phone }
-            let reply = dictation.handle(input.command)
+            let reply = await dictation.handle(input.command)
+            if case .audio = input.command, loseFirstAudioReply {
+                loseFirstAudioReply = false
+                throw WatchIssue.phone
+            }
             if case .finish = input.command, loseFinishResponse { throw WatchIssue.phone }
             if case .save = input.command {
                 saveRequests += 1
@@ -119,7 +128,7 @@ struct WatchVoiceTests {
         #expect(await phone.repository.records == ["2026-12-26 dinner Рис 200.0"])
         #expect(phone.updates == 1)
         #expect(model.addedCalories == 260)
-        let replay = phone.dictation?.handle(.save(revision: 1, meal: .snack, portions: []))
+        let replay = await phone.dictation?.handle(.save(revision: 1, meal: .snack, portions: []))
         #expect(replay == .saved(calories: 260))
         #expect(await phone.repository.records.count == 1)
     }
@@ -263,7 +272,7 @@ struct WatchVoiceTests {
         #expect(await phone.repository.requests.isEmpty)
     }
 
-    @Test func interruptedRecordingReleasesMicAndIgnoresLateFrames() async throws {
+    @Test func explicitCancelReleasesMicAndIgnoresLateFrames() async throws {
         let mic = Microphone(), phone = Phone()
         let model = WatchVoiceModel(phone: phone, mic: mic)
         model.start()
@@ -271,6 +280,10 @@ struct WatchVoiceTests {
         let late = mic.feed
         mic.feed?(Data(repeating: 0, count: 4000), 0.2)
         model.background()
+        #expect(mic.active)
+        #expect(model.phase == .recording)
+        model.activate()
+        model.cancel()
         late?(Data(repeating: 0, count: 25_000), 0.8)
         try await wait { phone.dictation?.completed == true }
         #expect(!mic.active)
@@ -278,6 +291,197 @@ struct WatchVoiceTests {
         #expect(model.levels.isEmpty)
         #expect(phone.packets.isEmpty)
         #expect(await phone.repository.requests.isEmpty)
+    }
+
+    @Test func wristDownLostAcknowledgementAndNewFramesPreserveOneRecording() async throws {
+        let mic = Microphone(), phone = Phone()
+        let model = WatchVoiceModel(phone: phone, mic: mic)
+        phone.loseFirstAudioReply = true
+        model.start()
+        try await wait { mic.active }
+        let session = phone.dictation
+        let bytes = WatchWire.minBytes
+        mic.feed?(Data(repeating: 0, count: bytes), 0.4)
+        try await wait { model.waitingForPhone }
+        model.background()
+        mic.feed?(Data(repeating: 1, count: bytes + 400), 0.7)
+        #expect(model.phase == .recording)
+        #expect(mic.active)
+        try await wait { phone.packets.count == 3 && !model.waitingForPhone }
+        model.activate()
+        #expect(phone.dictation === session)
+        mic.feed?(Data(repeating: 0, count: 200), 0.2)
+        model.stop()
+        try await wait { model.phase == .review }
+        #expect(!mic.active)
+        #expect(phone.packets == [bytes, bytes, bytes + 400, 200])
+        #expect(phone.samples.count == bytes + 300)
+        #expect(phone.samples.prefix(bytes / 2).allSatisfy { $0 == 0 })
+        #expect(phone.samples[bytes / 2] != 0)
+        #expect(await phone.repository.requests == ["Рис и плов"])
+        #expect(await phone.repository.records.isEmpty)
+        model.cancel()
+    }
+
+    @Test func interruptionFinishesOnlyTheAlreadySpokenPart() async throws {
+        let mic = Microphone(), phone = Phone()
+        let model = WatchVoiceModel(phone: phone, mic: mic)
+        model.start()
+        try await wait { mic.active }
+        mic.feed?(Data(repeating: 0, count: 18_000), 0.6)
+        model.background()
+        mic.interruption?()
+        mic.feed?(Data(repeating: 0, count: 20_000), 0.8)
+        mic.interruption?()
+        try await wait { model.phase == .review }
+        #expect(!mic.active)
+        model.activate()
+        #expect(phone.samples.count == 9_000)
+        #expect(model.phase == .review)
+        #expect(await phone.repository.records.isEmpty)
+        model.cancel()
+    }
+
+    @Test func boundedRecordingStopsEvenIfDisplayIsOff() async throws {
+        let mic = Microphone(), phone = Phone()
+        let model = WatchVoiceModel(phone: phone, mic: mic)
+        model.start()
+        try await wait { mic.active }
+        model.background()
+        mic.feed?(Data(repeating: 0, count: WatchWire.maxBytes + 2), 0.5)
+        #expect(!mic.active)
+        try await wait { model.phase == .review }
+        #expect(phone.samples.count == WatchWire.maxBytes / 2)
+        #expect(await phone.repository.requests.count == 1)
+        #expect(await phone.repository.records.isEmpty)
+        model.activate()
+        model.cancel()
+    }
+
+    @Test func chooseAnUnknownProductAndItsServingsBeforeCommittingToDiary() async throws {
+        let mic = Microphone(), phone = Phone()
+        phone.repository = WatchMealDraftTests.Fixture([
+            VoiceMealItem(name: "лепёшки", grams: nil, cookingMethod: nil, quantity: 2, unit: "piece")
+        ], products: [
+            "лепёшки": [Product(id: "thin", name: "Лепёшка тонкая", caloriesPer100g: 250),
+                        Product(id: "rye", name: "Лепёшка ржаная", caloriesPer100g: 200,
+                                serving: ProductServing(key: "piece", quantity: 2, grams: 120))]
+        ])
+        let model = WatchVoiceModel(phone: phone, mic: mic)
+        model.start()
+        try await wait { mic.active }
+        mic.feed?(Data(repeating: 0, count: 18_000), 0.5)
+        model.stop()
+        try await wait { model.phase == .review }
+        let unknown = try #require(model.rows.first)
+        #expect(unknown.kcalPer100 == nil)
+        #expect(!model.canSave)
+        #expect(try await model.search(rowID: unknown.id, query: " ").isEmpty)
+        #expect(try await model.search(rowID: unknown.id, query: "неизвестно").isEmpty)
+        phone.loseSearchRequest = true
+        await #expect(throws: WatchIssue.phone) { try await model.search(rowID: unknown.id, query: "хлеб") }
+        phone.loseSearchRequest = false
+        let options = try await model.search(rowID: unknown.id, query: "   лепёшки  ")
+        #expect(options.map(\.name) == ["Лепёшка тонкая", "Лепёшка ржаная"])
+        let choice = try #require(options.last)
+        let item = try await model.details(rowID: unknown.id, choiceID: choice.id)
+        #expect(item.grams == 120)
+        #expect(item.servings.first?.grams == 60)
+        #expect(model.rows == [unknown])
+        #expect(await phone.repository.records.isEmpty)
+        model.apply(item, grams: 90, for: unknown.id)
+        #expect(model.canSave)
+        #expect(model.rows.first?.choiceID == choice.id)
+        #expect(model.rows.first?.kcalPer100 == 200)
+        #expect(model.rows.first?.grams == 90)
+        model.meal = .breakfast
+        model.save()
+        try await wait { model.phase == .saved }
+        #expect(model.addedCalories == 180)
+        #expect(await phone.repository.records == ["2026-12-26 breakfast rye 90.0"])
+        #expect(await phone.repository.requests.count == 1)
+        #expect(phone.saveRequests == 1)
+    }
+
+    @Test func dismissingASecondSearchPreservesTheConfirmedChoiceAfterManyPreviews() async throws {
+        let mic = Microphone(), phone = Phone()
+        phone.repository = WatchMealDraftTests.Fixture([
+            VoiceMealItem(name: "неизвестно", grams: 75, cookingMethod: nil, quantity: nil, unit: nil)
+        ])
+        let model = WatchVoiceModel(phone: phone, mic: mic)
+        model.start()
+        try await wait { mic.active }
+        mic.feed?(Data(repeating: 0, count: 18_000), 0.5)
+        model.stop()
+        try await wait { model.phase == .review }
+        let id = try #require(model.rows.first?.id)
+        let result = try await model.search(rowID: id, query: "тост")
+        let toast = try #require(result.first)
+        model.apply(toast, grams: 80, for: id, query: "тост")
+        for index in 1...30 {
+            let more = try await model.search(rowID: id, query: "вариант \(index)")
+            _ = try await model.details(rowID: id, choiceID: try #require(more.first?.id))
+        }
+        #expect(model.rows.first?.query == "тост")
+        #expect(model.rows.first?.choiceID == toast.id)
+        #expect(await phone.repository.records.isEmpty)
+        model.meal = .lunch
+        model.save()
+        try await wait { model.phase == .saved }
+        #expect(await phone.repository.records == ["2026-12-26 lunch тост 80.0"])
+    }
+
+    @Test func manualGramsAndCorrectedQuerySurviveReselectionAndPartialSave() async throws {
+        let mic = Microphone(), phone = Phone()
+        phone.repository = WatchMealDraftTests.Fixture([
+            VoiceMealItem(name: "рис", grams: 180, cookingMethod: nil, quantity: nil, unit: nil),
+            VoiceMealItem(name: "сок", grams: 120, cookingMethod: nil, quantity: nil, unit: nil)
+        ], failOnce: "хлеб")
+        let model = WatchVoiceModel(phone: phone, mic: mic)
+        model.start()
+        try await wait { mic.active }
+        mic.feed?(Data(repeating: 0, count: 18_000), 0.5)
+        model.stop()
+        try await wait { model.phase == .review }
+        let id = try #require(model.rows.first?.id)
+        model.setWeight(245, for: id)
+        let rice = try await model.search(rowID: id, query: "рис")
+        let original = try #require(rice.first)
+        #expect(original.grams == 180)
+        let updated = model.rows[0]
+        #expect(WatchPortionScale.resolvedWeight(edited: model.editedWeight(for: updated), original: updated,
+                                                choice: original, details: original) == 245)
+        let breadResults = try await model.search(rowID: id, query: "хлеб")
+        let bread = try #require(breadResults.first)
+        model.apply(bread, grams: 63, for: id, query: "хлеб")
+        model.meal = .lunch
+        model.save()
+        try await wait { model.phase == .review && model.issue == .save }
+        #expect(model.rows[0].query == "хлеб")
+        #expect(model.editedWeight(for: model.rows[0]) == 63)
+        #expect(model.rows[1].saved)
+        model.save()
+        try await wait { model.phase == .saved }
+        #expect(await phone.repository.records == ["2026-12-26 lunch сок 120.0", "2026-12-26 lunch хлеб 63.0"])
+    }
+
+    @Test func newCatalogReadsRespectAccessAndRejectWrongRevision() async throws {
+        let mic = Microphone(), phone = Phone()
+        let model = WatchVoiceModel(phone: phone, mic: mic)
+        model.start()
+        try await wait { mic.active }
+        mic.feed?(Data(repeating: 0, count: 18_000), 0.5)
+        model.stop()
+        try await wait { model.phase == .review }
+        let row = try #require(model.rows.first)
+        let wrong = await phone.dictation?.handle(.search(revision: 0, rowID: row.id, query: "крупа"))
+        #expect(wrong == .failure(.expired))
+        #expect(try await model.details(rowID: row.id, choiceID: nil).servings.first?.grams == 150)
+        phone.forbidden = .consent
+        await #expect(throws: WatchIssue.consent) { try await model.search(rowID: row.id, query: "рис") }
+        #expect(model.phase == .failed)
+        #expect(model.rows.isEmpty)
+        #expect(await phone.repository.records.isEmpty)
     }
 
     @Test func noTranscriptNeverUploadsAudio() async throws {

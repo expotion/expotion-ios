@@ -23,11 +23,29 @@ struct WatchFood: Identifiable, Codable, Equatable, Sendable {
     var grams: Double?
     let kcalPer100: Double?
     let saved: Bool
+    var choiceID: UUID? = nil
+    var query: String? = nil
+}
+
+/// IDs are scoped to one row of one dictation. The phone resolves them to catalog products.
+struct WatchChoice: Identifiable, Codable, Equatable, Sendable {
+    let id: UUID
+    let name: String
+    let brand: String?
+    let kcalPer100: Double
+    let grams: Double?
+    let servings: [WatchServing]
+}
+
+struct WatchServing: Codable, Hashable, Sendable {
+    let name: String
+    let grams: Double
 }
 
 struct WatchPortion: Codable, Equatable, Sendable {
     let id: UUID
     let grams: Double
+    var choiceID: UUID? = nil
 }
 
 enum WatchIssue: String, Codable, Error, Sendable {
@@ -41,6 +59,8 @@ enum WatchCommand: Codable, Equatable, Sendable {
     case audio(offset: Int, bytes: Data)
     case finish(byteCount: Int)
     case status
+    case search(revision: Int, rowID: UUID, query: String, keeping: UUID? = nil)
+    case details(revision: Int, rowID: UUID, choiceID: UUID?)
     case save(revision: Int, meal: WatchMeal, portions: [WatchPortion])
     case cancel
 }
@@ -55,6 +75,8 @@ enum WatchReply: Codable, Equatable, Sendable {
     case listening(transcript: String)
     case working
     case review(revision: Int, meal: WatchMeal, rows: [WatchFood])
+    case choices([WatchChoice])
+    case details(WatchChoice)
     case saved(calories: Double)
     case failure(WatchIssue)
     case cancelled
@@ -69,6 +91,8 @@ enum WatchWire {
     static let maxBytes = bytesPerSecond * maxSeconds
     static let packetBytes = 32_000
     static let maxMessage = 48 * 1024
+    static let minimumQueryLength = 2
+    static let maximumQueryLength = 120
 
     static func encode<T: Encodable>(_ value: T) throws -> Data {
         let encoder = PropertyListEncoder()

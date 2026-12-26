@@ -9,6 +9,7 @@ struct VoiceCaptureView<Content: View>: View {
 
     let meter: VoiceLightMeter
     private let content: (VoiceCaptureNotice?) -> Content
+    private var visibleRecordingStart: Date? { scenePhase == .active ? model.startedAt : nil }
 
     init(meter: VoiceLightMeter, onTranscript: @escaping @MainActor (String, String, Bool) -> Void,
          onRecording: @escaping @MainActor (Data?) async throws -> Void,
@@ -43,6 +44,9 @@ struct VoiceCaptureView<Content: View>: View {
         }
         .task(id: model.recordingID) { await model.sampleLevels(meter: meter) }
         .task(id: model.startedAt) { await model.enforceTimeLimit() }
+        .task(id: visibleRecordingStart) { [start = visibleRecordingStart] in
+            await VoiceCaptureIdleTimer.shared.keepAwake(since: start)
+        }
     }
 
     private var recorderBar: some View {

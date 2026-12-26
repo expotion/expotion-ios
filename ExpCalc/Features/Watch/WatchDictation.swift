@@ -1,7 +1,7 @@
 import Foundation
 
-/// A single, short-lived recording on the phone. WC replies never wait for the
-/// model, network or diary writes. The watch asks for the result using the same ID.
+/// A single, short-lived recording on the phone. Speech recognition and diary writes
+/// are polled separately. Catalog reads never replace the state of the review.
 @MainActor
 final class WatchDictation {
     typealias Recognition = @MainActor (
@@ -15,6 +15,7 @@ final class WatchDictation {
     private let changed: () -> Void
     private let initialMeal: WatchMeal
     private var bytesReceived = 0
+    private var lastPacket: (offset: Int, bytes: Data)?
     private var reply = WatchReply.listening(transcript: "")
     private var input: AsyncStream<[Float]>.Continuation?
     private var work: Task<Void, Never>?
@@ -68,7 +69,7 @@ final class WatchDictation {
         expire(after: .seconds(100))
     }
 
-    func handle(_ command: WatchCommand) -> WatchReply {
+    func handle(_ command: WatchCommand) async -> WatchReply {
         if completed { return reply }
         do { try authorize() }
         catch {
@@ -82,6 +83,9 @@ final class WatchDictation {
             if !saving { invalidate() }
         case let .audio(offset, bytes):
             guard case .listening = reply, let input else { return .failure(.expired) }
+            // The watch sends one packet at a time. If just the acknowledgment
+            // was lost, acknowledge the same packet without feeding ASR twice.
+            if let lastPacket, offset == lastPacket.offset, bytes == lastPacket.bytes { return reply }
             guard offset == bytesReceived, !bytes.isEmpty, bytes.count.isMultiple(of: 2),
                   bytes.count <= WatchWire.packetBytes, bytes.count <= WatchWire.maxBytes - bytesReceived else {
                 invalidate(.recording)
@@ -94,6 +98,7 @@ final class WatchDictation {
                 }
             }
             bytesReceived += bytes.count
+            lastPacket = (offset, bytes)
             input.yield(samples)
         case let .finish(count):
             guard case .listening = reply else { return reply }
@@ -102,9 +107,22 @@ final class WatchDictation {
                 return reply
             }
             reply = .working
+            lastPacket = nil
             input?.finish()
             input = nil
             expire(after: .seconds(300))
+        case let .search(revision, rowID, query, current):
+            let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard (WatchWire.minimumQueryLength...WatchWire.maximumQueryLength).contains(text.count) else {
+                return .choices([])
+            }
+            return await lookup(revision: revision, rowID: rowID) { draft in
+                .choices(try await draft.search(rowID: rowID, query: text, keeping: current))
+            }
+        case let .details(revision, rowID, choiceID):
+            return await lookup(revision: revision, rowID: rowID) { draft in
+                .details(try await draft.details(rowID: rowID, choiceID: choiceID))
+            }
         case let .save(revision, meal, portions):
             // Only a freshly reviewed revision can start a write. Replayed
             // confirmations return the current result even after partial success.
@@ -136,6 +154,29 @@ final class WatchDictation {
         return reply
     }
 
+    private func lookup(revision: Int, rowID: UUID,
+                        read: @MainActor (WatchMealDraft) async throws -> WatchReply) async -> WatchReply {
+        guard case let .review(expected, _, rows) = reply, expected == revision,
+              rows.contains(where: { $0.id == rowID && !$0.saved }),
+              let draft else { return .failure(.expired) }
+        let result: WatchReply
+        do {
+            result = try await read(draft)
+        } catch {
+            return .failure(error as? WatchIssue ?? .connection)
+        }
+        // A lookup can finish after a cancellation, an account switch or a save.
+        guard !Task.isCancelled, self.draft === draft,
+              case let .review(current, _, _) = reply, current == revision else { return .failure(.expired) }
+        do { try authorize() }
+        catch {
+            invalidate(error as? WatchIssue ?? .expired)
+            return reply
+        }
+        expire(after: .seconds(300))
+        return result
+    }
+
     private func expire(after duration: Duration) {
         expiry?.cancel()
         expiry = Task { [weak self] in
@@ -150,6 +191,7 @@ final class WatchDictation {
     }
 
     func invalidate(_ issue: WatchIssue? = nil) {
+        lastPacket = nil
         input?.finish()
         input = nil
         work?.cancel()

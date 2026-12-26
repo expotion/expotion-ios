@@ -31,6 +31,7 @@ final class WatchVoiceModel {
     private(set) var transcript = ""
     private(set) var levels = [Float]()
     private(set) var seconds = 0
+    private(set) var waitingForPhone = false
     private(set) var rows = [WatchFood]()
     private(set) var issue: WatchIssue?
     private(set) var addedCalories = 0.0
@@ -45,6 +46,8 @@ final class WatchVoiceModel {
     @ObservationIgnored private var pending = Data()
     @ObservationIgnored private var sent = 0
     @ObservationIgnored private var inBackground = false
+    @ObservationIgnored private var recordingStart: ContinuousClock.Instant?
+    @ObservationIgnored private var adjustedRows: Set<UUID> = []
 
     init(phone: any WatchTransport, mic: any WatchRecordingSource) {
         self.phone = phone
@@ -60,6 +63,10 @@ final class WatchVoiceModel {
 
     func activate() {
         inBackground = false
+        if phase == .recording, let recordingStart,
+           ContinuousClock.now >= recordingStart.advanced(by: .seconds(WatchWire.maxSeconds)) {
+            stop()
+        }
         refresh()
     }
 
@@ -90,7 +97,7 @@ final class WatchVoiceModel {
     }
 
     func start() {
-        guard phase == .idle || phase == .failed else { return }
+        guard !inBackground, phase == .idle || phase == .failed else { return }
         reset()
         phase = .connecting
         let key = id
@@ -104,15 +111,25 @@ final class WatchVoiceModel {
                     guard let self, self.id == key else { return }
                     self.receive(data, level: level)
                 } onFailure: { [weak self] in
-                    guard let self, self.id == key else { return }
-                    self.fail(.recording)
+                    guard let self, self.id == key,
+                          self.phase == .connecting || self.phase == .recording else { return }
+                    // Siri or a phone call can take the microphone. Preserve the
+                    // portion already spoken, but never start a second capture.
+                    if self.phase == .recording, self.sent + self.pending.count >= WatchWire.minBytes {
+                        self.stop()
+                    } else {
+                        self.fail(.recording)
+                    }
                 }
                 guard key == id, !Task.isCancelled else { return }
                 request = nil
                 phase = .recording
+                let started = ContinuousClock.now
+                recordingStart = started
                 timer = Task {
                     for elapsed in 1...WatchWire.maxSeconds {
-                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                        do { try await Task.sleep(until: started.advanced(by: .seconds(elapsed)), clock: .continuous) }
+                        catch { return }
                         guard id == key, phase == .recording else { return }
                         seconds = elapsed
                     }
@@ -158,7 +175,7 @@ final class WatchVoiceModel {
             do {
                 while pending.count >= WatchWire.bytesPerSecond / 2 || (phase == .processing && !pending.isEmpty) {
                     let bytes = Data(pending.prefix(WatchWire.packetBytes))
-                    let reply = try await phone.send(.init(id: key, command: .audio(offset: sent, bytes: bytes)))
+                    let reply = try await deliver(bytes, at: sent, key: key)
                     guard id == key, !Task.isCancelled else { return }
                     guard case .listening(let text) = reply else { return accept(reply) }
                     sent += bytes.count
@@ -176,20 +193,98 @@ final class WatchVoiceModel {
         }
     }
 
+    // When the display sleeps WCSession may briefly stop accepting interactive
+    // messages. Freeze the in-flight packet while the microphone keeps appending
+    // to the bounded RAM buffer. Never queue a recording on disk.
+    private func deliver(_ bytes: Data, at offset: Int, key: UUID) async throws -> WatchReply {
+        let packet = WatchRequest(id: key, command: .audio(offset: offset, bytes: bytes))
+        let deadline = (recordingStart ?? .now).advanced(by: .seconds(WatchWire.maxSeconds + 35))
+        var foregroundFailures = 0
+        defer { if id == key { waitingForPhone = false } }
+        while id == key, !Task.isCancelled {
+            do {
+                return try await phone.send(packet)
+            } catch {
+                try Task.checkCancellation()
+                guard key == id, ContinuousClock.now < deadline else { throw error }
+                if phase == .processing && !inBackground {
+                    foregroundFailures += 1
+                    guard foregroundFailures < 3 else { throw error }
+                }
+                waitingForPhone = true
+                try await Task.sleep(for: .milliseconds(500))
+            }
+        }
+        throw CancellationError()
+    }
+
+    func search(rowID: UUID, query: String) async throws -> [WatchChoice] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (WatchWire.minimumQueryLength...WatchWire.maximumQueryLength).contains(text.count) else { return [] }
+        let current = rows.first(where: { $0.id == rowID })?.choiceID
+        let reply = try await lookup(.search(revision: revision, rowID: rowID, query: text, keeping: current), for: rowID)
+        guard case let .choices(choices) = reply else { throw WatchIssue.connection }
+        return choices
+    }
+
+    func details(rowID: UUID, choiceID: UUID?) async throws -> WatchChoice {
+        let reply = try await lookup(.details(revision: revision, rowID: rowID, choiceID: choiceID), for: rowID)
+        guard case let .details(choice) = reply, choiceID == nil || choiceID == choice.id else {
+            throw WatchIssue.connection
+        }
+        return choice
+    }
+
+    private func lookup(_ command: WatchCommand, for rowID: UUID) async throws -> WatchReply {
+        let key = id, expected = revision
+        func isCurrent() -> Bool {
+            id == key && phase == .review && revision == expected && rows.contains { $0.id == rowID && !$0.saved }
+        }
+        try Task.checkCancellation()
+        guard isCurrent() else { throw CancellationError() }
+        let reply = try await phone.send(.init(id: key, command: command))
+        try Task.checkCancellation()
+        guard isCurrent() else { throw CancellationError() }
+        if case let .failure(reason) = reply {
+            if reason == .expired || reason == .consent || reason == .disabled { fail(reason) }
+            throw reason
+        }
+        return reply
+    }
+
+    func editedWeight(for row: WatchFood) -> Double? {
+        adjustedRows.contains(row.id) ? row.grams : nil
+    }
+
+    func apply(_ choice: WatchChoice, grams: Double, for id: UUID, query: String? = nil,
+               weightWasEdited: Bool = true) {
+        guard phase == .review, (0.01...100_000).contains(grams),
+              choice.kcalPer100.isFinite, choice.kcalPer100 >= 0,
+              let i = rows.firstIndex(where: { $0.id == id && !$0.saved }) else { return }
+        let previous = rows[i]
+        if weightWasEdited { adjustedRows.insert(id) } else { adjustedRows.remove(id) }
+        rows[i] = WatchFood(id: id, name: choice.name, grams: grams, kcalPer100: choice.kcalPer100,
+                            saved: false, choiceID: choice.id, query: query ?? previous.query ?? previous.name)
+    }
+
     func setWeight(_ grams: Double, for id: UUID) {
         guard phase == .review, grams.isFinite, (0.01...100_000).contains(grams),
               let i = rows.firstIndex(where: { $0.id == id && !$0.saved }) else { return }
         rows[i].grams = grams
+        adjustedRows.insert(id)
     }
 
     func remove(_ id: UUID) {
         guard phase == .review, rows.filter({ !$0.saved }).count > 1 else { return }
         rows.removeAll { $0.id == id && !$0.saved }
+        adjustedRows.remove(id)
     }
 
     func save() {
         guard canSave else { return }
-        let portions = rows.compactMap { row in row.grams.map { WatchPortion(id: row.id, grams: $0) } }
+        let portions = rows.compactMap { row in
+            row.grams.map { WatchPortion(id: row.id, grams: $0, choiceID: row.choiceID) }
+        }
         confirm(.save(revision: revision, meal: meal, portions: portions))
     }
 
@@ -232,13 +327,24 @@ final class WatchVoiceModel {
             // reply with an unchanged revision must not undo the watch edits.
             if rev != revision {
                 revision = rev
-                rows = items
+                // The phone retains the original transcript for a partial save.
+                // Keep the user's revised search only for the same selected food.
+                rows = items.map { item in
+                    guard let choice = item.choiceID,
+                          let previous = rows.first(where: { $0.id == item.id && $0.choiceID == choice })
+                    else { return item }
+                    var refreshed = item
+                    refreshed.query = previous.query ?? item.query
+                    return refreshed
+                }
+                adjustedRows.formIntersection(rows.lazy.filter { !$0.saved }.map(\.id))
                 meal = choice
             }
             phase = .review
         case let .saved(calories):
             phase = .saved
             addedCalories = calories
+            adjustedRows.removeAll()
             today = nil
             rows = []
             transcript = ""
@@ -282,7 +388,9 @@ final class WatchVoiceModel {
             request?.cancel()
             request = nil
         }
-        if phase == .connecting || phase == .recording {
+        // An explicitly started audio session can keep recording wrist-down.
+        // Permission and connection alone must never start a background microphone.
+        if phase == .connecting {
             reset()
             phase = .idle
         }
@@ -308,6 +416,9 @@ final class WatchVoiceModel {
         pending = Data()
         sent = 0
         seconds = 0
+        recordingStart = nil
+        adjustedRows.removeAll()
+        waitingForPhone = false
         revision = 0
         issue = nil
         rows = []

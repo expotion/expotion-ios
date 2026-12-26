@@ -106,7 +106,8 @@ final class WatchVoiceInbox: NSObject, WCSessionDelegate {
             recording = session
         }
         guard let recording, recording.id == request.id else { return .failure(.expired) }
-        let result = recording.handle(request.command)
+        let result = await recording.handle(request.command)
+        guard recording === self.recording else { return .failure(.expired) }
         if result == .working, background == .invalid {
             background = UIApplication.shared.beginBackgroundTask(withName: "Watch meal") { [weak self, weak recording] in
                 guard let self, let recording, self.recording === recording else { return }

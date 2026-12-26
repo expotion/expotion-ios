@@ -5,33 +5,38 @@ struct WatchVoiceView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                switch model.phase {
-                case .idle:
-                    WatchVoiceHome(day: model.today, refresh: model.refresh, start: model.start)
-                case .connecting:
-                    progress("Связываемся с iPhone")
-                case .recording:
-                    WatchRecording(model: model)
-                case .processing:
-                    progress("Определяем продукты")
-                case .review:
-                    WatchMealReview(model: model)
-                case .saving:
-                    progress("Сохраняем в дневник")
-                case .saved:
-                    saved
-                case .failed:
-                    failure
-                }
-            }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .multilineTextAlignment(.center)
-            .privacySensitive()
+            content
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .multilineTextAlignment(.center)
+                .privacySensitive()
         }
         .tint(.watchMint)
-        .sensoryFeedback(.success, trigger: model.phase) { _, phase in phase == .saved }
+        .sensoryFeedback(trigger: model.phase) { old, phase -> SensoryFeedback? in
+            if old == .processing && phase == .review { return .selection }
+            return phase == .saved ? .success : nil
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.phase {
+        case .idle:
+            WatchVoiceHome(day: model.today, refresh: model.refresh, start: model.start)
+        case .connecting:
+            progress("Связываемся с iPhone")
+        case .recording:
+            WatchRecording(model: model)
+        case .processing:
+            progress(model.waitingForPhone ? "Связываемся с iPhone" : "Определяем продукты")
+        case .review:
+            WatchMealReview(model: model)
+        case .saving:
+            progress("Сохраняем в дневник")
+        case .saved:
+            saved
+        case .failed:
+            failure
+        }
     }
 
     private var title: LocalizedStringKey {
@@ -256,7 +261,9 @@ private struct WatchRecording: View {
         VStack(spacing: 5) {
             meter
             Group {
-                if model.transcript.isEmpty {
+                if model.waitingForPhone {
+                    Text("Запись идёт. Ждём iPhone…").foregroundStyle(.secondary)
+                } else if model.transcript.isEmpty {
                     Text("Говори…").foregroundStyle(.secondary)
                 } else {
                     Text(model.transcript)
@@ -341,6 +348,7 @@ private struct WatchMealReview: View {
                     .accessibilityIdentifier("watch.voice.save")
                 }
                 Button(action: model.cancel) { Text(hasSavedRows ? "Закрыть" : "Отменить") }
+                    .tint(Color(white: 0.26))
             }
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -383,30 +391,27 @@ private struct WatchMealReview: View {
             if row.saved {
                 productLabel(row)
                 Image(systemName: "checkmark").foregroundStyle(Color.watchMint)
-            } else if row.kcalPer100 == nil {
-                productLabel(row)
-                if canRemove {
+            } else {
+                Button {
+                    editing = row
+                } label: {
+                    productLabel(row)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityHint(row.kcalPer100 == nil ? "Найти продукт" : "Изменить порцию")
+                .accessibilityIdentifier("watch.voice.portion")
+                if row.kcalPer100 == nil && canRemove {
                     Button(role: .destructive) {
                         model.remove(row.id)
                     } label: {
                         Image(systemName: "trash")
                             .foregroundStyle(.red)
                             .frame(width: 38, height: 40)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Убрать \(row.name)")
                 }
-            } else {
-                Button {
-                    editing = row
-                } label: {
-                    HStack(spacing: 5) {
-                        productLabel(row)
-                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .accessibilityHint("Изменить порцию")
-                .accessibilityIdentifier("watch.voice.portion")
             }
         }
         .buttonStyle(.plain)
@@ -423,7 +428,7 @@ private struct WatchMealReview: View {
                 if row.saved {
                     Text("Уже в дневнике").foregroundStyle(Color.watchMint)
                 } else if row.kcalPer100 == nil {
-                    Text("Продукт не найден").foregroundStyle(.orange)
+                    Label("Найти", systemImage: "magnifyingglass").foregroundStyle(.orange)
                 } else if let grams = row.grams, let kcal = row.kcalPer100 {
                     Text("\(weightText(grams)) г · \(calorieText(kcal * grams / 100)) ккал")
                         .foregroundStyle(.secondary)
@@ -435,86 +440,6 @@ private struct WatchMealReview: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .multilineTextAlignment(.leading)
-    }
-}
-
-private struct WatchPortionEditor: View {
-    let row: WatchFood
-    let canRemove: Bool
-    let model: WatchVoiceModel
-    @State private var grams: Double
-    @FocusState private var hasCrown: Bool
-    @Environment(\.dismiss) private var dismiss
-
-    init(row: WatchFood, canRemove: Bool, model: WatchVoiceModel) {
-        self.row = row
-        self.canRemove = canRemove
-        self.model = model
-        _grams = State(initialValue: row.grams ?? 100)
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 6) {
-                Text(row.name).font(.footnote).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 2) {
-                    adjustButton(-1)
-                    Text("\(weightText(grams)) г")
-                        .font(.title3.bold().monospacedDigit())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .frame(maxWidth: .infinity, minHeight: 42)
-                        .focusable()
-                        .focused($hasCrown)
-                        .digitalCrownRotation(detent: $grams, from: 1, through: 100_000, by: 1)
-                        .accessibilityLabel("Вес порции")
-                        .accessibilityValue("\(weightText(grams)) г")
-                        .accessibilityAdjustableAction { direction in
-                            switch direction {
-                            case .increment: adjust(1)
-                            case .decrement: adjust(-1)
-                            @unknown default: break
-                            }
-                        }
-                    adjustButton(1)
-                }
-                .defaultFocus($hasCrown, true)
-                .onAppear { hasCrown = true }
-                if let kcal = row.kcalPer100 {
-                    Text("\(calorieText(kcal * grams / 100)) ккал")
-                        .font(.footnote.monospacedDigit()).foregroundStyle(Color.watchMint)
-                }
-                Button("Готово") {
-                    model.setWeight(grams, for: row.id)
-                    dismiss()
-                }
-                .watchPrimary()
-                if canRemove {
-                    Button("Убрать", role: .destructive) {
-                        model.remove(row.id)
-                        dismiss()
-                    }
-                }
-            }
-            .multilineTextAlignment(.center)
-        }
-        .privacySensitive()
-        .scrollBounceBehavior(.basedOnSize)
-    }
-
-    private func adjustButton(_ step: Double) -> some View {
-        Button { adjust(step) } label: {
-            Image(systemName: step > 0 ? "plus" : "minus")
-                .frame(width: 38, height: 38)
-                .background(.white.opacity(0.14), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(step > 0 ? "Добавить грамм" : "Убрать грамм")
-    }
-
-    private func adjust(_ step: Double) {
-        grams = min(100_000, max(1, grams + step))
-        hasCrown = true
     }
 }
 
@@ -562,7 +487,7 @@ private extension WatchMeal {
     }
 }
 
-private func calorieText(_ value: Double) -> String {
+func calorieText(_ value: Double) -> String {
     guard value.isFinite else { return "—" }
     if abs(value) >= 10_000_000 {
         return value.formatted(.number.notation(.scientific).precision(.significantDigits(3)))
@@ -575,16 +500,16 @@ private func macroText(_ value: Double) -> String {
     return value.formatted(.number.precision(.fractionLength(0...1)))
 }
 
-private func weightText(_ value: Double) -> String {
+func weightText(_ value: Double) -> String {
     value.formatted(.number.precision(.fractionLength(0...2)))
 }
 
-private extension Color {
+extension Color {
     static let watchMint = Color(red: 0.20, green: 0.89, blue: 0.47)
     static let watchGreen = Color(red: 0.086, green: 0.638, blue: 0.29)
 }
 
-private extension View {
+extension View {
     func watchPrimary() -> some View {
         buttonStyle(.borderedProminent)
             .tint(.watchGreen)
