@@ -65,6 +65,9 @@ final class WatchVoiceInbox: NSObject, WCSessionDelegate {
         if request.command == .begin, request.id != recording?.id {
             guard recording?.saving != true else { return .failure(.busy) }
             guard let (api, account) = currentPhone(), api.userID != nil else { return .failure(.phone) }
+            // A watch request can launch iOS in the background before the first
+            // active scene. Load the cached voice switch and quota in that case.
+            if phone == nil { RemoteFeatures.shared.refresh() }
             let epoch = account.training.consentEpoch
             let check: @MainActor () throws -> Void = { [weak self] in
                 guard let self, !account.deleting,
