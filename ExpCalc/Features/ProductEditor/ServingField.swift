@@ -10,7 +10,7 @@ struct ServingField: Identifiable {
     var customName: String? = nil
 
     var title: String {
-        if let customName { return nonemptyFoodText(customName) ?? "Название порции" }
+        if let customName { return nonemptyFoodText(customName) ?? L("Название порции") }
         let name = ProductServing(key: id, quantity: 1, grams: 1).name
         return name.prefix(1).uppercased() + name.dropFirst()
     }

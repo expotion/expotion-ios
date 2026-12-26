@@ -43,7 +43,7 @@ struct HomeEntry: TimelineEntry {
         } else {
             page = requested
         }
-        if config.bottom == .water && data.features?.fullAccess == false {
+        if config.bottom == .water && !data.allowsWater {
             footer = .search
         } else {
             footer = config.bottom == .automatic ? (tall || data.expert ? .actions : .week) : config.bottom

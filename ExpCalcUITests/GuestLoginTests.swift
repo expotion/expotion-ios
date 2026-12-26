@@ -102,6 +102,28 @@ final class GuestLoginTests: XCTestCase {
     }
 
     @MainActor
+    func testSheetBackgroundDismissesKeyboardAndKeepsInput() {
+        let app = openGuestLogin(suite: UUID())
+        let email = app.textFields["login.email"]
+        let keyboard = app.keyboards.firstMatch
+        email.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        email.typeText("demo")
+        email.tap()
+        XCTAssertTrue(keyboard.exists)
+
+        // Empty space between the login subtitle and the email field.
+        email.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: -24)).tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(email.value as? String, "demo")
+        email.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 4))
+        app.buttons["login.cancel"].tap()
+        XCTAssertTrue(email.waitForNonExistence(timeout: 4))
+    }
+
+    @MainActor
     func testOnlyMissingPersonalDataConsentIsShown() {
         let app = openGuestLogin(suite: UUID())
         let email = app.textFields["login.email"]

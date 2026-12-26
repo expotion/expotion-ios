@@ -6,28 +6,29 @@ struct RoutineGoalList: View {
 
     var body: some View {
         let visibleTitles = Array(titles.prefix(compact ? 3 : HomeData.activityTaskLimit))
+        let rows = max(1, visibleTitles.count)
         VStack(alignment: .leading, spacing: compact ? 2 : 4) {
             if visibleTitles.isEmpty {
-                Text("Нет незакрытых целей")
+                Text(L("Нет незакрытых целей"))
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(compact ? 2 : 4)
             } else {
                 ForEach(visibleTitles.indices, id: \.self) { index in
-                    HStack(spacing: compact ? 3 : 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: compact ? 3 : 6) {
                         Image(systemName: "circle")
                             .font(.system(size: compact ? 6 : 9, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                         Text(visibleTitles[index])
-                            .lineLimit(1)
+                            .lineLimit((compact ? 3 : HomeData.activityTaskLimit) / rows)
                     }
                 }
             }
         }
-        .font(.system(size: compact ? 10 : 14, weight: .medium))
+        .widgetFont(compact ? 10 : 14, upTo: compact ? 14 : 22, weight: .medium)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Цели рутины")
-        .accessibilityValue(visibleTitles.isEmpty ? "Нет незакрытых целей" : visibleTitles.joined(separator: ", "))
+        .accessibilityLabel(L("Цели рутины"))
+        .accessibilityValue(visibleTitles.isEmpty ? L("Нет незакрытых целей") : visibleTitles.joined(separator: ", "))
     }
 }

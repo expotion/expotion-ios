@@ -1,7 +1,9 @@
+import Accessibility
 import SwiftUI
 
 struct ConnectionSuccess: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var animate = false
 
     private struct Frame {
@@ -13,8 +15,9 @@ struct ConnectionSuccess: View {
     }
 
     var body: some View {
+        let side: CGFloat = typeSize.isAccessibilitySize ? 80 : 132
         VStack(spacing: 8) {
-            Color.clear.frame(width: 132, height: 132)
+            Color.clear.frame(width: side, height: side)
                 .keyframeAnimator(initialValue: Frame(), trigger: animate) { [reduceMotion] view, frame in
                     view.overlay {
                         Self.artwork(reduceMotion ? Frame(scale: 1) : frame)
@@ -52,11 +55,15 @@ struct ConnectionSuccess: View {
                     }
                 }
                 .accessibilityHidden(true)
-            Text("Подключение восстановлено")
+            Text(L("Подключение восстановлено"))
                 .font(.title3.bold()).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .onAppear { animate = !reduceMotion }
+        .onAppear {
+            animate = !reduceMotion
+            // This confirmation goes away before VoiceOver can move focus to it.
+            AccessibilityNotification.Announcement(L("Подключение восстановлено")).post()
+        }
     }
 
     private nonisolated static func artwork(_ frame: Frame) -> some View {

@@ -11,9 +11,9 @@ struct RoutineRepository: Sendable {
     }
 
     func routineDays(from: String, to: String) async throws -> [RoutineDay] {
-        await HomeActionsHandler.flushMarks(userID: context.session.userID)
+        await HomeActionsHandler.flushMarks(userID: context.userID)
         let remote = try await context.metricRead { try await remoteRoutineDays(from: from, to: to) }
-        guard let userID = context.session.userID else { return remote ?? [] }
+        guard let userID = context.userID else { return remote ?? [] }
         var days = try await OfflineMetrics.shared.days(api: context, from: from, to: to, remote: remote)
         guard let edits = await HomeActionsHandler.pending(for: userID) else { return days }
         for edit in edits {

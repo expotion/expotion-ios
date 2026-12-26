@@ -2,6 +2,10 @@ import Foundation
 
 // Preserve the original Keychain payload and service names across app upgrades.
 struct StoredDiarySession: Codable {
+    // A diary created without connectivity keeps its disk namespace after registration.
+    // The local identifier is never an authentication credential or request header.
+    var guestStorageID: String?
+    var storageID: String? { (guestToken == nil ? nil : guestStorageID) ?? auth?.user.id }
     var guestToken: String?
     var auth: AuthSession?
     var verifyingEmail: String?
@@ -58,12 +62,16 @@ struct SessionPersistence: SessionPersisting {
 
     // Widget writes must never create a new installation or see a partial migration.
     static func storedAuth(defaults: UserDefaults, production: Bool) -> AuthSession? {
+        storedSession(defaults: defaults, production: production)?.auth
+    }
+
+    static func storedSession(defaults: UserDefaults = .standard, production: Bool = APIClient.usesProductionRoutes) -> StoredDiarySession? {
         let prefix = namespace(production)
         guard let installation = defaults.string(forKey: prefix + ".installation"),
               let data = try? SessionVault(service: prefix + ".session." + installation).load(),
               let saved = try? JSONDecoder().decode(StoredDiarySession.self, from: data),
               saved.waterSource == nil, saved.telegramCode == nil else { return nil }
-        return saved.auth
+        return saved
     }
 
     var legacyEmail: String? {

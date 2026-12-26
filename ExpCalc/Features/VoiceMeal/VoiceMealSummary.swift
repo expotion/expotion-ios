@@ -7,17 +7,19 @@ struct VoiceMealSummary: View {
     let rows: [VoiceRow]
     var pendingItems: [MealBasket.Item] = []
 
+    @Environment(\.expUsesLargeLayout) private var large
     @Environment(RecordDeletionUndo.self) private var deletionUndo
     @State private var entries: [Entry] = []
     @State private var goals: Goals?
 
     private var countLabel: String {
         let count = rows.count
+        if count == 1 { return L("1 продукт") }
         switch (count % 100, count % 10) {
-        case (11...14, _): return "\(count) продуктов"
-        case (_, 1): return "\(count) продукт"
-        case (_, 2...4): return "\(count) продукта"
-        default: return "\(count) продуктов"
+        case (11...14, _): return L("%lld продуктов", count)
+        case (_, 1): return L("%lld продукт", count)
+        case (_, 2...4): return L("%lld продукта", count)
+        default: return L("%lld продуктов", count)
         }
     }
 
@@ -30,11 +32,18 @@ struct VoiceMealSummary: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text("Итого за приём пищи")
-                Spacer(minLength: 0)
+            let header = large
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(spacing: 8))
+            header {
+                Text(L("Итого за приём пищи"))
+                if !large { Spacer(minLength: 0) }
                 Text(countLabel).monospacedDigit()
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             .expFont(.subheadline)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 16)

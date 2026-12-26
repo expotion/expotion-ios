@@ -228,7 +228,7 @@ final class BarcodeCamera: NSObject, AVCaptureMetadataOutputObjectsDelegate, @un
 
     private func reportFailure() {
         Task { @MainActor in
-            self.onError("Не удалось запустить камеру. Введите код вручную.")
+            self.onError(L("Не удалось запустить камеру. Введите код вручную."))
         }
     }
 

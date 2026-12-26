@@ -40,6 +40,8 @@ struct ExpCalcApp: App {
 }
 
 private struct ExpCalcRootView: View {
+    @State private var windowWidth: CGFloat = .infinity
+
     var body: some View {
         Group {
             #if DEBUG
@@ -54,6 +56,8 @@ private struct ExpCalcRootView: View {
             #endif
         }
         .expFont(.body)
+        .environment(\.expWindowWidth, windowWidth)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
     }
 }
 
@@ -71,6 +75,17 @@ private struct SessionView: View {
     @State private var ready = false
     @Environment(\.scenePhase) private var phase
 
+    private func recoveryActions(@ViewBuilder content: () -> some View) -> some View {
+        ScrollView {
+            VStack(spacing: 16, content: content)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.center)
+                .padding(24)
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
     var body: some View {
         Group {
             if let api = session.current {
@@ -81,23 +96,23 @@ private struct SessionView: View {
                     .environment(\.deleteCurrentAccount, DeleteCurrentAccount(session: session, revision: session.revision))
                     .id(session.revision)
             } else if session.recovery && session.failure == nil {
-                VStack(spacing: 16) {
-                    Text("Чтобы восстановить доступ к дневнику, подтвердите почту.")
-                    ExpPrimaryButton(title: "Войти") { login = true }
+                recoveryActions {
+                    Text(L("Чтобы восстановить доступ к дневнику, подтвердите почту."))
+                    ExpPrimaryButton(title: L("Войти")) { login = true }
                     if session.canRetryGuest {
-                        Button("Повторить загрузку дневника") { Task { await session.start() } }
+                        Button(L("Повторить загрузку дневника")) { Task { await session.start() } }
                     } else {
-                        Button("Выйти из аккаунта", role: .destructive) {
+                        Button(L("Выйти из аккаунта"), role: .destructive) {
                             NutritionSurfaces().signOut()
                             session.logout()
                         }
                     }
-                }.padding(24)
+                }
             } else if let failure = session.failure, !ConnectionPresenter.shared.checkingSilently {
-                VStack(spacing: 16) {
+                recoveryActions {
                     Text(failure)
-                    Button("Повторить") { Task { await session.start() } }
-                }.padding(24)
+                    Button(L("Повторить")) { Task { await session.start() } }
+                }
             } else {
                 ProgressView()
             }
@@ -126,9 +141,9 @@ private struct SessionView: View {
             if !$0 { session.telegramNotice = nil }
         })) {
             if session.telegramEmailRequired {
-                Button("Войти по почте") { login = true }
+                Button(L("Войти по почте")) { login = true }
             }
-            Button("Закрыть", role: .cancel) { session.dismissTelegramRecovery() }
+            Button(L("Закрыть"), role: .cancel) { session.dismissTelegramRecovery() }
         } message: { Text(session.telegramNotice ?? "") }
         .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
             Task { await SessionSync.connectionRestored(session) }

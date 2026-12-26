@@ -47,7 +47,7 @@ struct VoiceMealRemote: Sendable {
     ) async throws -> VoiceMeal {
         guard !audio.isEmpty else { throw APIError.invalidRequest }
         guard audio.count <= Self.maximumAudioBytes else {
-            throw APIError.failed(status: 413, message: "Размер аудио превышает 15 МБ.")
+            throw APIError.failed(status: 413, message: L("Размер аудио превышает 15 МБ."))
         }
         let invalidHeaderCharacters = CharacterSet.newlines.union(CharacterSet(charactersIn: "\""))
         guard filename.rangeOfCharacter(from: invalidHeaderCharacters) == nil,

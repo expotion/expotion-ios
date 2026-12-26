@@ -434,6 +434,8 @@
 		E00000000000000000000061 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				EXPOTION_APP_GROUP = group.ru.expcalc.app.dev;
+				EXPOTION_URL_SCHEME = "expotion-dev";
 				CLANG_ENABLE_MODULES = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_TESTABILITY = YES;
@@ -450,6 +452,8 @@
 		E00000000000000000000062 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				EXPOTION_APP_GROUP = group.ru.expcalc.app.dev;
+				EXPOTION_URL_SCHEME = "expotion-dev";
 				CLANG_ENABLE_MODULES = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;

@@ -83,7 +83,7 @@ final class VoiceCaptureModel {
             let allowed = await AVAudioApplication.requestRecordPermission()
             guard isVisible, !isBackground else { return }
             guard allowed else {
-                errorMessage = "Разрешите доступ к микрофону."
+                errorMessage = L("Разрешите доступ к микрофону.")
                 needsSettings = true
                 return
             }
@@ -111,7 +111,7 @@ final class VoiceCaptureModel {
                 }
             }
         } catch {
-            errorMessage = "Не удалось начать запись. Проверьте микрофон и попробуйте снова."
+            errorMessage = L("Не удалось начать запись. Проверьте микрофон и попробуйте снова.")
         }
     }
 
@@ -124,7 +124,7 @@ final class VoiceCaptureModel {
             cancelRecording()
             audio.cancel()
             onTranscript("", "", true)
-            errorMessage = "Запись слишком короткая. Назовите продукты и попробуйте ещё раз."
+            errorMessage = L("Запись слишком короткая. Назовите продукты и попробуйте ещё раз.")
             return
         }
         isFinishing = true
@@ -165,7 +165,7 @@ final class VoiceCaptureModel {
     func interruptRecording() {
         guard audio != nil else { return }
         discardRecording()
-        errorMessage = "Запись прервана. Начните её заново."
+        errorMessage = L("Запись прервана. Начните её заново.")
     }
 
     private func cancelRecording() {
@@ -213,7 +213,7 @@ final class VoiceCaptureModel {
         } catch {
             stopPlayback()
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            errorMessage = "Не удалось воспроизвести запись."
+            errorMessage = L("Не удалось воспроизвести запись.")
         }
     }
 

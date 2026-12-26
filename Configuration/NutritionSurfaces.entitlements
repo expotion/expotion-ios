@@ -4,7 +4,7 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.ru.expcalc.app.dev</string>
+		<string>$(EXPOTION_APP_GROUP)</string>
 	</array>
 </dict>
 </plist>

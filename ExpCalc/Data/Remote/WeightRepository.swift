@@ -7,7 +7,7 @@ struct WeightRepository: Sendable {
         let result: WeightsEnvelope? = try await context.metricRead {
             try await context.http.send("weights", query: timed ? [.init(name: "timed", value: "1")] : [])
         }
-        guard context.session.userID != nil else { return result?.weights ?? [] }
+        guard context.userID != nil else { return result?.weights ?? [] }
         return try await OfflineMetrics.shared.weights(api: context, timed: timed, remote: result?.weights)
     }
 

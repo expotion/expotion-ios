@@ -34,8 +34,8 @@ final class CameraAccessModel {
 
     var message: String? {
         switch state {
-        case .unavailable: "Камера недоступна. Введите код вручную."
-        case .denied: "Разрешите доступ к камере в настройках или введите код вручную."
+        case .unavailable: L("Камера недоступна. Введите код вручную.")
+        case .denied: L("Разрешите доступ к камере в настройках или введите код вручную.")
         case .failed(let reason): reason
         case .checking, .ready: nil
         }

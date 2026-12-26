@@ -25,7 +25,8 @@ struct MealArtwork: View {
             .keyframeAnimator(initialValue: 0.0, trigger: tap) { [reduceMotion, meal, tap] view, time in
                 view.overlay(alignment: .bottom) {
                     let t = reduceMotion ? 0 : time
-                    let size = 1 + 0.055 * Self.pulse(t, peak: 145)
+                    let opticalScale = meal == .snack ? 32.0 / 34.0 : 1.0
+                    let size = opticalScale * (1 + 0.055 * Self.pulse(t, peak: 145))
                     Image(name).resizable()
                         .overlay {
                             if t > 0 && t < 365 {

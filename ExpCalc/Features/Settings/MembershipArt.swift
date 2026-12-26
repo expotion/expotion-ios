@@ -94,7 +94,7 @@ struct MembershipDays: View {
         .frame(height: 6)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: days)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Осталось дней")
+        .accessibilityLabel(L("Осталось дней"))
         .accessibilityValue(String(days))
     }
 }

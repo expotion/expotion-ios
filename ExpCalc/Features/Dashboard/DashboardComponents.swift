@@ -3,7 +3,7 @@ import SwiftUI
 
 func weightValue(_ weight: Double, signed: Bool = false) -> String {
     let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
-    return weight.formatted(signed ? format.sign(strategy: .always()) : format) + " кг"
+    return weight.formatted(signed ? format.sign(strategy: .always()) : format) + L(" кг")
 }
 
 let weightCanvas = Color(uiColor: .systemGroupedBackground)
@@ -24,6 +24,7 @@ struct DashboardEditorHeading: View {
             Text(title).expFont(.title2, weight: .semibold).accessibilityAddTraits(.isHeader)
             Text(subtitle).expFont(.subheadline).foregroundStyle(.secondary)
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -38,7 +39,7 @@ struct DashboardNumberField<Field: View>: View {
                 .accessibilityHidden(true)
             HStack {
                 field().expFont(.body, weight: .semibold).monospacedDigit()
-                Text(unit).foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(unit).fixedSize().foregroundStyle(.secondary).accessibilityHidden(true)
             }
             .expInputSurface()
         }

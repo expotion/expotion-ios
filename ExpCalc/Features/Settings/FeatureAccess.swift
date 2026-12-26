@@ -3,9 +3,15 @@ import SwiftUI
 struct FeatureAccess: Codable, Equatable, Sendable {
     var dismissedTrial: String?
     var analyticsOptIn: Bool?
+    var aiSharingOptIn: Bool?
     // Optional storage keeps older preferences decodable.
     private(set) var verifiedMembership: Bool?
     private(set) var widgetPreference: Bool?
+    private(set) var waterPreference: Bool?
+    var water: Bool {
+        get { fullAccess && (waterPreference ?? true) }
+        set { waterPreference = newValue }
+    }
     var widgets: Bool {
         get { fullAccess && (widgetPreference ?? true) }
         set { widgetPreference = newValue }
@@ -120,6 +126,8 @@ final class AccountSettings {
         self.api = api
         self.defaults = defaults
         scope = api.cacheEnvironment + "." + (api.userID ?? "guest")
+        training = TrainingDelivery(scope: api.userID?.isEmpty == false ? scope : "",
+                                    defaults: defaults, remote: api.voiceRemote)
         let legacy = defaults.bool(forKey: "expcalc.proMode")
         let cached = defaults.data(forKey: "expotion.features." + scope)
         preferences = cached.flatMap { try? JSONDecoder().decode(FeatureAccess.self, from: $0) }
@@ -184,6 +192,38 @@ final class AccountSettings {
         persist()
     }
 
+    static let aiDisclosure = L("Для разбора еды Expotion передаёт описание, а если расшифровка на устройстве недоступна — аудиозапись, в OpenRouter и провайдеру модели. Для оценки КБЖУ передаются название и бренд продукта. Можно отказаться и заполнить вручную.")
+
+    var aiSharingAllowed: Bool { preferences.aiSharingOptIn == true && !deleting }
+
+    func setAISharing(_ enabled: Bool) {
+        preferences.aiSharingOptIn = enabled && !deleting
+        persist()
+    }
+
+    static let trainingDisclosure = L("Расшифровка, результат разбора и ваши исправления сохраняются на устройстве до отправки на сервер Expotion для дообучения ИИ. При отсутствии связи отправим позже. Аудиозапись вашего голоса не сохраняем, в том числе на вашем устройстве.")
+    let training: TrainingDelivery
+    var trainingAllowed: Bool { !deleting && training.allowed }
+    var trainingBusy: Bool { training.busy && !trainingAllowed }
+    var trainingError: String? { training.errorMessage }
+
+    func checkTraining() async -> Bool {
+        guard !deleting else { return false }
+        if !trainingAllowed { await training.sync() }
+        return trainingAllowed
+    }
+
+    func setTraining(_ enabled: Bool) async -> Bool {
+        guard !deleting else { return false }
+        return await training.decide(enabled)
+    }
+
+    func enqueueTraining(_ sample: TrainingExample) {
+        guard trainingAllowed, sample.consentEpoch == training.consentEpoch else { return }
+        training.enqueue(sample)
+        Task { await training.sync() }
+    }
+
     var analyticsEnabled: Bool {
         // The per-profile opt-in is only saved after confirmed consent, and cleared on revocation.
         preferences.analyticsOptIn == true && info?.personalDataAccepted != false && !deleting
@@ -224,6 +264,7 @@ final class AccountSettings {
         defer { saving = false }
         do {
             let response: AccountInfo = try await api.authRepository.http.sendJSON("account", method: "PATCH", body: change)
+            if case .processing(false) = change { setAISharing(false) }
             accept(response)
             return true
         } catch {
@@ -266,6 +307,16 @@ private struct ScopedFeatures<Content: View>: View {
             .onDisappear { RemoteFeatures.shared.setAnalytics(false) }
             .onReceive(NotificationCenter.default.publisher(for: .telegramAccountLinked)) { _ in
                 Task { await settings.refresh() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .connectionRestored)) { _ in
+                if settings.training.needsSync { Task { await settings.training.sync() } }
+            }
+            .task(id: phase) {
+                guard phase == .active else { return }
+                while !Task.isCancelled {
+                    if settings.training.needsSync { await settings.training.sync() }
+                    do { try await Task.sleep(for: .seconds(120)) } catch { return }
+                }
             }
             .task(id: phase) {
                 guard phase == .active else { return }

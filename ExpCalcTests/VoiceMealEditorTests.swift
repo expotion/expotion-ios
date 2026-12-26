@@ -85,6 +85,7 @@ struct VoiceMealEditorTests {
         #expect(items.count == 1)
         #expect(items.first?.product.name == "плов")
         #expect(items.first?.grams == 300)
+        #expect(items.first?.trainingExample == nil)
         #expect(await fixture.savedIDs.isEmpty)
     }
 
@@ -125,6 +126,40 @@ struct VoiceMealEditorTests {
         await #expect(throws: CancellationError.self) { try await first.value }
         #expect(model.rows.isEmpty && !model.reviewing)
         #expect(await fixture.requests == ["final"])
+    }
+
+    @Test func onlyFinalMicrophoneResultAndCompletedCorrectionsAreCollected() async throws {
+        let fixture = Fixture()
+        let model = editor(fixture)
+        var examples: [TrainingExample] = []
+        model.onTrainingExample = { examples.append($0) }
+        let text = "плов 150 г и рис 200 г"
+        model.updateTranscript("плов", "", false)
+        model.updateTranscript(text, text, true)
+        #expect(examples.isEmpty)
+        try await model.recognize(nil)
+        try await model.recognize(nil)
+        let request = try #require(await fixture.requestIDs.first ?? nil)
+        #expect(examples.map(\.requestId) == [request])
+        #expect(examples.first?.transcript == text)
+        #expect(examples.first?.local == true)
+        #expect(examples.first?.items.map(\.name) == ["плов", "рис"])
+        model.supplement()
+        model.typedText = "молоко 200 г"
+        await model.parseText()
+        for row in model.rows {
+            await model.loadCandidates(id: row.id, query: row.query, debounce: .zero)
+        }
+        _ = await model.save(day: "2026-12-12", collecting: false)
+        #expect(examples.count == 1)
+        let rice = try #require(model.rows.first { $0.query == "рис" })
+        model.setPortion(Product(id: "rice", name: "Рис белый"), grams: 80, id: rice.id, meal: .lunch)
+        _ = await model.save(day: "2026-12-12", collecting: false)
+        _ = await model.save(day: "2026-12-12", collecting: false)
+        #expect(examples.map(\.requestId) == [request, request])
+        let corrected = try #require(examples.last?.confirmed)
+        #expect(corrected.map(\.name) == ["плов", "Рис белый"])
+        #expect(corrected.map(\.grams) == [150, 80])
     }
 
     @Test func onlyCompleteDiaryWriteConfirmsVoiceInOrder() async throws {
@@ -175,6 +210,8 @@ struct VoiceMealEditorTests {
 
     @Test func mixedBasketKeepsOneIndependentGroupPerDictation() async throws {
         let model = editor(Fixture())
+        var examples: [TrainingExample] = []
+        model.onTrainingExample = { examples.append($0) }
         for text in ["плов 150 г и рис 200 г", "сыр 100 г"] {
             if !model.rows.isEmpty { model.supplement() }
             model.updateTranscript("", "", false)
@@ -201,12 +238,34 @@ struct VoiceMealEditorTests {
         #expect(basket.items[0].sampleID == basket.items[2].sampleID)
         basket.update(basket.items[1].id, grams: 120)
         #expect(basket.items.map { $0.voiceInputID } == [first, first, second, nil])
+        try #require(examples.count == 2)
+        let ids = examples.map(\.requestId)
+        #expect(items.map { $0.trainingExample?.requestId } == [ids[0], ids[0], ids[1], nil])
+        var confirmed: [TrainingExample] = []
+        basket.onTrainingExample = { confirmed.append($0) }
+        do {
+            try await basket.saveEntries { item in
+                if item.grams == 120 { throw APIError.noReadyRoute }
+                return item.id.uuidString
+            } confirm: { _, _ in Issue.record("Partial confirmation") }
+        } catch APIError.noReadyRoute {}
+        #expect(confirmed.isEmpty)
+        try await basket.saveEntries { $0.id.uuidString } confirm: { _, _ in }
+        try await basket.saveEntries { $0.id.uuidString } confirm: { _, _ in }
+        #expect(confirmed.count == 2)
+        let one = try #require(confirmed.first { $0.requestId == ids[0] }?.confirmed)
+        let two = try #require(confirmed.first { $0.requestId == ids[1] }?.confirmed)
+        #expect(one.map(\.grams) == [150, 120])
+        #expect(two.map(\.name) == ["сыр"])
     }
 
     @Test func audioFallbackAndRestart() async throws {
         let fixture = Fixture()
         let model = editor(fixture)
+        var examples: [TrainingExample] = []
+        model.onTrainingExample = { examples.append($0) }
         try await model.recognize(Data([1]))
+        #expect(examples.map(\.transcript) == ["рис 100 г"])
         #expect(await fixture.requests == ["audio"])
         #expect(model.rows.first?.weight == 100)
         #expect(model.rows.first?.voiceInputID != nil)

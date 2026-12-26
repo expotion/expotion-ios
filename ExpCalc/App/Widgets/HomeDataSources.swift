@@ -2,6 +2,11 @@ import Foundation
 
 extension HomeData {
     mutating func updateWater(userID: String?, defaults: UserDefaults = .standard) {
+        guard allowsWater else {
+            water = 0
+            waterGoal = 0
+            return
+        }
         struct Portion: Decodable { let milliliters: Int }
         let keys = WaterKeys(userID: userID)
         let goal = defaults.integer(forKey: keys.goal)

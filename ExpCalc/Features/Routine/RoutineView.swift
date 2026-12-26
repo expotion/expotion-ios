@@ -31,9 +31,9 @@ struct RoutineView<Header: View>: View {
 
                 if let loadError = model.loadError {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Не удалось загрузить рутину").expFont(.headline)
+                        Text(L("Не удалось загрузить рутину")).expFont(.headline)
                         Text(loadError).expFont(.footnote).foregroundStyle(.secondary)
-                        Button("Повторить") { model.retry() }
+                        Button(L("Повторить")) { model.retry() }
                             .buttonStyle(.glass).tint(.primary)
                     }
                     .expCard()
@@ -74,19 +74,19 @@ struct RoutineView<Header: View>: View {
             }
         }
         .confirmationDialog(
-            "Убрать цель из рутины?",
+            L("Убрать цель из рутины?"),
             isPresented: Binding(get: { archiveItem != nil }, set: { if !$0 { archiveItem = nil } }),
             titleVisibility: .visible,
             presenting: archiveItem
         ) { item in
-            Button("Убрать", role: .destructive) { model.archive(item, onMutation: onMutation) }
+            Button(L("Убрать"), role: .destructive) { model.archive(item, onMutation: onMutation) }
         } message: { _ in
-            Text("Цель исчезнет с выбранного дня. Предыдущие отметки сохранятся.")
+            Text(L("Цель исчезнет с выбранного дня. Предыдущие отметки сохранятся."))
         }
-        .alert("Не удалось сохранить", isPresented: Binding(
+        .alert(L("Не удалось сохранить"), isPresented: Binding(
             get: { model.mutationError != nil }, set: { if !$0 { model.mutationError = nil } }
         )) {
-            Button("ОК", role: .cancel) { model.mutationError = nil }
+            Button(L("ОК"), role: .cancel) { model.mutationError = nil }
         } message: {
             Text(model.mutationError ?? "")
         }
@@ -94,10 +94,10 @@ struct RoutineView<Header: View>: View {
 
     private var heading: some View {
         HStack {
-            Text("Рутина").expFont(.largeTitle, weight: .semibold)
+            Text(L("Рутина")).expFont(.largeTitle, weight: .semibold)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            ExpIconButton(title: "Добавить цель", icon: "plus") {
+            ExpIconButton(title: L("Добавить цель"), icon: "plus") {
                 editor = RoutineEditorRoute(date: model.selectedDay, item: nil)
             }
             .disabled(!model.canEdit)
