@@ -112,7 +112,7 @@ struct MealBasketView: View {
     let meal: MealType
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.expUsesLargeLayout) private var large
     @State private var invalid: Set<UUID> = []
 
     private var summary: String {
@@ -121,60 +121,79 @@ struct MealBasketView: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: large ? 8 : 16) {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(meal.title).expFont(.title2, weight: .semibold)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(summary).expFont(.subheadline).foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                Spacer()
+                if !large { heading }
+                Spacer(minLength: 0)
                 ExpIconButton(title: L("Вернуться к поиску"), icon: "chevron.down") { dismiss() }
                     .disabled(!invalid.isEmpty)
                     .accessibilityIdentifier("food.basket.close")
             }
             .padding(.horizontal, 18)
-            .padding(.top, 20)
+            .padding(.top, large ? 8 : 20)
 
-            if basket.items.isEmpty {
+            if basket.items.isEmpty && !large {
                 ContentUnavailableView {
                     Label(L("Выбери продукты в поиске"), fixedSymbol: "magnifyingglass", size: 48)
                 }
             } else {
-                ScrollView {
-                    VStack(spacing: ExpCalcStyle.productCardSpacing) {
-                        ForEach(basket.items) { item in
-                            BasketRow(item: item, change: { grams in
-                                if let grams {
-                                    invalid.remove(item.id)
-                                    basket.update(item.id, grams: grams)
-                                } else {
-                                    invalid.insert(item.id)
-                                }
-                            }, remove: {
-                                invalid.remove(item.id)
-                                basket.remove(item.id)
-                            })
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
-                }
-                .scrollDismissesKeyboard(.interactively)
+                entries
             }
         }
         .disabled(basket.saving)
         .interactiveDismissDisabled(basket.saving || !invalid.isEmpty)
-        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetents(large ? [.large] : [.medium, .large])
         .presentationBackground(ExpCalcStyle.canvas)
+    }
+
+    private var entries: some View {
+        // With a number pad open, only the close button needs to stay pinned.
+        ScrollView {
+            VStack(alignment: .leading, spacing: ExpCalcStyle.productCardSpacing) {
+                if large { heading }
+                if basket.items.isEmpty {
+                    Label(L("Выбери продукты в поиске"), fixedSymbol: "magnifyingglass", size: 32)
+                        .expFont(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                }
+                ForEach(basket.items) { item in
+                    BasketRow(item: item, change: { grams in
+                        if let grams {
+                            invalid.remove(item.id)
+                            basket.update(item.id, grams: grams)
+                        } else {
+                            invalid.insert(item.id)
+                        }
+                    }, remove: {
+                        invalid.remove(item.id)
+                        basket.remove(item.id)
+                    })
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(meal.title).expFont(.title2, weight: .semibold)
+                .accessibilityAddTraits(.isHeader)
+            Text(summary).expFont(.subheadline).foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private struct BasketRow: View {
         let item: MealBasket.Item
         let change: (Double?) -> Void
         let remove: () -> Void
-        @Environment(\.dynamicTypeSize) private var textSize
+        @Environment(\.expUsesLargeLayout) private var large
         @State private var input: String?
 
         private var value: Double? {
@@ -186,7 +205,7 @@ struct MealBasketView: View {
         }
 
         var body: some View {
-            let layout = textSize.isAccessibilitySize
+            let layout = large
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(spacing: 10))
             VStack(alignment: .leading, spacing: 6) {
@@ -200,22 +219,27 @@ struct MealBasketView: View {
                         Text(L("%@ ккал", calories.map { diaryNumber($0, digits: 0...0) } ?? "—"))
                             .expFont(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
                     HStack(spacing: 8) {
                         HStack(spacing: 4) {
                             TextField(L("Вес"), text: Binding(
                                 get: { input ?? item.grams.formatted(.number.grouping(.never)) },
                                 set: { input = $0; change(value) }
                             ))
+                            .expFont(.body)
                             .keyboardType(.decimalPad)
                             .monospacedDigit()
                             .multilineTextAlignment(.trailing)
                             .accessibilityLabel(L("Вес в граммах, %@", item.product.name))
                             .accessibilityIdentifier("food.basket.grams")
-                            Text(L("г")).foregroundStyle(.secondary)
+                            Text(L("г")).expFont(.body).foregroundStyle(.secondary)
+                                .fixedSize().accessibilityHidden(true)
                         }
                         .padding(.horizontal, 10)
-                        .frame(width: textSize.isAccessibilitySize ? nil : 100)
+                        .padding(.vertical, large ? 6 : 0)
+                        .frame(width: large ? nil : 100)
                         .frame(minHeight: 44)
                         .background(ExpCalcStyle.canvas, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
 
@@ -232,6 +256,7 @@ struct MealBasketView: View {
                 }
                 if value == nil {
                     Text(L("Укажи вес больше нуля и до 100 000 г")).expFont(.caption).foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .mealCard()

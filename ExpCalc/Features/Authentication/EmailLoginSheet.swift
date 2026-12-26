@@ -14,6 +14,10 @@ struct EmailLoginSheet: View {
 
     private typealias Field = EmailLoginModel.Field
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @ScaledMetric(relativeTo: .title2) private var digitSize: CGFloat = 26
+    @AccessibilityFocusState private var failureFocused: Bool
     @FocusState private var focus: Field?
     @State private var form = EmailLoginModel()
 
@@ -22,6 +26,9 @@ struct EmailLoginSheet: View {
     @State private var pasteUnavailable = false
     @State private var pasteboardVersion: Int?
     @State private var showGmailError = false
+
+    private var expandedLabels: Bool { typeSize >= .xxLarge }
+    private var nativeCodeField: Bool { typeSize.isAccessibilitySize || voiceOver }
 
     var body: some View {
         ScrollView {
@@ -84,6 +91,7 @@ struct EmailLoginSheet: View {
                 }
                 if let failure = form.failure {
                     Text(failure).font(.footnote).foregroundStyle(.red).padding(.top, 10)
+                        .accessibilityFocused($failureFocused)
                 }
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     controls(now: context.date)
@@ -95,18 +103,22 @@ struct EmailLoginSheet: View {
             .padding(20)
             .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { sheetHeight = $0 }
             .overlay(alignment: .topTrailing) {
-                ExpIconButton(title: L("Отмена"), icon: "xmark", size: 36) {
-                    form.operation?.cancel()
-                    dismiss()
-                }
-                .disabled(form.verifying)
-                .accessibilityIdentifier("login.cancel")
-                .padding(18)
+                if !typeSize.isAccessibilitySize { cancelButton.padding(18) }
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if typeSize.isAccessibilitySize {
+                cancelButton
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
+                    .background(Color(uiColor: .systemBackground))
             }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
         .background(Color(uiColor: .systemBackground))
-        .presentationDetents([.height(sheetHeight)])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(sheetHeight)])
+        .onChange(of: form.failure) { _, value in failureFocused = value != nil }
         .task(id: LookupKey(address: form.address, expiry: form.expiresAt, revision: form.revision)) {
             guard form.expiresAt == nil, form.validEmail else { return }
             do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
@@ -138,11 +150,27 @@ struct EmailLoginSheet: View {
         let revision: Int
     }
 
+    private var cancelButton: some View {
+        ExpIconButton(title: L("Отмена"), icon: "xmark", size: typeSize.isAccessibilitySize ? 44 : 36) {
+            form.operation?.cancel()
+            dismiss()
+        }
+        .disabled(form.verifying)
+        .accessibilityIdentifier("login.cancel")
+    }
+
     private var emailInput: some View {
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 6) {
+            if expandedLabels {
+                Text(L("Электронная почта"))
+                    .multilineTextAlignment(.leading)
+                    .accessibilityHidden(true)
+            }
             HStack(spacing: 10) {
-                Image(systemName: "envelope").foregroundStyle(.secondary)
-                TextField(L("Электронная почта"), text: $form.address)
+                if !expandedLabels {
+                    Image(systemName: "envelope").foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                TextField(expandedLabels ? "" : L("Электронная почта"), text: $form.address)
                     .font(.body)
                     .multilineTextAlignment(.leading)
                     .keyboardType(.emailAddress)
@@ -152,9 +180,12 @@ struct EmailLoginSheet: View {
                     .submitLabel(.send)
                     .focused($focus, equals: .email)
                     .onSubmit { submit(.email) }
+                    .accessibilityLabel(L("Электронная почта"))
                     .accessibilityIdentifier("login.email")
+                    .frame(minHeight: 44)
             }
             .padding(.horizontal, 14)
+            .padding(.vertical, expandedLabels ? 8 : 0)
             .frame(minHeight: 53)
             .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 16))
         }
@@ -162,40 +193,64 @@ struct EmailLoginSheet: View {
     }
 
     private func consent(_ accepted: Binding<Bool>, id: String, prefix: String, document: String, page: LegalDocument) -> some View {
-        HStack(spacing: 12) {
-            Toggle("\(prefix) \(document)", isOn: accepted)
-                .labelsHidden()
-                .accessibilityLabel("\(prefix) \(document)")
-                .accessibilityIdentifier(id)
-                .tint(ExpCalcStyle.green)
-                .fixedSize()
-            VStack(alignment: .leading, spacing: 2) {
-                Text(prefix)
-                Link(destination: page.url) {
-                    HStack(spacing: 4) {
-                        Text(document).fontWeight(.medium)
-                        Image(systemName: "arrow.up.right").accessibilityHidden(true)
-                    }
-                    .foregroundStyle(ExpCalcStyle.green)
+        let control = Toggle("\(prefix) \(document)", isOn: accepted)
+            .labelsHidden()
+            .accessibilityLabel("\(prefix) \(document)")
+            .accessibilityIdentifier(id)
+            .tint(ExpCalcStyle.green)
+            .fixedSize()
+            .frame(minHeight: 44)
+        let link = Link(destination: page.url) {
+            HStack(spacing: 4) {
+                Text(document).fontWeight(.medium).underline(expandedLabels)
+                if !expandedLabels {
+                    Image(systemName: "arrow.up.right").accessibilityHidden(true)
                 }
             }
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+            .foregroundStyle(ExpCalcStyle.link)
         }
+        .accessibilityLabel(document)
+        return Group {
+            if expandedLabels {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 12) {
+                        Text(prefix).accessibilityHidden(true)
+                        Spacer(minLength: 0)
+                        control
+                    }
+                    link
+                }
+            } else {
+                HStack(spacing: 12) {
+                    control
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(prefix).accessibilityHidden(true)
+                        link
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var destinationLabel: some View {
         Text(verbatim: form.email).fontWeight(.medium)
-        Button(L("Изменить")) {
+            .fixedSize(horizontal: false, vertical: true)
+        Button {
             form.changeAddress()
             showGmailError = false
             cancelPending()
             pasteboardVersion = nil
             focus = .email
+        } label: {
+            Text(L("Изменить"))
+                .fontWeight(.semibold)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
-        .fontWeight(.semibold)
-        .foregroundStyle(ExpCalcStyle.green)
+        .foregroundStyle(ExpCalcStyle.link)
         .disabled(form.operation != nil)
         .accessibilityIdentifier("login.change")
     }
@@ -210,29 +265,42 @@ struct EmailLoginSheet: View {
         .focused($focus, equals: .code)
         .accessibilityLabel(L("Код из письма"))
         .accessibilityIdentifier("login.code")
-        .foregroundStyle(.clear).tint(.clear)
-        .frame(height: 56)
-        .overlay {
-            HStack(spacing: 6) {
-                ForEach(0..<EmailChallenge.codeLength, id: \.self) { index in
-                    Text(index < form.code.count ? String(Array(form.code)[index]) : "")
-                        .font(.system(size: 26, weight: .semibold).monospacedDigit())
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 13))
-                        .overlay {
-                            if index == form.code.count && focus == .code {
-                                RoundedRectangle(cornerRadius: 13).stroke(ExpCalcStyle.green, lineWidth: 2)
-                            }
-                        }
-                }
+        .font(.body.weight(.semibold).monospacedDigit())
+        .multilineTextAlignment(.center)
+        .foregroundStyle(nativeCodeField ? Color.primary : Color.clear)
+        .tint(nativeCodeField ? ExpCalcStyle.link : .clear)
+        .padding(.vertical, nativeCodeField ? 8 : 0)
+        .frame(minHeight: 56)
+        .background {
+            if nativeCodeField {
+                RoundedRectangle(cornerRadius: 13).fill(Color(uiColor: .secondarySystemBackground))
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        }
+        .overlay {
+            if !nativeCodeField { digitBoxes }
         }
         .disabled(form.operation != nil)
         .onChange(of: form.code) {
             if form.completeCode { submit(.code) }
         }
+    }
+
+    private var digitBoxes: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<EmailChallenge.codeLength, id: \.self) { index in
+                Text(index < form.code.count ? String(Array(form.code)[index]) : "")
+                    .font(.system(size: digitSize, weight: .semibold).monospacedDigit())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 13))
+                    .overlay {
+                        if index == form.code.count && focus == .code {
+                            RoundedRectangle(cornerRadius: 13).stroke(ExpCalcStyle.green, lineWidth: 2)
+                        }
+                    }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var gmailButton: some View {
@@ -244,13 +312,15 @@ struct EmailLoginSheet: View {
             } label: {
                 HStack(spacing: 6) {
                     Image("GmailMark").resizable().scaledToFit().frame(width: 17, height: 14)
+                        .accessibilityHidden(true)
                     Text(L("Открыть Gmail")).fontWeight(.semibold)
                 }.frame(minHeight: 44)
             }
             .accessibilityIdentifier("login.gmail")
-            .foregroundStyle(ExpCalcStyle.green)
+            .foregroundStyle(ExpCalcStyle.link)
             if showGmailError {
                 Link(L("Открыть Gmail в браузере"), destination: URL(string: "https://mail.google.com/")!)
+                    .tint(ExpCalcStyle.link)
             }
         }.padding(.top, 6)
     }
@@ -306,10 +376,16 @@ struct EmailLoginSheet: View {
                     .disabled(!form.canSubmit(.code, at: now))
                     .accessibilityIdentifier("login.verify")
                 }
-                Button(wait > 0 ? L("Отправить ещё раз через %lld с", wait) : L("Отправить код ещё раз")) {
+                Button {
                     submit(.email)
+                } label: {
+                    Text(wait > 0 ? L("Отправить ещё раз через %lld с", wait) : L("Отправить код ещё раз"))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .disabled(!form.canSubmit(.email, at: now))
+                .tint(ExpCalcStyle.link)
                 .accessibilityIdentifier("login.resend")
             } else if form.lookupFailed {
                 ExpPrimaryButton(title: wait > 0 ? L("Повторить через %lld с", wait) : L("Повторить проверку"), diameter: 50) {

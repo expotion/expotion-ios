@@ -10,7 +10,7 @@ struct VoiceMealEditorView: View {
     var onCollect: (([MealBasket.Item]) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.expUsesLargeLayout) private var large
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model: VoiceMealEditorModel
     @Environment(AccountSettings.self) private var account
@@ -56,6 +56,7 @@ struct VoiceMealEditorView: View {
                     .accessibilityHidden(true)
                 Text(checkedTraining ? L("Разрешить обработку с помощью ИИ?") : L("Разрешить обработку и дообучение ИИ?"))
                     .expFont(.title2, weight: .semibold)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 VStack(spacing: 12) {
                     Text(L("Для разбора еды Expotion отправит описание в OpenRouter и провайдеру модели. Если устройство не сможет распознать речь, отправим аудиозапись."))
@@ -66,7 +67,7 @@ struct VoiceMealEditorView: View {
                 }
                 .expFont(.subheadline)
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(large ? .leading : .center)
                 .fixedSize(horizontal: false, vertical: true)
                 if let error = account.trainingError {
                     Text(error).expFont(.footnote).foregroundStyle(.red)
@@ -85,6 +86,8 @@ struct VoiceMealEditorView: View {
                     .accessibilityIdentifier("ai.allow")
                     Button(role: .cancel, action: close) {
                         Text(L("Отменить"))
+                            .expFont(.body)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -92,9 +95,9 @@ struct VoiceMealEditorView: View {
                     .accessibilityIdentifier("ai.decline")
                 }
             }
-            .multilineTextAlignment(.center)
+            .multilineTextAlignment(large ? .leading : .center)
             .frame(maxWidth: .infinity)
-            .padding(20)
+            .padding(large ? 16 : 20)
             .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { permissionHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -121,9 +124,7 @@ struct VoiceMealEditorView: View {
             } else {
                 VStack(spacing: 10) {
                     HStack {
-                        Text(L("Запись голосом"))
-                            .expFont(.title2, weight: .semibold)
-                            .accessibilityAddTraits(.isHeader)
+                        if !large { recordingTitle }
                         Spacer(minLength: 8)
                         ExpIconButton(title: L("Ввести текст"), icon: "keyboard") {
                             if !model.transcript.isEmpty { model.typedText = model.transcript }
@@ -133,15 +134,13 @@ struct VoiceMealEditorView: View {
                         .disabled(model.extracting)
                         ExpIconButton(title: L("Закрыть"), icon: "xmark", action: close)
                     }
-                    if model.hasPrevious && !model.isDictating && !model.extracting && !model.hasRecording {
-                        Button(L("Вернуться к продуктам")) { model.returnToReview() }
-                    }
-                    liveRecording
-                        .environment(\.voiceLightMeter, meter)
                     VoiceCaptureView(
                         meter: meter, onTranscript: model.updateTranscript,
                         onRecording: model.recognize
-                    )
+                    ) { notice in
+                        liveRecording(notice)
+                            .environment(\.voiceLightMeter, meter)
+                    }
                 }
                 .padding(.horizontal, recordingInset)
                 .padding(.top, 14)
@@ -159,7 +158,7 @@ struct VoiceMealEditorView: View {
             if !allowed { checkedTraining = false }
         }
         .interactiveDismissDisabled(account.trainingBusy)
-        .presentationDetents(canRecord ? [.large] : [.height(permissionHeight)])
+        .presentationDetents(canRecord || large ? [.large] : [.height(permissionHeight)])
         .presentationDragIndicator(canRecord ? .hidden : .visible)
         .presentationCornerRadius(canRecord ? 28 : 34)
         .sheet(item: $selecting) { selection in
@@ -193,47 +192,79 @@ struct VoiceMealEditorView: View {
 
     private let recordingInset: CGFloat = 16
 
-    private var liveRecording: some View {
+    private var recordingTitle: some View {
+        Text(L("Запись голосом"))
+            .expFont(.title2, weight: .semibold)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func liveRecording(_ notice: VoiceCaptureNotice?) -> some View {
         VStack(spacing: 10) {
-            ScrollView {
-                productList
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: model.recognitionRevision)
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if large {
+                            recordingTitle
+                            notice.id("recordingNotice")
+                        }
+                        if model.hasPrevious && !model.isDictating && !model.extracting && !model.hasRecording {
+                            Button(L("Вернуться к продуктам")) { model.returnToReview() }
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(minHeight: 44)
+                        }
+                        if large { transcript }
+                        productList
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: model.recognitionRevision)
+                    }
                     .padding(.horizontal, recordingInset)
                     .padding(.top, 2)
                     .padding(.bottom, recordingInset)
+                }
+                // Leave room inside the scroll viewport for the halo on either side.
+                .padding(.horizontal, -recordingInset)
+                .defaultScrollAnchor(.top, for: .alignment)
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: notice?.message) { _, message in
+                    if large, message != nil { reader.scrollTo("recordingNotice", anchor: .top) }
+                }
             }
-            // Leave room inside the scroll viewport for the halo on either side.
-            .padding(.horizontal, -recordingInset)
-            .defaultScrollAnchor(.top, for: .alignment)
-            .scrollBounceBehavior(.basedOnSize)
+            if !large {
+                transcript
+                notice
+            }
+        }
+    }
 
-            if model.isDictating || !model.transcript.isEmpty {
-                Group {
-                    if model.transcript.isEmpty {
-                        Text(L("Слушаю…"))
-                            .expFont(.body)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        VoiceTranscriptText(
-                            text: model.transcript,
-                            committed: model.committedText,
-                            isDictating: model.isDictating,
-                            maxHeight: typeSize.isAccessibilitySize ? 184 : 104
-                        )
-                        .accessibilityLabel(L("Расшифровка"))
-                        .accessibilityValue(model.isDictating ? model.committedText : model.transcript)
-                    }
+    @ViewBuilder private var transcript: some View {
+        if model.isDictating || !model.transcript.isEmpty {
+            Group {
+                if model.transcript.isEmpty {
+                    Text(L("Слушаю…"))
+                        .expFont(.body)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    VoiceTranscriptText(
+                        text: model.transcript,
+                        committed: model.committedText,
+                        isDictating: model.isDictating,
+                        maxHeight: large ? 184 : 104
+                    )
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L("Расшифровка"))
+                    .accessibilityValue(model.isDictating ? model.committedText : model.transcript)
                 }
-                .padding(.vertical, 12)
-                .padding(.horizontal, 15)
-                .background {
-                    if model.isDictating || model.extracting {
-                        VoiceRecognitionGlow(radius: 20, processing: model.extracting)
-                    }
-                }
-                .glassEffect(.regular, in: .rect(cornerRadius: 20))
             }
+            .padding(.vertical, 12)
+            .padding(.horizontal, 15)
+            .background {
+                if model.isDictating || model.extracting {
+                    VoiceRecognitionGlow(radius: 20, processing: model.extracting)
+                }
+            }
+            .glassEffect(.regular, in: .rect(cornerRadius: 20))
         }
     }
 
@@ -272,7 +303,15 @@ struct VoiceMealEditorView: View {
                     model.error = nil
                     model.usingVoice = true
                 }
-                TextField(L("Например, рис 150 г и два яйца"), text: $model.typedText, axis: .vertical)
+                let example = L("Например, рис 150 г и два яйца")
+                if large {
+                    Text(example)
+                        .expFont(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                TextField(large ? "" : example, text: $model.typedText, axis: .vertical)
                     .lineLimit(1...4)
                     .expInputSurface()
                     .voiceRecognitionGlow(active: model.parsing || !model.typedText.isEmpty,
@@ -285,9 +324,13 @@ struct VoiceMealEditorView: View {
                     model.parsing = true
                 } label: {
                     Label(model.parsing ? L("Разбираю…") : L("Разобрать текст"), fixedSymbol: "text.magnifyingglass", size: 13)
-                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, large ? 10 : 0)
+                        .frame(maxWidth: .infinity, minHeight: large ? 44 : 34)
                 }
                 .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 22))
                 .tint(.primary)
                 .disabled(model.typedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -319,7 +362,7 @@ struct VoiceMealEditorView: View {
             }
             .disabled(model.saving)
             ViewThatFits(in: .horizontal) {
-                HStack { reviewActions }
+                if !large { HStack { reviewActions } }
                 VStack { reviewActions }
             }
         }
@@ -343,12 +386,15 @@ struct VoiceMealEditorView: View {
         Button(action: action) {
             Label(title, fixedSymbol: symbol, size: 13)
                 .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.center)
                 .padding(.horizontal, 16)
+                .padding(.vertical, large ? 12 : 0)
                 .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.minimumTapSize)
-                .contentShape(Capsule())
+                .contentShape(.rect(cornerRadius: 22))
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
         .accessibilityLabel(title)
     }
 

@@ -2,6 +2,7 @@ import ExpotionDesign
 import SwiftUI
 
 struct MealPopup<Content: View>: View {
+    @Environment(\.expUsesLargeLayout) private var large
     let title: String
     let subtitle: String
     let close: () -> Void
@@ -11,11 +12,7 @@ struct MealPopup<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).expFont(.title2, weight: .semibold)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(subtitle).expFont(.subheadline).foregroundStyle(.secondary)
-                }
+                if !large { heading }
                 Spacer(minLength: 0)
                 let closeButton = ExpIconButton(title: L("Закрыть"), icon: "xmark", size: 44, action: close)
                 if let closeID {
@@ -24,15 +21,31 @@ struct MealPopup<Content: View>: View {
                     closeButton
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 17)
-            Divider()
+            .padding(.horizontal, large ? 16 : 24)
+            .padding(.vertical, large ? 6 : 17)
+            if !large { Divider() }
             ScrollView {
-                content.padding(24).frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
+                VStack(spacing: large ? 16 : 8) {
+                    if large { heading.frame(maxWidth: .infinity, alignment: .leading) }
+                    content
+                }
+                .padding(.horizontal, large ? 16 : 24)
+                .padding(.top, large ? 4 : 24)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
         }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).expFont(.title2, weight: .semibold)
+                .accessibilityAddTraits(.isHeader)
+            Text(subtitle).expFont(.subheadline).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

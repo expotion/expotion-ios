@@ -7,6 +7,7 @@ struct VoiceMealSummary: View {
     let rows: [VoiceRow]
     var pendingItems: [MealBasket.Item] = []
 
+    @Environment(\.expUsesLargeLayout) private var large
     @Environment(RecordDeletionUndo.self) private var deletionUndo
     @State private var entries: [Entry] = []
     @State private var goals: Goals?
@@ -31,11 +32,18 @@ struct VoiceMealSummary: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            let header = large
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(spacing: 8))
+            header {
                 Text(L("Итого за приём пищи"))
-                Spacer(minLength: 0)
+                if !large { Spacer(minLength: 0) }
                 Text(countLabel).monospacedDigit()
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             .expFont(.subheadline)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 16)

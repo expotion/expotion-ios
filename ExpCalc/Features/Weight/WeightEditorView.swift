@@ -10,6 +10,8 @@ struct WeightEditorView: View {
     @State private var model: WeightEditorModel
     @State private var showsCalendar = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.expUsesLargeLayout) private var large
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @FocusState private var focused: Bool
 
     init(weights: any WeightReading & WeightWriting, day: Date, editing: Weight? = nil,
@@ -25,15 +27,21 @@ struct WeightEditorView: View {
         let recordForDate = model.record(expert: isProMode)
         let editing = model.editing
         let saving = model.saving
+        let date = model.date.formatted(.dateTime.day().month(.wide).year().locale(weightLocale))
         return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    let title = DashboardEditorHeading(
+                        title: recordForDate == nil ? L("Добавить вес") : L("Обновить вес"),
+                        subtitle: L("Запись веса")
+                    )
                     HStack(alignment: .top) {
-                        DashboardEditorHeading(title: recordForDate == nil ? L("Добавить вес") : L("Обновить вес"), subtitle: L("Запись веса"))
-                        Spacer()
+                        if !large { title }
+                        Spacer(minLength: 0)
                         ExpIconButton(title: L("Закрыть"), icon: "xmark", color: .primary) { dismiss() }
                             .disabled(saving)
                     }
+                    if large { title }
                     DashboardNumberField(label: L("Вес"), unit: L("кг")) {
                         TextField("0", text: Binding(
                             get: { model.kilograms(expert: isProMode) },
@@ -47,15 +55,20 @@ struct WeightEditorView: View {
                     }
                     VStack(alignment: .leading, spacing: 7) {
                         Text(L("Дата")).expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         Button {
                             focused = false
                             showsCalendar = true
                         } label: {
                             HStack(spacing: 10) {
-                                ExpSymbol("calendar").foregroundStyle(ExpCalcStyle.green)
-                                Text(model.date.formatted(.dateTime.day().month(.wide).year().locale(weightLocale)))
+                                if !large {
+                                    ExpSymbol("calendar").foregroundStyle(ExpCalcStyle.green)
+                                }
+                                Text(date)
                                     .foregroundStyle(.primary)
-                                Spacer()
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 ExpSymbol("chevron.down", size: 12, weight: .semibold)
                                     .foregroundStyle(.secondary)
                             }
@@ -65,12 +78,24 @@ struct WeightEditorView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(saving || editing != nil)
+                        .accessibilityLabel(L("Дата"))
+                        .accessibilityValue(date)
                         .accessibilityIdentifier("weight.openCalendar")
                     }
                     if let editing {
-                        if let time = editing.time { LabeledContent(L("Время замера"), value: time) }
+                        if let time = editing.time {
+                            if large {
+                                VStack(alignment: .leading, spacing: 7) {
+                                    Text(L("Время замера")).expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
+                                    Text(time).expFont(.body).monospacedDigit()
+                                }
+                                .accessibilityElement(children: .combine)
+                            } else {
+                                LabeledContent(L("Время замера"), value: time)
+                            }
+                        }
                     } else if isProMode {
-                        DatePicker(L("Время замера"), selection: $model.time, displayedComponents: .hourAndMinute)
+                        MeasurementDatePicker(L("Время замера"), selection: $model.time, displayedComponents: .hourAndMinute)
                             .accessibilityIdentifier("weight.time")
                             .disabled(saving)
                     }
@@ -93,7 +118,8 @@ struct WeightEditorView: View {
             DiaryCalendarSheet(day: $model.date) { showsCalendar = false }
         }
         .task {
-            focused = true
+            // Leave room for the enlarged heading and allow VoiceOver to announce it first.
+            if !voiceOver && !large { focused = true }
             await model.load(from: weights, expert: isProMode)
         }
         .interactiveDismissDisabled(saving)

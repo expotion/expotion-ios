@@ -33,6 +33,7 @@ public struct ExpIconButton: View {
 
 public struct ExpPrimaryButton: View {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.expUsesLargeLayout) private var large
     let title: String
     var icon: String? = nil
     var iconOnly = false
@@ -48,6 +49,10 @@ public struct ExpPrimaryButton: View {
         self.action = action
     }
 
+    private var buttonShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: diameter / 2, style: .continuous)
+    }
+
     public var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
@@ -56,22 +61,25 @@ public struct ExpPrimaryButton: View {
                 }
                 if !iconOnly {
                     Text(title).expFont(.headline, weight: .semibold)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .foregroundStyle(.white)
             .multilineTextAlignment(.center)
             .padding(.horizontal, iconOnly ? 0 : 16)
+            .padding(.vertical, iconOnly ? 0 : (large ? 12 : 6))
             .frame(
                 minWidth: iconOnly ? diameter : 0,
                 maxWidth: iconOnly ? diameter : .infinity,
                 minHeight: diameter
             )
-            .contentShape(Capsule())
+            .contentShape(buttonShape)
         }
         .buttonStyle(.plain)
         .glassEffect(
             .regular.tint(ExpCalcStyle.green.opacity(isEnabled ? 1 : 0.42)).interactive(isEnabled),
-            in: .capsule
+            in: buttonShape
         )
         .accessibilityLabel(title)
     }

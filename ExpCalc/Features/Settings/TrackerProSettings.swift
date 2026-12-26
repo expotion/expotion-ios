@@ -7,7 +7,7 @@ struct TrackerProSettings: View {
     @Environment(AccountSettings.self) private var account
 
     var body: some View {
-        List {
+        SettingsList(title: L("Функции")) {
             MembershipSection(dismissible: false)
             Section {
                 NavigationLink {
@@ -44,17 +44,12 @@ struct TrackerProSettings: View {
             }
         }
         .listSectionSpacing(16)
-        .navigationTitle(L("Функции"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
     }
 
     private func option(_ title: String, _ symbol: String, _ color: Color, _ id: String,
                         _ key: WritableKeyPath<FeatureAccess, Bool>) -> some View {
-        Toggle(isOn: Binding(get: { features[keyPath: key] }, set: { account.set(key, $0) })) {
-            ProfileSettingRow(title: title, icon: symbol, color: color)
-        }
+        SettingsToggle(title: title, icon: symbol, color: color,
+                       isOn: Binding(get: { features[keyPath: key] }, set: { account.set(key, $0) }))
         .tint(ExpCalcStyle.green)
         .disabled(!features.fullAccess)
         .accessibilityIdentifier("feature." + id)
@@ -70,15 +65,13 @@ private struct WeightSettings: View {
     @Environment(\.featureAccess) private var features
 
     var body: some View {
-        List {
+        SettingsList(title: L("Вес")) {
             Section {
-                Toggle(isOn: Binding(get: { features.weight }, set: { account.set(\.weight, $0) })) {
-                    ProfileSettingRow(title: L("Вес"), icon: "scalemass.fill", color: .indigo)
-                }
+                SettingsToggle(title: L("Вес"), icon: "scalemass.fill", color: .indigo,
+                               isOn: Binding(get: { features.weight }, set: { account.set(\.weight, $0) }))
                 .accessibilityIdentifier("feature.weight")
-                Toggle(isOn: Binding(get: { features.expert }, set: { account.set(\.expert, $0) })) {
-                    ProfileSettingRow(title: L("Замеры по часам"), icon: "clock.fill", color: .blue)
-                }
+                SettingsToggle(title: L("Замеры по часам"), icon: "clock.fill", color: .blue,
+                               isOn: Binding(get: { features.expert }, set: { account.set(\.expert, $0) }))
                 .disabled(!features.weight)
                 .accessibilityIdentifier("feature.timedWeight")
             } footer: {
@@ -92,8 +85,5 @@ private struct WeightSettings: View {
             }
         }
         .tint(ExpCalcStyle.green)
-        .navigationTitle(L("Вес"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
     }
 }

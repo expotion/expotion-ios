@@ -1,3 +1,4 @@
+import ExpotionDesign
 import SwiftUI
 
 enum ConnectionRegion: String, CaseIterable, Sendable {
@@ -27,6 +28,8 @@ enum ConnectionRegion: String, CaseIterable, Sendable {
 struct ConnectionSheet: View {
     @State private var started = Date.now
     @State private var checking = true
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .headline) private var timerWidth: CGFloat = 56
     let close: () -> Void
     let recovered: @MainActor @Sendable () async -> Bool
 
@@ -54,8 +57,11 @@ struct ConnectionSheet: View {
                     .accessibilityHidden(true)
                 Text(L("Обнаружена проблема\nс подключением"))
                     .font(.title2.bold()).padding(.top, 12)
+                    .accessibilityAddTraits(.isHeader)
                 Text(L("Причина может быть в вашем VPN или интернете."))
                     .foregroundStyle(.secondary).padding(.top, 9)
+                // At AX sizes, a pinned status and countdown could cover most of the sheet.
+                if typeSize.isAccessibilitySize { retryButton }
                 VStack(spacing: 0) {
                     if APIClient.usesProductionRoutes {
                         ForEach(ConnectionRegion.allCases, id: \.self) { region in
@@ -72,7 +78,7 @@ struct ConnectionSheet: View {
                 Text(L("Попробуйте отключить VPN или сменить сеть с мобильной на Wi-Fi или наоборот."))
                     .fontWeight(.medium)
                 Text(LocalizedStringKey(L("Если после повторного подключения проблема остаётся, обратитесь в [службу технической поддержки](https://expotion.tech/app_support).")))
-                    .font(.subheadline).foregroundStyle(.secondary).tint(.green).padding(.top, 12)
+                    .font(.subheadline).foregroundStyle(.secondary).tint(ExpCalcStyle.link).padding(.top, 12)
             }
             .font(.callout).multilineTextAlignment(.center)
             .padding(20)
@@ -88,27 +94,17 @@ struct ConnectionSheet: View {
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 4) {
-                Button {
-                    checking = true
-                    started = .now
-                } label: {
-                    HStack(spacing: 6) {
-                        if checking {
-                            Text(L("Подключаемся…"))
-                            Text(timerInterval: started...started.addingTimeInterval(Double(ConnectionCheck.seconds)))
-                                .monospacedDigit().frame(width: 56)
-                        } else {
-                            Text(L("Повторить снова"))
-                        }
-                    }
-                    .font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+                if !typeSize.isAccessibilitySize { retryButton }
+                Button(action: close) {
+                    Text(L("Работать офлайн"))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .padding(.vertical, typeSize.isAccessibilitySize ? 8 : 0)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.glassProminent).tint(.green)
-                .disabled(checking).padding(.top, 8)
-                Button(action: close) { Text(L("Работать офлайн")).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }
-                    .font(.body.weight(.medium)).tint(Color(red: 0, green: 0.48, blue: 0.24))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .accessibilityIdentifier("connection.offline")
+                .font(.body.weight(.medium)).tint(ExpCalcStyle.link)
+                .accessibilityIdentifier("connection.offline")
             }
             .padding(.horizontal, 20)
             .background(Color.white)
@@ -128,27 +124,67 @@ struct ConnectionSheet: View {
         }
     }
 
-    private func row(_ title: String, count: Int) -> some View {
-        HStack(spacing: 12) {
-            Group {
+    private var retryButton: some View {
+        let stack = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 6))
+        return Button {
+            checking = true
+            started = .now
+        } label: {
+            stack {
                 if checking {
-                    ProgressView().controlSize(.small)
+                    Text(L("Подключаемся…"))
+                    Text(timerInterval: started...started.addingTimeInterval(Double(ConnectionCheck.seconds)))
+                        .monospacedDigit().frame(width: timerWidth)
                 } else {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Text(L("Повторить снова"))
                 }
-            }.frame(width: 20)
+            }
+            .font(.headline)
+            .multilineTextAlignment(.center)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 34)
+        }
+        .buttonStyle(.glassProminent).tint(ExpCalcStyle.link)
+        .buttonBorderShape(typeSize >= .xxLarge ? .roundedRectangle(radius: 18) : .capsule)
+        .disabled(checking)
+        .padding(.top, typeSize.isAccessibilitySize ? 16 : 8)
+    }
+
+    private func row(_ title: String, count: Int) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            if !typeSize.isAccessibilitySize { status }
             Text(title).fontWeight(.medium)
-            Spacer()
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             HStack(spacing: 7) {
+                if typeSize.isAccessibilitySize { status }
                 ForEach(0..<count, id: \.self) { _ in
                     Circle().fill(Color.secondary.opacity(checking ? 0.25 : 0.6))
                         .frame(width: 7, height: 7)
                 }
             }
         }
+        .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
         .frame(minHeight: 47)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(checking ? L("Проверка") : L("Нет ответа"))
+    }
+
+    private var status: some View {
+        Group {
+            if checking {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 18)).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 20)
     }
 }

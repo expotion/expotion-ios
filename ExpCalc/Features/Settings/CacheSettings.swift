@@ -5,6 +5,7 @@ struct CacheSettings: View {
     let api: APIClient
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.expUsesLargeLayout) private var large
     @State private var limit: Int?
     @State private var changingLimit = false
     @State private var limitFailed = false
@@ -23,8 +24,48 @@ struct CacheSettings: View {
         )
     }
 
+    private func limitTitle(_ megabytes: Int) -> String {
+        megabytes == 0 ? L("Без ограничений") : L("%lld МБ", megabytes)
+    }
+
+    private var limitPicker: some View {
+        Picker(L("Максимальный размер"), selection: Binding(
+            get: { limit ?? 0 },
+            set: { value in
+                changingLimit = true
+                Task { await updateLimit(value) }
+            }
+        )) {
+            ForEach(limits, id: \.self) { mb in
+                Text(limitTitle(mb)).tag(mb * 1_000_000)
+            }
+        }
+    }
+
+    @ViewBuilder private var limitControl: some View {
+        if large {
+            Menu {
+                limitPicker.pickerStyle(.inline)
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L("Максимальный размер")).foregroundStyle(.primary)
+                    HStack {
+                        Text(limit.map { limitTitle($0 / 1_000_000) } ?? "…")
+                        Spacer(minLength: 0)
+                        ExpSymbol("chevron.up.chevron.down").accessibilityHidden(true)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+                .contentShape(Rectangle())
+            }
+        } else {
+            limitPicker.pickerStyle(.menu)
+        }
+    }
+
     var body: some View {
-        List {
+        SettingsList(title: L("Использование памяти")) {
             Section {
                 VStack(spacing: 6) {
                     ExpSymbol("internaldrive.fill", size: 29, weight: .medium)
@@ -40,26 +81,17 @@ struct CacheSettings: View {
                     Text(L("Кеш продуктов")).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 8)
                 .listRowBackground(Color.clear)
                 .accessibilityElement(children: .combine)
             }
 
             Section {
-                Picker(L("Максимальный размер"), selection: Binding(
-                    get: { limit ?? 0 },
-                    set: { value in
-                        changingLimit = true
-                        Task { await updateLimit(value) }
-                    }
-                )) {
-                    ForEach(limits, id: \.self) { mb in
-                        Text(mb == 0 ? L("Без ограничений") : L("%lld МБ", mb)).tag(mb * 1_000_000)
-                    }
-                }
-                .pickerStyle(.menu)
-                .disabled(limit == nil || changingLimit || clearing)
-                .accessibilityIdentifier("cache.limit")
+                limitControl
+                    .disabled(limit == nil || changingLimit || clearing)
+                    .accessibilityIdentifier("cache.limit")
             } footer: {
                 Text(L("При превышении лимита сначала удаляются старые результаты поиска, затем кешированные продукты из дневника. Записи дневника и изменения, ожидающие синхронизации, сохраняются."))
             }
@@ -67,6 +99,7 @@ struct CacheSettings: View {
             Section {
                 Label(L("Продукты из поиска и дневника"), fixedSymbol: "magnifyingglass")
                     .labelStyle(.titleAndIcon)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button {
                     confirming = true
                 } label: {
@@ -77,6 +110,8 @@ struct CacheSettings: View {
                         } else {
                             Text((bytes ?? 0) > 0 ? L("Очистить кеш · %@", size) : L("Очистить кеш"))
                                 .expFont(.headline)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
                     }
@@ -99,6 +134,7 @@ struct CacheSettings: View {
 
             Section {
                 LabeledContent(L("Ожидают синхронизации"), value: pending.map(String.init) ?? "…")
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("cache.pending")
                 if ConnectionPresenter.shared.isOffline && !ConnectionPresenter.shared.checkingSilently {
                     Button(L("Проверить подключение")) {
@@ -112,11 +148,6 @@ struct CacheSettings: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle(L("Использование памяти"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
         .task(id: scenePhase) {
             if scenePhase == .active { await refresh() }
         }

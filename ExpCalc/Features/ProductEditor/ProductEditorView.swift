@@ -32,11 +32,10 @@ struct ProductEditorView: View {
     let onSaved: (Product) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.expUsesLargeLayout) private var large
     @Environment(AccountSettings.self) private var account
     @State private var requestAI = false
     @State private var model: ProductEditorModel
-    @State private var editorScroll = ScrollPosition()
     @State private var showsBarcodeCamera = false
     @State private var showsBarcodeLookup = false
     @State private var existingProduct: Product?
@@ -144,132 +143,180 @@ struct ProductEditorView: View {
     }
 
     private var editor: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(title).expFont(.title2, weight: .semibold).accessibilityAddTraits(.isHeader)
-                        Text(L("Калорийность и БЖУ на 100 грамм")).expFont(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    FoodIconButton(title: L("Закрыть"), icon: "xmark") { dismiss() }
-                        .disabled(model.saving)
-                }
-                labeledField(L("Название")) {
-                    TextField(L("Название"), text: Binding(
-                        get: { model.form.name },
-                        set: { model.form.name = ProductLimits.limitInput($0, maximumLength: ProductLimits.maxNameLength) }
-                    ), prompt: Text(L("Гречка варёная")))
-                        .textInputAutocapitalization(.sentences)
-                        .focused($focusedField, equals: .name)
-                        .accessibilityIdentifier("newProduct.name")
-                }
-                labeledField(L("Бренд / производитель")) {
-                    TextField(L("Бренд"), text: Binding(
-                        get: { model.form.brand },
-                        set: { model.form.brand = ProductLimits.limitInput($0, maximumLength: ProductLimits.maxBrandLength) }
-                    ), prompt: Text(L("Необязательно")))
-                        .focused($focusedField, equals: .brand)
-                        .accessibilityLabel(L("Бренд"))
-                }
-                if model.form.copyOf == nil {
-                    labeledField(L("Штрихкод")) {
-                        HStack(spacing: 10) {
-                            TextField(L("Штрихкод"), text: $model.form.barcode, prompt: Text(L("Необязательно")))
-                                .keyboardType(.numberPad)
-                                .monospacedDigit()
-                                .focused($focusedField, equals: .barcode)
-                                .accessibilityIdentifier("newProduct.barcode")
-                            if features.barcode {
-                                Button(action: openBarcodeCamera) {
-                                    ExpSymbol("barcode.viewfinder", size: 20)
-                                        .frame(width: 44, height: 44)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(.primary)
-                                .padding(.vertical, -7)
-                                .padding(.trailing, -10)
-                                .disabled(model.saving || model.estimating)
-                                .accessibilityLabel(L("Сканировать штрихкод или упаковку"))
-                                .accessibilityIdentifier("newProduct.scanBarcode")
-                            }
-                        }
-                    }
-                }
-                Button {
-                    guard account.aiSharingAllowed else { requestAI = true; return }
-                    Task { await model.estimate() }
-                } label: {
-                    Group {
-                        if model.estimating { ProgressView(L("AI считает КБЖУ…")) }
-                        else { Label(L("Заполнить через AI"), fixedSymbol: "sparkles") }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 29)
-                }
-                .buttonStyle(.glass)
-                .tint(.primary)
-                .disabled(model.form.cleanName.count < 2 || model.saving || model.estimating || ConnectionPresenter.shared.isOffline)
-
-                .alert(L("Разрешить обработку с помощью ИИ?"), isPresented: $requestAI) {
-                    Button(L("Разрешить")) {
-                        account.setAISharing(true)
-                        Task { await model.estimate() }
-                    }
-                    Button(L("Не разрешать"), role: .cancel) {}
-                } message: { Text(AccountSettings.aiDisclosure) }
-
-                if let estimateNote = model.form.estimateNote { Text(estimateNote).expFont(.footnote).foregroundStyle(.secondary) }
-                VStack(alignment: .leading, spacing: 9) {
-                    Text(L("Пищевая ценность на 100 г"))
-                        .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
-                        .accessibilityAddTraits(.isHeader)
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: dynamicType.isAccessibilitySize ? 1 : 2),
-                        spacing: 10
-                    ) {
-                        ForEach(NutritionInput.allCases) { field in
-                            labeledField(field.title) {
-                                TextField(field.title, text: Binding(
-                                    get: { model.form.nutrition[field] ?? "" },
-                                    set: { model.form.updateNutrition(field, text: $0) }
-                                ), prompt: Text("0"))
-                                .keyboardType(.decimalPad).monospacedDigit()
-                                .focused($focusedField, equals: .nutrition(field))
-                                .accessibilityLabel(field.title)
-                                .disabled(model.estimating || model.saving)
-                            }
-                        }
-                    }
-                    Text(model.form.inferredField.map { L("Рассчитано автоматически: %@", $0.title) }
-                         ?? L("Введи любые три значения, и четвёртое рассчитается автоматически."))
-                        .expFont(.footnote).foregroundStyle(.secondary)
-                    if let validation = model.form.nutritionValidationMessage {
-                        Text(validation).expFont(.footnote).foregroundStyle(.red)
-                    }
-                }
-                ServingEditor(form: $model.form, focusedField: $focusedField)
-                    .disabled(model.saving)
-                if let failure = model.failure { Text(failure).expFont(.footnote).foregroundStyle(.red) }
-                ExpPrimaryButton(title: saveTitle, action: save)
-                .disabled(model.form.draft == nil || model.saving || model.estimating)
-                .accessibilityIdentifier("saveNewProduct")
+        VStack(spacing: 0) {
+            if large {
+                closeButton
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
             }
-            .padding(18)
-        }
-        .scrollPosition($editorScroll)
-        .onScrollGeometryChange(for: CGFloat.self) { $0.visibleRect.height } action: { old, new in
-            if new < old, case .servingName = focusedField {
-                editorScroll.scrollTo(edge: .bottom)
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        heading
+                        identityFields
+                        estimateAction
+                        nutritionFields
+                        ServingEditor(form: $model.form, focusedField: $focusedField)
+                            .disabled(model.saving)
+                        if let failure = model.failure { Text(failure).expFont(.footnote).foregroundStyle(.red) }
+                        ExpPrimaryButton(title: saveTitle, action: save)
+                            .disabled(model.form.draft == nil || model.saving || model.estimating)
+                            .accessibilityIdentifier("saveNewProduct")
+                            .id("product.save")
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, large ? 4 : 18)
+                    .padding(.bottom, 18)
+                }
+                .onScrollGeometryChange(for: CGFloat.self) { $0.visibleRect.height } action: { old, new in
+                    guard new < old else { return }
+                    if large, let focusedField {
+                        reader.scrollTo(focusedField, anchor: .center)
+                    } else if case .servingName = focusedField {
+                        reader.scrollTo("product.save", anchor: .bottom)
+                    }
+                }
+                .onChange(of: model.form.servings.count) { old, new in
+                    guard new > old else { return }
+                    // At AX sizes the save button can be a whole screen below the new serving.
+                    if large, let focusedField { reader.scrollTo(focusedField, anchor: .center) }
+                    else { reader.scrollTo("product.save", anchor: .bottom) }
+                }
             }
-        }
-        .onChange(of: model.form.servings.count) { old, new in
-            if new > old { editorScroll.scrollTo(edge: .bottom) }
         }
         .background(FoodSurface.canvas.ignoresSafeArea())
         .submitLabel(.return)
         .onSubmit(save)
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var closeButton: some View {
+        FoodIconButton(title: L("Закрыть"), icon: "xmark") { dismiss() }
+            .disabled(model.saving)
+            .accessibilityIdentifier("newProduct.close")
+    }
+
+    private var heading: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).expFont(.title2, weight: .semibold).accessibilityAddTraits(.isHeader)
+                Text(L("Калорийность и БЖУ на 100 грамм")).expFont(.subheadline).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if !large {
+                Spacer(minLength: 8)
+                closeButton
+            }
+        }
+    }
+
+    @ViewBuilder private var identityFields: some View {
+        labeledField(L("Название")) {
+            TextField(L("Название"), text: Binding(
+                get: { model.form.name },
+                set: { model.form.name = ProductLimits.limitInput($0, maximumLength: ProductLimits.maxNameLength) }
+            ), prompt: Text(L("Гречка варёная")), axis: large ? .vertical : .horizontal)
+                .textInputAutocapitalization(.sentences)
+                .focused($focusedField, equals: .name)
+                .accessibilityLabel(L("Название"))
+                .accessibilityIdentifier("newProduct.name")
+                .id(EditorField.name)
+        }
+        labeledField(L("Бренд / производитель")) {
+            TextField(L("Бренд"), text: Binding(
+                get: { model.form.brand },
+                set: { model.form.brand = ProductLimits.limitInput($0, maximumLength: ProductLimits.maxBrandLength) }
+            ), prompt: Text(L("Необязательно")), axis: large ? .vertical : .horizontal)
+                .focused($focusedField, equals: .brand)
+                .accessibilityLabel(L("Бренд"))
+                .id(EditorField.brand)
+        }
+        if model.form.copyOf == nil {
+            labeledField(L("Штрихкод")) {
+                HStack(spacing: 10) {
+                    TextField(L("Штрихкод"), text: $model.form.barcode, prompt: Text(L("Необязательно")), axis: large ? .vertical : .horizontal)
+                        .keyboardType(.numberPad)
+                        .monospacedDigit()
+                        .focused($focusedField, equals: .barcode)
+                        .accessibilityLabel(L("Штрихкод"))
+                        .accessibilityIdentifier("newProduct.barcode")
+                        .id(EditorField.barcode)
+                    if features.barcode {
+                        Button(action: openBarcodeCamera) {
+                            ExpSymbol("barcode.viewfinder", size: 20)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.primary)
+                        .padding(.vertical, large ? 0 : -7)
+                        .padding(.trailing, -10)
+                        .disabled(model.saving || model.estimating)
+                        .accessibilityLabel(L("Сканировать штрихкод или упаковку"))
+                        .accessibilityIdentifier("newProduct.scanBarcode")
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var estimateAction: some View {
+        Button {
+            guard account.aiSharingAllowed else { requestAI = true; return }
+            Task { await model.estimate() }
+        } label: {
+            Group {
+                if model.estimating { ProgressView(L("AI считает КБЖУ…")) }
+                else { Label(L("Заполнить через AI"), fixedSymbol: "sparkles") }
+            }
+            .foodActionLabel(minHeight: 29)
+        }
+        .foodSecondaryAction()
+        .tint(.primary)
+        .disabled(model.form.cleanName.count < 2 || model.saving || model.estimating || ConnectionPresenter.shared.isOffline)
+
+        .alert(L("Разрешить обработку с помощью ИИ?"), isPresented: $requestAI) {
+            Button(L("Разрешить")) {
+                account.setAISharing(true)
+                Task { await model.estimate() }
+            }
+            Button(L("Не разрешать"), role: .cancel) {}
+        } message: { Text(AccountSettings.aiDisclosure) }
+
+        if let estimateNote = model.form.estimateNote { Text(estimateNote).expFont(.footnote).foregroundStyle(.secondary) }
+    }
+
+    private var nutritionFields: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(L("Пищевая ценность на 100 г"))
+                .expFont(.subheadline, weight: .medium).foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: large ? 1 : 2),
+                spacing: 10
+            ) {
+                ForEach(NutritionInput.allCases) { field in
+                    labeledField(field.title) {
+                        TextField(field.title, text: Binding(
+                            get: { model.form.nutrition[field] ?? "" },
+                            set: { model.form.updateNutrition(field, text: $0) }
+                        ), prompt: Text("0"))
+                        .keyboardType(.decimalPad).monospacedDigit()
+                        .focused($focusedField, equals: .nutrition(field))
+                        .accessibilityLabel(field.title)
+                        .id(EditorField.nutrition(field))
+                        .disabled(model.estimating || model.saving)
+                    }
+                }
+            }
+            Text(model.form.inferredField.map { L("Рассчитано автоматически: %@", $0.title) }
+                 ?? L("Введи любые три значения, и четвёртое рассчитается автоматически."))
+                .expFont(.footnote).foregroundStyle(.secondary)
+            if let validation = model.form.nutritionValidationMessage {
+                Text(validation).expFont(.footnote).foregroundStyle(.red)
+            }
+        }
     }
 
     private func openBarcodeCamera() {

@@ -9,9 +9,11 @@ struct BarcodeCaptureView: View {
     var resolving = false
     let onLines: ([String]) -> Void
     let ignoredCode: String?
+    var readout: PackageReadout? = nil
 
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var access = CameraAccessModel()
     @State private var scannedCode: String?
     @State private var camera = ScannerControls()
@@ -28,44 +30,17 @@ struct BarcodeCaptureView: View {
                 )
                 .accessibilityHidden(true)
             }
-            cameraMessage
-        }
-        .overlay(alignment: .top) {
-            HStack(spacing: 12) {
-                ExpIconButton(title: L("Назад"), icon: "chevron.left", action: onBack)
-                    .accessibilityIdentifier("barcode.camera.back")
-                Spacer(minLength: 0)
-                Button(action: onManual) {
-                    Label(L("Ручной ввод"), fixedSymbol: "pencil", size: 16)
-                        .expFont(.subheadline, weight: .semibold)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .contentShape(Capsule())
+            VStack(spacing: 0) {
+                cameraHeader
+                // Keep both control bars clear of long camera errors and OCR results.
+                // Only scroll when necessary so the preview still receives focus taps.
+                ViewThatFits(in: .vertical) {
+                    feedback.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { feedback }
+                        .scrollBounceBehavior(.basedOnSize)
                 }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .accessibilityIdentifier("barcode.camera.manual")
-            }
-            .padding(12)
-        }
-        .overlay(alignment: .bottom) {
-            if access.isReady {
-                HStack {
-                    zoomMenu
-                    Spacer()
-                    ExpIconButton(
-                        title: camera.status.torchOn ? L("Выключить фонарик") : L("Включить фонарик"),
-                        icon: camera.status.torchOn ? "bolt.fill" : "bolt.slash"
-                    ) {
-                        camera.worker?.toggleTorch()
-                    }
-                    .disabled(!camera.status.hasTorch)
-                    .opacity(camera.status.hasTorch ? 1 : 0.4)
-                    .accessibilityIdentifier("barcode.camera.torch")
-                }
-                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: readout == nil ? .center : .bottom)
+                if access.isReady { cameraControls }
             }
         }
         .foregroundStyle(.white)
@@ -75,6 +50,60 @@ struct BarcodeCaptureView: View {
             if phase == .active { access.refreshAfterSettings() }
         }
         .task { await access.request() }
+    }
+
+    private var cameraHeader: some View {
+        HStack(alignment: .top, spacing: 8) {
+            ExpIconButton(title: L("Назад"), icon: "chevron.left", action: onBack)
+                .accessibilityIdentifier("barcode.camera.back")
+            Spacer(minLength: 0)
+            Button(action: onManual) {
+                HStack(spacing: 6) {
+                    if !typeSize.isAccessibilitySize {
+                        ExpSymbol("pencil", size: 16).accessibilityHidden(true)
+                    }
+                    Text(L("Ручной ввод"))
+                        .expFont(.subheadline, weight: .semibold)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .frame(minHeight: 44)
+                .contentShape(.rect(cornerRadius: 22))
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+            .accessibilityIdentifier("barcode.camera.manual")
+        }
+        .padding(12)
+    }
+
+    private var cameraControls: some View {
+        HStack {
+            zoomMenu
+            Spacer()
+            ExpIconButton(
+                title: camera.status.torchOn ? L("Выключить фонарик") : L("Включить фонарик"),
+                icon: camera.status.torchOn ? "bolt.fill" : "bolt.slash"
+            ) {
+                camera.worker?.toggleTorch()
+            }
+            .disabled(!camera.status.hasTorch)
+            .opacity(camera.status.hasTorch ? 1 : 0.4)
+            .accessibilityIdentifier("barcode.camera.torch")
+        }
+        .padding(12)
+    }
+
+    private var feedback: some View {
+        VStack(spacing: 12) {
+            cameraMessage
+            readout
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 12)
+        .padding(.bottom, access.isReady ? 0 : 12)
     }
 
     @ViewBuilder private var cameraMessage: some View {
@@ -91,8 +120,7 @@ struct BarcodeCaptureView: View {
                 }
             }
             .expFont(.subheadline)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 60)
+            .fixedSize(horizontal: false, vertical: true)
         } else if resolving {
             BarcodeLoadingIndicator()
         } else if scannedCode != nil {
@@ -126,13 +154,13 @@ struct BarcodeCaptureView: View {
             Text(zoomLabel(camera.status.zoom))
                 .expFont(.subheadline, weight: .semibold)
                 .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
+                .fixedSize()
+                .padding(typeSize.isAccessibilitySize ? 10 : 2)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .glassEffect(.regular.interactive(), in: .capsule)
         .disabled(camera.status.zoomOptions.count < 2)
         .accessibilityLabel(L("Масштаб"))
         .accessibilityValue(zoomLabel(camera.status.zoom))

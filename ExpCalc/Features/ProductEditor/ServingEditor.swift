@@ -4,7 +4,7 @@ import SwiftUI
 struct ServingEditor: View {
     @Binding var form: ProductEditorForm
     @FocusState.Binding var focusedField: ProductEditorView.EditorField?
-    @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.expUsesLargeLayout) private var large
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -22,17 +22,21 @@ struct ServingEditor: View {
                         set: { text in
                             form.updateServingName(id: key, text: text)
                         }
-                    ))
+                    ), axis: large ? .vertical : .horizontal)
                     .focused($focusedField, equals: .servingName(key))
+                    .accessibilityLabel(L("Название порции"))
+                    .id(ProductEditorView.EditorField.servingName(key))
                     .accessibilityIdentifier("newProduct.servingName")
                     .expInputSurface()
                 }
                 HStack(spacing: 8) {
-                    let layout = dynamicType.isAccessibilitySize
+                    let layout = large
                         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                         : AnyLayout(HStackLayout(spacing: 8))
                     layout {
                         Text(field.customName == nil ? title : L("Вес")).expFont(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityHidden(true)
                         HStack(spacing: 6) {
                             TextField(L("Вес"), text: Binding(
                                 get: { form.servings.first { $0.id == key }?.grams ?? "" },
@@ -45,9 +49,10 @@ struct ServingEditor: View {
                                 .monospacedDigit()
                                 .multilineTextAlignment(.trailing)
                                 .focused($focusedField, equals: .serving(key))
+                                .id(ProductEditorView.EditorField.serving(key))
                                 .accessibilityLabel(L("Вес в граммах · %@", title))
                                 .accessibilityIdentifier(field.customName == nil ? "newProduct.serving.\(key)" : "newProduct.customWeight")
-                            Text(L("г")).foregroundStyle(.secondary)
+                            Text(L("г")).foregroundStyle(.secondary).accessibilityHidden(true)
                         }
                         .frame(minWidth: 84)
                     }
@@ -90,9 +95,9 @@ struct ServingEditor: View {
                     }
                 } label: {
                     Label(L("Создать порцию"), fixedSymbol: "plus")
-                        .frame(maxWidth: .infinity, minHeight: 29)
+                        .foodActionLabel(minHeight: 29)
                 }
-                .buttonStyle(.glass)
+                .foodSecondaryAction()
                 .tint(.primary)
                 .menuOrder(.fixed)
                 .accessibilityIdentifier("newProduct.addServing")

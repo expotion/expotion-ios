@@ -6,6 +6,7 @@ struct RecipeEditorView: View {
     private let day: String
     private let onSaved: (Recipe) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.expUsesLargeLayout) private var large
     @State private var model: RecipeEditorModel
     @State private var selection: Selection?
 
@@ -13,6 +14,10 @@ struct RecipeEditorView: View {
         let id = UUID()
         var ingredient: RecipeEditorModel.Ingredient?
         var editing = false
+    }
+
+    private var sectionLayout: AnyLayout {
+        large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout())
     }
 
     init(api: APIClient, day: String = DiaryDay.key(.now), initialName: String = "", onCreated: @escaping (Product) -> Void) {
@@ -37,10 +42,12 @@ struct RecipeEditorView: View {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L("Название блюда")).expFont(.subheadline).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     TextField(L("Рагу из лосося"), text: Binding(
                         get: { model.name },
                         set: model.setName
-                    ))
+                    ), axis: large ? .vertical : .horizontal)
+                    .accessibilityLabel(L("Название блюда"))
                     .accessibilityIdentifier("recipe.name")
                     .expInputSurface()
                 }
@@ -93,9 +100,10 @@ struct RecipeEditorView: View {
 
     private var ingredientsSection: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack {
+            sectionLayout {
                 Text(L("Ингредиенты")).expFont(.subheadline)
-                Spacer()
+                    .accessibilityAddTraits(.isHeader)
+                if !large { Spacer() }
                 Text(L("%@ г сырья", diaryNumber(model.rawWeight))).expFont(.caption)
             }
             .foregroundStyle(.secondary)
@@ -109,9 +117,9 @@ struct RecipeEditorView: View {
             }
             Button { selection = Selection() } label: {
                 Label(model.ingredients.isEmpty ? L("Найти продукт") : L("Добавить ингредиент"), fixedSymbol: "plus")
-                    .frame(maxWidth: .infinity, minHeight: 35)
+                    .foodActionLabel(minHeight: 35)
             }
-            .buttonStyle(.glass)
+            .foodSecondaryAction()
             .tint(.primary)
             .disabled(!model.canAddIngredient)
         }
@@ -119,21 +127,27 @@ struct RecipeEditorView: View {
 
     private var weightSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            sectionLayout {
                 Text(L("Вес готового блюда")).expFont(.subheadline).foregroundStyle(.secondary)
-                Spacer()
+                if !large { Spacer() }
                 if !model.finishedWeight.isEmpty {
-                    Button(L("Взять сумму ингредиентов")) { model.finishedWeight = "" }
-                        .expFont(.caption)
-                        .buttonStyle(.borderless)
-                        .tint(.primary)
+                    Button { model.finishedWeight = "" } label: {
+                        Text(L("Взять сумму ингредиентов"))
+                            .expFont(.caption)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .tint(.primary)
                 }
             }
             HStack {
                 TextField(model.rawWeight > 0 ? diaryNumber(model.rawWeight) : "0", text: $model.finishedWeight)
                     .keyboardType(.decimalPad)
                     .accessibilityLabel(L("Вес готового блюда"))
-                Text(L("г")).foregroundStyle(.secondary)
+                Text(L("г")).foregroundStyle(.secondary).accessibilityHidden(true)
             }
             .expInputSurface()
             Text(L("После готовки вес может измениться из-за воды. Взвесь готовое блюдо для точного расчёта на 100 г."))
@@ -141,11 +155,13 @@ struct RecipeEditorView: View {
         }
     }
 
-    private func nutritionSummary(_ totals: RecipeNutrition, per100g: RecipeNutrition) -> some View {
+    @ViewBuilder private func nutritionSummary(_ totals: RecipeNutrition, per100g: RecipeNutrition) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 10) {
-                nutritionBlock(L("Всё блюдо"), values: totals)
-                nutritionBlock(L("На 100 г"), values: per100g)
+            if !large {
+                HStack(alignment: .top, spacing: 10) {
+                    nutritionBlock(L("Всё блюдо"), values: totals)
+                    nutritionBlock(L("На 100 г"), values: per100g)
+                }
             }
             VStack(spacing: 10) {
                 nutritionBlock(L("Всё блюдо"), values: totals)
@@ -159,11 +175,26 @@ struct RecipeEditorView: View {
             Text(title).expFont(.caption, weight: .semibold).foregroundStyle(.secondary)
             Text(L("%@ ккал", diaryNumber(values.calories, digits: 0...0)))
                 .expFont(.title3, weight: .semibold).monospacedDigit()
-            Text(L("Б %@ · Ж %@ · У %@", diaryNumber(values.protein, digits: 1...1), diaryNumber(values.fat, digits: 1...1), diaryNumber(values.carbs, digits: 1...1)))
-                .expFont(.caption2).foregroundStyle(.secondary)
+            let protein = diaryNumber(values.protein, digits: 1...1)
+            let fat = diaryNumber(values.fat, digits: 1...1)
+            let carbs = diaryNumber(values.carbs, digits: 1...1)
+            if large {
+                VStack(alignment: .leading, spacing: 6) {
+                    FoodValueLine(title: NutritionInput.protein.title, value: protein)
+                    FoodValueLine(title: NutritionInput.fat.title, value: fat)
+                    FoodValueLine(title: NutritionInput.carbs.title, value: carbs)
+                }
+                .expFont(.caption)
+            } else {
+                Text(L("Б %@ · Ж %@ · У %@", protein, fat, carbs))
+                    .expFont(.caption2).foregroundStyle(.secondary)
+                    .accessibilityLabel([NutritionInput.protein.title, protein, NutritionInput.fat.title, fat,
+                                         NutritionInput.carbs.title, carbs].joined(separator: ", "))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .mealCard()
+        .accessibilityElement(children: .combine)
     }
 
     private func save() async {

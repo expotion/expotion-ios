@@ -2,6 +2,8 @@ import SwiftUI
 
 public struct ExpCountdownRing: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var diameter: CGFloat { max(32, ceil(ExpTextStyle.caption2.size(at: typeSize) * 1.65 + 8)) }
     let deadline: Date
     let interval: TimeInterval
 
@@ -25,7 +27,7 @@ public struct ExpCountdownRing: View {
                     .expFont(.caption2, weight: .semibold)
                     .monospacedDigit()
             }
-            .frame(width: 32, height: 32)
+            .frame(width: diameter, height: diameter)
             .accessibilityHidden(true)
         }
     }

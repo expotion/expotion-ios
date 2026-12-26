@@ -8,28 +8,30 @@ struct TrackerActivitySettings: View {
     let surfaces: NutritionSurfaces
 
     var body: some View {
-        List {
+        SettingsList(title: L("Эфир активности")) {
             Section {
-                Toggle(isOn: $isEnabled) {
-                    ProfileSettingRow(title: L("Постоянный эфир"), icon: "waveform.path", color: .pink)
-                }
+                SettingsToggle(title: L("Постоянный эфир"), icon: "waveform.path", color: .pink, isOn: $isEnabled)
                 .tint(ExpCalcStyle.green)
                 .accessibilityIdentifier("profile.nutritionActivity")
                 if !isEnabled {
                     Button(action: surfaces.activateNow) {
                         HStack {
                             Text(L("Активировать сейчас"))
-                            Spacer()
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
                             if surfaces.starting {
                                 ProgressView()
                             } else if surfaces.activityID != nil {
                                 Image(systemName: "checkmark.circle.fill")
+                                    .accessibilityHidden(true)
                             }
                         }
                         .contentShape(Rectangle())
                     }
                     .tint(ExpCalcStyle.green)
                     .disabled(surfaces.starting || surfaces.activityID != nil)
+                    .accessibilityValue(surfaces.activityID == nil ? "" : L("Вкл."))
                     .accessibilityIdentifier("profile.activateActivity")
                 }
             } footer: {
@@ -49,6 +51,7 @@ struct TrackerActivitySettings: View {
                         detail: showsRoutine ? L("Калории и рутина") : L("Калории и БЖУ")
                     )
                 }
+                .accessibilityIdentifier("activity.layout")
                 NavigationLink {
                     TrackerLockScreenWidgets()
                 } label: {
@@ -57,13 +60,9 @@ struct TrackerActivitySettings: View {
                         detail: L("Добавляются на экран блокировки через iOS.")
                     )
                 }
+                .accessibilityIdentifier("activity.widgets")
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle(L("Эфир активности"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
     }
 }
 
@@ -71,7 +70,7 @@ private struct TrackerActivityLayoutSettings: View {
     let showsRoutine: Bool
 
     var body: some View {
-        List {
+        SettingsList(title: L("Содержимое эфира")) {
             Section(L("Текущий макет")) {
                 SettingsDetail(
                     title: L("Калории"), icon: "chart.pie",
@@ -90,16 +89,12 @@ private struct TrackerActivityLayoutSettings: View {
                 )
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle(L("Содержимое эфира"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
     }
 }
 
 private struct TrackerLockScreenWidgets: View {
     var body: some View {
-        List {
+        SettingsList(title: L("Виджеты")) {
             Section {
                 Text(L("Удерживай экран блокировки, выбери «Настроить», затем нажми на область виджетов."))
                     .foregroundStyle(.secondary)
@@ -113,9 +108,5 @@ private struct TrackerLockScreenWidgets: View {
                 SettingsDetail(title: L("Штрихкод"), icon: "barcode.viewfinder", detail: L("Быстрый переход к камере сканера."))
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle(L("Виджеты"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
     }
 }

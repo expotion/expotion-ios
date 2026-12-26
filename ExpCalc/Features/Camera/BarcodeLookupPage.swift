@@ -3,6 +3,7 @@ import SwiftUI
 
 struct BarcodeLookupPage: View {
     @Environment(\.featureAccess) private var features
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let resolver: any BarcodeResolving
     let onBack: () -> Void
     let onSelect: (Product) -> Void
@@ -33,13 +34,28 @@ struct BarcodeLookupPage: View {
         @Bindable var model = model
         let request = model.request
         ScrollView {
-            result(for: request)
-                .padding(.horizontal, 18)
+            VStack(spacing: 12) {
+                if typeSize.isAccessibilitySize {
+                    Text(L("Поиск по штрихкоду"))
+                        .expFont(.title2, weight: .semibold)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader)
+                    // The single-line editing field can only show part of a 14-digit code.
+                    if let code = request.code {
+                        Text(verbatim: code)
+                            .expFont(.body)
+                            .monospacedDigit()
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityHidden(true)
+                    }
+                }
+                result(for: request)
+            }
+            .padding(.horizontal, 18)
         }
         .scrollDismissesKeyboard(.interactively)
-        .contentMargins(.bottom, ExpCalcStyle.composerScrollInset, for: .scrollContent)
         .safeAreaInset(edge: .top, spacing: 8) {
-            FoodPageHeader(title: L("Поиск по штрихкоду")) {
+            FoodPageHeader(title: typeSize.isAccessibilitySize ? nil : L("Поиск по штрихкоду")) {
                 FoodIconButton(title: L("Назад"), icon: "chevron.left") {
                     focused = false
                     model.selectingRequest = nil
@@ -48,7 +64,7 @@ struct BarcodeLookupPage: View {
                 .accessibilityIdentifier("barcode.lookup.back")
             }
         }
-        .overlay(alignment: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             TrackerComposer(
                 identifierPrefix: "barcode.lookup",
                 fadesAtKeyboard: focused,
@@ -64,6 +80,8 @@ struct BarcodeLookupPage: View {
                     .monospacedDigit()
                     .focused($focused)
                     .padding(.vertical, 8)
+                    .accessibilityLabel(L("Штрихкод"))
+                    .speechSpellsOutCharacters()
                     .accessibilityIdentifier("barcode-input")
             }
             .disabled(model.selectingRequest != nil)
@@ -120,12 +138,10 @@ struct BarcodeLookupPage: View {
                             message(L("Проверьте подключение и повторите поиск."))
                         }
                         if features.products {
-                            Button(L("Использовать штрихкод")) {
+                            lookupAction(L("Использовать штрихкод")) {
                                 focused = false
                                 onMissing(code)
                             }
-                            .buttonStyle(.glass)
-                            .tint(.primary)
                             .accessibilityIdentifier("barcode.lookup.useCode")
                         }
                     }
@@ -133,9 +149,7 @@ struct BarcodeLookupPage: View {
                 case .failed:
                     VStack(spacing: 12) {
                         message(L("Не удалось проверить штрихкод"))
-                        Button(L("Повторить поиск")) { model.retry() }
-                            .buttonStyle(.glass)
-                            .tint(.primary)
+                        lookupAction(L("Повторить поиск")) { model.retry() }
                     }
                     .padding(.vertical, 32)
                 }
@@ -148,6 +162,20 @@ struct BarcodeLookupPage: View {
             message(L("Введите от 8 до 14 цифр штрихкода"))
                 .padding(.vertical, 45)
         }
+    }
+
+    private func lookupAction(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
+                .contentShape(.rect(cornerRadius: 22))
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
     }
 
     private func message(_ title: String) -> some View {

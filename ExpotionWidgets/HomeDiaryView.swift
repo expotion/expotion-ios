@@ -3,6 +3,8 @@ import WidgetKit
 
 struct HomeDiaryView: View {
     let entry: HomeEntry
+    @Environment(\.dynamicTypeSize) private var size
+    private var large: Bool { size >= .xxLarge }
     private var data: HomeData { entry.data }
     private var tall: Bool { entry.tall }
     private var nutrition: NutritionSnapshot { entry.nutrition }
@@ -22,31 +24,32 @@ struct HomeDiaryView: View {
     private var diary: some View {
         GeometryReader { geo in
             let scale = min(geo.size.width / 350, geo.size.height / (tall ? 535 : 350))
-            let gap = (tall ? 11 : 7) * scale
+            let gap = (large ? 3 : (tall ? 11 : 7)) * scale
             VStack(spacing: gap) {
                 if tall {
                     HStack {
-                        Text(L("Сегодня")).font(.system(size: 19, weight: .bold))
+                        Text(L("Сегодня")).widgetFont(19, upTo: 23, weight: .bold)
                         Spacer()
                         if nutrition.calorieGoal > 0 {
                             Text(entry.calorieBalance)
                                 .foregroundStyle(.secondary)
                         }
-                    }.frame(height: 22 * scale)
+                    }.frame(height: large ? 30 : 22 * scale)
                 }
-                WidgetStats(nutrition: nutrition, tall: tall, scale: scale).frame(height: (tall ? 96 : 82) * scale)
-                selector.frame(height: 32 * scale)
+                WidgetStats(nutrition: nutrition, tall: tall, scale: scale)
+                    .frame(height: max(large ? 82 : 0, (tall ? 96 : 82) * scale))
+                selector.frame(height: large ? 40 : 32 * scale)
                 center(scale)
                 if tall || entry.footer == .week {
                     HomeWeekChart(date: entry.date, week: data.week).frame(height: (tall ? 76 : 61) * scale)
                 }
                 if entry.footer != .week {
-                    HomeFooterView(entry: entry).frame(height: (tall ? 45 : 40) * scale)
+                    HomeFooterView(entry: entry).frame(height: large ? 44 : (tall ? 45 : 40) * scale)
                 }
             }
-            .padding(16 * scale)
-            .font(.system(size: 13, weight: .medium))
-            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+            .padding((large ? 10 : 16) * scale)
+            .widgetFont(13, upTo: 18, weight: .medium)
+            .monospacedDigit().lineLimit(1)
             .buttonStyle(.plain)
         }
     }
@@ -55,8 +58,11 @@ struct HomeDiaryView: View {
         HStack(spacing: 0) {
             ForEach(entry.tabs, id: \.self) { tab in
                 Button(intent: ChooseHomePage(tab, key: entry.key)) {
-                    Text(tab.label)
-                        .font(.system(size: 13, weight: entry.page == tab ? .semibold : .medium))
+                    ViewThatFits(in: .horizontal) {
+                        Text(tab.label).fixedSize()
+                        Image(systemName: tab == .meals ? "fork.knife" : (tab == .weight ? "scalemass" : "checklist"))
+                    }
+                        .widgetFont(13, upTo: 18, weight: entry.page == tab ? .semibold : .medium)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
                             if entry.page == tab {
@@ -66,6 +72,7 @@ struct HomeDiaryView: View {
                         }
                         .contentShape(Rectangle())
                 }
+                .accessibilityLabel(tab.label)
                 .accessibilityAddTraits(entry.page == tab ? .isSelected : [])
             }
         }
@@ -91,10 +98,10 @@ struct HomeDiaryView: View {
             }
             Divider()
             VStack(spacing: 12) {
-                selector.frame(height: 34)
+                selector.frame(height: large ? 44 : 34)
                 center(1)
             }
-        }.padding(18).font(.system(size: 14, weight: .medium))
-            .buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.75)
+        }.padding(18).widgetFont(14, upTo: 19, weight: .medium)
+            .buttonStyle(.plain).lineLimit(1)
     }
 }

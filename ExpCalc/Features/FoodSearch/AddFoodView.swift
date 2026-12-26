@@ -40,6 +40,9 @@ struct AddFoodView: View {
     @Environment(AccountSettings.self) private var account
     @Environment(\.dismiss) private var dismiss
     @Environment(\.featureAccess) private var features
+    @Environment(\.expUsesLargeLayout) private var large
+    @Environment(\.expWindowWidth) private var windowWidth
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @FocusState private var searching: Bool
     @State private var model: FoodSearchModel
     @State private var navigation: FoodSearchCoordinator
@@ -247,7 +250,7 @@ struct AddFoodView: View {
                 navigation.sheet = nil
                 onSaved()
             }
-            .presentationDetents([.height(FoodSearchLayout.weightEditorHeight(expert: features.expert)), .large])
+            .presentationDetents(large ? [.large] : [.height(FoodSearchLayout.weightEditorHeight(expert: features.expert)), .large])
         case nil:
             EmptyView()
         }
@@ -296,8 +299,54 @@ struct AddFoodView: View {
     }
 
     private var searchPage: some View {
-        @Bindable var model = model
-        return VStack(spacing: 8) {
+        VStack(spacing: 8) {
+            if !large { searchHeader }
+            FoodSearchResults(
+                api: api,
+                model: model,
+                navigation: navigation,
+                searching: $searching,
+                collecting: collecting,
+                excludingProductID: excludingProductID,
+                resolving: scanner.resolving,
+                choose: { choose($0) },
+                onQuickAdd: { product, grams in
+                    basket.add(product, grams: grams)
+                    returnToSearch()
+                }
+            ) {
+                if large { searchHeader }
+            }
+            .scrollBounceBehavior(.always)
+            .contentMargins(.bottom, 12, for: .scrollContent)
+        }
+        .frame(maxWidth: FoodSearchLayout.maximumWidth)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            TrackerComposer(
+                identifierPrefix: searchPrefix,
+                fadesAtKeyboard: searching,
+                showsQuickActions: trackerSearch != nil,
+                createProduct: productSearch != nil && features.products ? { perform(.product) } : nil,
+                opensMenuOnEntry: trackerSearch?.opensMenu == true,
+                select: selectSearchAction
+            ) {
+                searchField.padding(.vertical, 8)
+            }
+            .disabled(scanner.resolving)
+        }
+        .frame(maxWidth: .infinity)
+        .background(ExpCalcStyle.canvas.ignoresSafeArea())
+        .task {
+            guard navigation.focusOnEntry else { return }
+            navigation.focusOnEntry = false
+            guard !voiceOver else { return }
+            await Task.yield()
+            searching = true
+        }
+    }
+
+    private var searchHeader: some View {
+        VStack(spacing: 8) {
             if productSearch != nil {
                 FoodPageHeader(title: L("Поиск продуктов")) {
                     FoodIconButton(title: L("Закрыть"), icon: "xmark", action: close)
@@ -305,12 +354,10 @@ struct AddFoodView: View {
                 }
                 .padding(.top, 8)
                 if features.products || (productSearch == .voice && features.recipes) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { creationActions }
-                        VStack(spacing: 8) { creationActions }
-                    }
-                    .padding(.horizontal, 18)
-                    .disabled(scanner.resolving)
+                    let layout = large ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                    layout { creationActions }
+                        .padding(.horizontal, 18)
+                        .disabled(scanner.resolving)
                 }
             } else if collecting {
                 MealSearchHeader(count: basket.items.count, calories: basket.calorieTotal, meal: $meal, saving: basket.saving,
@@ -319,28 +366,53 @@ struct AddFoodView: View {
                     navigation.quickID = nil
                     navigation.sheet = .basket
                 }, finish: finishMeal, perform: perform)
-                HStack(spacing: 8) {
+                let layout = large
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                layout {
                     Text(term.isEmpty ? (model.onlyMine ? L("Мои продукты и блюда") : L("История продуктов")) : L("Поиск"))
                         .expFont(.caption, weight: .medium)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("food.resultsHeading")
-                    Spacer(minLength: 0)
+                    if !large { Spacer(minLength: 0) }
                     if features.advancedSearch {
-                        Picker(L("Автор"), selection: $model.onlyMine) {
-                            Text(L("Все")).tag(false)
-                            Text(L("Мои")).tag(true)
+                        if large {
+                            Menu {
+                                authorPicker
+                            } label: {
+                                HStack {
+                                    Text(model.onlyMine ? L("Мои") : L("Все"))
+                                        .expFont(.subheadline, weight: .medium)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    ExpSymbol("chevron.up.chevron.down", size: 14, weight: .semibold)
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .frame(minHeight: 44)
+                                .contentShape(Capsule())
+                            }
+                            .tint(.primary)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .accessibilityLabel(L("Автор"))
+                            .accessibilityValue(model.onlyMine ? L("Мои") : L("Все"))
+                            .accessibilityIdentifier("food.onlyMine")
+                        } else {
+                            authorPicker
+                                .labelsHidden()
+                                .pickerStyle(.segmented)
+                                .controlSize(.mini)
+                                .frame(width: 126)
+                                .accessibilityIdentifier("food.onlyMine")
                         }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                        .controlSize(.mini)
-                        .frame(width: 126)
-                        .accessibilityIdentifier("food.onlyMine")
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 3)
             } else {
-                FoodPageHeader(title: navigation.hasScrolledSearch ? nil : L("Поиск продуктов")) {
+                FoodPageHeader(title: !large && navigation.hasScrolledSearch ? nil : L("Поиск продуктов")) {
                     if features.products {
                         FoodIconButton(title: L("Новый продукт"), icon: "plus") {
                             searching = false
@@ -355,45 +427,15 @@ struct AddFoodView: View {
                         .accessibilityIdentifier("food.close")
                 }
             }
-            FoodSearchResults(
-                api: api,
-                model: model,
-                navigation: navigation,
-                searching: $searching,
-                collecting: collecting,
-                excludingProductID: excludingProductID,
-                resolving: scanner.resolving,
-                choose: { choose($0) },
-                onQuickAdd: { product, grams in
-                    basket.add(product, grams: grams)
-                    returnToSearch()
-                }
-            )
-            .scrollBounceBehavior(.always)
-            .contentMargins(.bottom, ExpCalcStyle.composerScrollInset, for: .scrollContent)
         }
-            .frame(maxWidth: FoodSearchLayout.maximumWidth)
-            .overlay(alignment: .bottom) {
-                TrackerComposer(
-                    identifierPrefix: searchPrefix,
-                    fadesAtKeyboard: searching,
-                    showsQuickActions: trackerSearch != nil,
-                    createProduct: productSearch != nil && features.products ? { perform(.product) } : nil,
-                    opensMenuOnEntry: trackerSearch?.opensMenu == true,
-                    select: selectSearchAction
-                ) {
-                    searchField.padding(.vertical, 8)
-                }
-                .disabled(scanner.resolving)
-            }
-            .frame(maxWidth: .infinity)
-            .background(ExpCalcStyle.canvas.ignoresSafeArea())
-            .task {
-                guard navigation.focusOnEntry else { return }
-                navigation.focusOnEntry = false
-                await Task.yield()
-                searching = true
-            }
+    }
+
+    private var authorPicker: some View {
+        @Bindable var model = model
+        return Picker(L("Автор"), selection: $model.onlyMine) {
+            Text(L("Все")).tag(false)
+            Text(L("Мои")).tag(true)
+        }
     }
 
     @ViewBuilder
@@ -414,15 +456,17 @@ struct AddFoodView: View {
                 ExpSymbol(action.symbol, size: 17, weight: .medium)
                 Text(title)
                     .expFont(.footnote)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.center)
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, large ? 14 : 6)
+            .padding(.vertical, large ? 10 : 4)
             .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.minimumTapSize)
-            .contentShape(Capsule())
+            .contentShape(.rect(cornerRadius: ExpCalcStyle.mediumCardRadius))
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: large ? ExpCalcStyle.mediumCardRadius : 22))
+        .accessibilityLabel(title)
     }
 
     private func perform(_ action: MealSearchAction) {
@@ -449,7 +493,7 @@ struct AddFoodView: View {
         navigation.returnToSearch()
         Task { @MainActor in
             await Task.yield()
-            if navigation.sheet == nil && navigation.path.isEmpty { searching = true }
+            if !voiceOver && navigation.sheet == nil && navigation.path.isEmpty { searching = true }
         }
     }
 
@@ -490,7 +534,7 @@ struct AddFoodView: View {
     }
 
     private var searchField: some View {
-        TextField(L("Поиск продукта"), text: Binding(
+        TextField(large || windowWidth <= 375 ? L("Поиск") : L("Поиск продукта"), text: Binding(
             get: { model.query },
             set: { value in
                 if value != model.query { navigation.editedSearch = true }
@@ -500,6 +544,7 @@ struct AddFoodView: View {
             .expFont(.body)
             .submitLabel(.search)
             .focused($searching)
+            .accessibilityLabel(L("Поиск продукта"))
             .accessibilityIdentifier(productSearch != nil ? "\(searchPrefix).foodSearch" : "foodSearch")
     }
 

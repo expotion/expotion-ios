@@ -7,17 +7,31 @@ enum TrackerQuickAction {
 
 struct TrackerQuickActionMenu: View {
     @Environment(\.featureAccess) private var features
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.expUsesLargeLayout) private var large
+    @Environment(\.dismiss) private var dismiss
     let select: (TrackerQuickAction) -> Void
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            actionRows
+        if large {
             ScrollView {
+                HStack(spacing: 12) {
+                    Text(L("Действия")).expFont(.title2, weight: .semibold)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    ExpIconButton(title: L("Закрыть"), icon: "xmark") { dismiss() }
+                }
+                .padding([.top, .horizontal], 20)
                 actionRows
             }
+            .frame(idealWidth: 360, idealHeight: 540)
+        } else {
+            ViewThatFits(in: .vertical) {
+                actionRows
+                ScrollView { actionRows }
+            }
+            .frame(width: 258)
         }
-        .frame(width: typeSize.isAccessibilitySize ? 280 : 258)
     }
 
     private var actionRows: some View {
@@ -55,5 +69,6 @@ struct TrackerQuickActionMenu: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 }

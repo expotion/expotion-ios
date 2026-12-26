@@ -31,6 +31,7 @@ struct QuickPortion: View {
     let api: APIClient
     let onAdd: (Double) -> Void
     @State private var draft: QuickPortionDraft
+    @Environment(\.expUsesLargeLayout) private var large
 
     init(product: Product, api: APIClient, portion: SearchPortion?, onAdd: @escaping (Double) -> Void) {
         self.product = product
@@ -40,9 +41,10 @@ struct QuickPortion: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: large ? .top : .center, spacing: 10) {
             QuickPortionField(product: product, api: api, draft: $draft, onConfirm: onAdd)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, large ? 8 : 12)
+                .padding(.vertical, large ? 6 : 0)
                 .background(Color.primary.opacity(0.055), in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
             ExpPrimaryButton(title: L("Добавить в список"), icon: "checkmark", iconOnly: true, diameter: 44) {
                 if let grams = draft.grams { onAdd(grams) }
@@ -60,7 +62,9 @@ struct QuickPortionField: View {
     var onConfirm: ((Double) -> Void)?
     @State private var details: Product?
     @FocusState private var focused: Bool
-    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.expUsesLargeLayout) private var large
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @AccessibilityFocusState(for: .voiceOver) private var amountFocused: Bool
 
     private var options: [ProductServing] {
         let defaults = [product.defaultServing, details?.defaultServing].compactMap { $0 }
@@ -73,31 +77,39 @@ struct QuickPortionField: View {
     }
 
     var body: some View {
-        let layout = textSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+        let units = options
+        let label = draft.selected == nil ? L("Граммы") : L("Количество")
+        let layout = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 8))
         VStack(alignment: .leading, spacing: 0) {
             layout {
-                TextField(draft.selected == nil ? L("Граммы") : L("Количество"), text: $draft.input)
+                TextField(label, text: $draft.input, prompt: Text(large ? "0" : label))
                     .keyboardType(.decimalPad)
                     .focused($focused)
                     .expFont(.body, weight: .medium)
                     .monospacedDigit()
-                    .frame(minWidth: 68, minHeight: 44)
+                    .frame(minWidth: 68, maxWidth: .infinity, minHeight: 44)
+                    .accessibilityLabel(label)
+                    .accessibilityFocused($amountFocused)
                     .accessibilityIdentifier("food.quick.amount")
                     .onSubmit {
                         focused = false
                         if let grams = draft.grams { onConfirm?(grams) }
                     }
-                let units = options
                 if units.isEmpty {
-                    Text(L("г")).foregroundStyle(.secondary)
+                    Text(large ? label : L("г"))
+                        .expFont(large ? .caption : .body)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)
                 } else {
                     unitMenu(units)
                 }
             }
             if let pending = draft.pending, draft.input.isEmpty {
                 Text(pending.hint).expFont(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .onChange(of: draft.input) { if !draft.input.isEmpty { draft.pending = nil } }
@@ -105,7 +117,9 @@ struct QuickPortionField: View {
             await Task.yield()
             guard !Task.isCancelled else { return }
             details = nil
-            if onConfirm != nil { focused = true }
+            if onConfirm != nil {
+                if voiceOver { amountFocused = true } else { focused = true }
+            }
             guard product.externalSource == "yazio", product.servings?.isEmpty != false,
                   let hydrated = try? await api.productRepository.productServingDetails(id: product.id),
                   !Task.isCancelled else { return }
@@ -126,13 +140,14 @@ struct QuickPortionField: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(draft.selected?.unitLabel ?? L("г"))
-                    .lineLimit(textSize.isAccessibilitySize ? nil : 2)
-                    .minimumScaleFactor(0.85)
+                Text(draft.selected?.unitLabel ?? (large ? L("Граммы") : L("г")))
+                    .multilineTextAlignment(large ? .leading : .trailing)
+                    .fixedSize(horizontal: false, vertical: true)
                 ExpSymbol("chevron.up.chevron.down", size: 11, weight: .semibold)
             }
             .expFont(.subheadline, weight: .medium)
-            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+            .frame(minWidth: 44, maxWidth: large ? .infinity : nil, minHeight: 44,
+                   alignment: large ? .leading : .trailing)
             .contentShape(Rectangle())
         }
         .tint(.primary)

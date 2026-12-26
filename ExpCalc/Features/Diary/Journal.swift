@@ -33,6 +33,8 @@ private struct TrackerContent: View {
     #endif
 
     @Environment(\.featureAccess) private var features
+    @Environment(\.expUsesLargeLayout) private var large
+    @State private var composerHeight: CGFloat = 0
     private var isProMode: Bool { features.expert && features.fullAccess }
     private var usesQuickMenu: Bool { features.usesQuickMenu }
     private var visibleTabs: [TrackerTab] { TrackerTab.allCases.filter { $0.isVisible(in: features) } }
@@ -90,7 +92,7 @@ private struct TrackerContent: View {
                     onSaved: refresh
                 )
                 .id(search.shortcutID)
-                .recordDeletionUndoBanner(bottomPadding: ExpCalcStyle.composerScrollInset)
+                .recordDeletionUndoBanner(bottomPadding: composerInset)
                 .background {
                     if !navigation.isEntryScannerVisible { ExpCalcStyle.canvas.ignoresSafeArea() }
                 }
@@ -163,7 +165,7 @@ private struct TrackerContent: View {
                     if case .voice = route {
                         popup(route)
                     } else {
-                        popup(route).presentationDetents(route.detents(expert: isProMode))
+                        popup(route).presentationDetents(large ? [.large] : route.detents(expert: isProMode))
                     }
                 }
                 .presentationCornerRadius(28)
@@ -237,22 +239,35 @@ private struct TrackerContent: View {
             if usesQuickMenu && navigation.showsComposer {
                 TrackerComposer(select: { navigation.selectAction($0, day: model.day, features: features) }) {
                     Button { navigation.openSearch() } label: {
-                        Text(L("Поиск продукта"))
+                        ViewThatFits(in: .horizontal) {
+                            if !large {
+                                Text(L("Поиск продукта")).fixedSize()
+                            }
+                            Text(L("Поиск"))
+                        }
                             .expFont(.body)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, minHeight: ExpCalcStyle.searchControlSize, alignment: .leading)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(L("Поиск продукта"))
                     .accessibilityIdentifier("tracker.search")
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
+                    composerHeight = $0
                 }
             }
         }
     }
 
     private var tabBarVisibility: Visibility { usesQuickMenu ? .hidden : .visible }
-    private var undoBottomPadding: CGFloat { usesQuickMenu ? ExpCalcStyle.composerScrollInset : 8 }
-    private var contentInset: CGFloat { usesQuickMenu ? ExpCalcStyle.composerScrollInset : 0 }
+    // At large sizes the quick actions can move to a second line.
+    private var composerInset: CGFloat {
+        max(ExpCalcStyle.composerScrollInset, composerHeight + 8)
+    }
+    private var undoBottomPadding: CGFloat { usesQuickMenu ? composerInset : 8 }
+    private var contentInset: CGFloat { usesQuickMenu ? composerInset : 0 }
 
     private var tabControl: some View {
         HStack(spacing: 2) {
@@ -271,6 +286,9 @@ private struct TrackerContent: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tab.title)
+                .accessibilityShowsLargeContentViewer {
+                    Label(tab.title, systemImage: tab.icon)
+                }
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .accessibilityIdentifier("tracker.tab.\(tab.rawValue)")
             }

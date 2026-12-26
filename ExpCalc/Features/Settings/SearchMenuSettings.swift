@@ -4,12 +4,12 @@ import SwiftUI
 struct SearchMenuSettings: View {
     @Environment(AccountSettings.self) private var account
     @Environment(\.featureAccess) private var features
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.expUsesLargeLayout) private var large
 
     var body: some View {
-        List {
+        SettingsList(title: L("Поиск и меню")) {
             Section {
-                let layout = typeSize.isAccessibilitySize
+                let layout = large
                     ? AnyLayout(VStackLayout(spacing: 24))
                     : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
                 layout {
@@ -33,10 +33,6 @@ struct SearchMenuSettings: View {
             }
         }
         .listSectionSpacing(16)
-        .navigationTitle(L("Поиск и меню"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
     }
 
     private func choice(_ title: String, quick: Bool) -> some View {
@@ -49,9 +45,11 @@ struct SearchMenuSettings: View {
                 Text(title)
                     .expFont(.subheadline, weight: .medium)
                     .foregroundStyle(selected ? Color.white : .primary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(selected ? Color.blue : .clear, in: Capsule())
+                    .background(selected ? Color.blue : .clear, in: .rect(cornerRadius: large ? 18 : 24))
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())

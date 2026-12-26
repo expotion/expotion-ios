@@ -5,13 +5,14 @@ struct DiaryDateHeader: View {
     let day: Date
     @Binding var showCalendar: Bool
     let move: (Int) -> Void
-    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.expUsesLargeLayout) private var large
     @ScaledMetric(relativeTo: .caption) private var dateTextHeight: CGFloat = 22
-    private var dateControlHeight: CGFloat { max(ExpCalcStyle.dayControlSize, dateTextHeight) }
+    private var buttonDiameter: CGFloat { large ? ExpCalcStyle.minimumTapSize : ExpCalcStyle.dayControlSize }
+    private var dateControlHeight: CGFloat { max(buttonDiameter, dateTextHeight) }
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
 
     var body: some View {
-        let dateLayout = textSize.isAccessibilitySize
+        let dateLayout = large
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 6))
         dateLayout {
@@ -19,6 +20,7 @@ struct DiaryDateHeader: View {
                 if !isToday {
                     Text(day.formatted(.dateTime.weekday(.wide).locale(Locale.current)))
                         .expFont(.caption, weight: .semibold).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 ViewThatFits(in: .horizontal) {
                     Text(day, format: .dateTime.day().month(.wide).locale(Locale.current))
@@ -26,11 +28,14 @@ struct DiaryDateHeader: View {
                     Text(day, format: .dateTime.day().month(.abbreviated).locale(Locale.current))
                 }
                 .expFont(.title3, weight: .semibold)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(day.formatted(date: .long, time: .omitted))
+                .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("diary.day")
             }
-            if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
+            if !large { Spacer(minLength: 0) }
             HStack(spacing: 6) {
-                ExpIconButton(title: L("Предыдущий день"), icon: "chevron.left", size: ExpCalcStyle.dayControlSize) { move(-1) }
+                ExpIconButton(title: L("Предыдущий день"), icon: "chevron.left", size: buttonDiameter) { move(-1) }
                 Button { showCalendar = true } label: {
                     ViewThatFits(in: .horizontal) {
                         Label(isToday ? L("Сегодня") : L("Дата"), fixedSymbol: "calendar", size: 14)
@@ -38,15 +43,17 @@ struct DiaryDateHeader: View {
                         ExpSymbol("calendar", size: 14)
                     }
                     .padding(.horizontal, 10)
-                    .frame(minHeight: dateControlHeight)
+                    .frame(minWidth: ExpCalcStyle.minimumTapSize, minHeight: dateControlHeight)
+                    .contentShape(.capsule)
                 }
                 .expFont(.caption, weight: .medium)
                 .foregroundStyle(.primary)
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .capsule)
                 .accessibilityLabel(isToday ? L("Сегодня") : L("Дата"))
+                .accessibilityValue(day.formatted(date: .long, time: .omitted))
                 .accessibilityIdentifier("diary.calendar")
-                ExpIconButton(title: L("Следующий день"), icon: "chevron.right", size: ExpCalcStyle.dayControlSize) { move(1) }
+                ExpIconButton(title: L("Следующий день"), icon: "chevron.right", size: buttonDiameter) { move(1) }
                     .disabled(isToday).opacity(isToday ? 0.45 : 1)
             }
         }

@@ -12,6 +12,7 @@ struct WaterInput: View {
     let mode: WaterEditor
     let onSave: (Int, Date) -> Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.expUsesLargeLayout) private var large
     @State private var amount: String
     @State private var time = Date.now
     @State private var failed = false
@@ -29,21 +30,22 @@ struct WaterInput: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text(mode.title).expFont(.title2, weight: .semibold).accessibilityAddTraits(.isHeader)
-                    Spacer()
+                HStack(alignment: .top) {
+                    if large { Spacer() } else { heading }
                     ExpIconButton(title: L("Закрыть"), icon: "xmark") { dismiss() }
                 }
+                if large { heading }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L("Объём, мл")).expFont(.subheadline).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                     TextField(L("Объём, мл"), text: $amount, prompt: Text("0"))
                         .keyboardType(.numberPad)
                         .expInputSurface()
+                        .accessibilityLabel(L("Объём, мл"))
                         .accessibilityIdentifier("water.amount")
                 }
                 if mode == .entry {
-                    DatePicker(L("Время добавления"), selection: $time, displayedComponents: .hourAndMinute)
+                    MeasurementDatePicker(L("Время добавления"), selection: $time, displayedComponents: .hourAndMinute)
                         .expFont(.body)
                         .accessibilityIdentifier("water.time")
                 }
@@ -51,7 +53,10 @@ struct WaterInput: View {
                     Text(L("Не удалось сохранить запись.")).expFont(.footnote).foregroundStyle(.red)
                 }
                 Button(action: save) {
-                    Text(L("Сохранить")).frame(maxWidth: .infinity, minHeight: 36)
+                    Text(L("Сохранить"))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 36)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(.primary)
@@ -63,6 +68,14 @@ struct WaterInput: View {
         .submitLabel(.return)
         .onSubmit(save)
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var heading: some View {
+        Text(mode.title)
+            .expFont(.title2, weight: .semibold)
+            .accessibilityAddTraits(.isHeader)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 
     private func save() {

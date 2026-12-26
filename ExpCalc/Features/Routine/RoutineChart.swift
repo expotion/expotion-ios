@@ -167,6 +167,8 @@ struct RoutineChart<Controls: View>: View {
         case .month, .sixMonths: 6
         case .year: 12
         }
+        // Large percentage labels leave less plot width, especially for 31 daily bars.
+        let barWidth: MarkDimension = typeSize.isAccessibilitySize ? .ratio(0.7) : .fixed(width)
 
         let axisDates = axisDates(in: rendered, domain: domain)
         let axisFormat: Date.FormatStyle = switch period {
@@ -181,7 +183,7 @@ struct RoutineChart<Controls: View>: View {
                 let label = bucketLabel(point.date)
                 if point.planned > 0 {
                     RectangleMark(x: position, yStart: .value(L("Выполнение"), 0.0),
-                                  yEnd: .value(L("Выполнение"), 1.0), width: .fixed(width))
+                                  yEnd: .value(L("Выполнение"), 1.0), width: barWidth)
                         .cornerRadius(4)
                         .foregroundStyle(.secondary.opacity(0.12))
                         .accessibilityHidden(point.fraction > 0)
@@ -189,7 +191,7 @@ struct RoutineChart<Controls: View>: View {
                         .accessibilityValue(L("Выполнено %lld из %lld", 0, point.planned))
                     if point.fraction > 0 {
                         RectangleMark(x: position, yStart: .value(L("Выполнение"), 0.0),
-                                      yEnd: .value(L("Выполнение"), point.fraction), width: .fixed(width))
+                                      yEnd: .value(L("Выполнение"), point.fraction), width: barWidth)
                             .cornerRadius(4)
                             .foregroundStyle(ExpCalcStyle.green)
                             .accessibilityLabel(label)
@@ -198,7 +200,8 @@ struct RoutineChart<Controls: View>: View {
                 } else {
                     PointMark(x: position, y: .value(L("Выполнение"), 0.015))
                         .symbol {
-                            Capsule().fill(.secondary.opacity(0.4)).frame(width: min(8, width), height: 2)
+                            Capsule().fill(.secondary.opacity(0.4))
+                                .frame(width: typeSize.isAccessibilitySize ? 3 : min(8, width), height: 2)
                         }
                         .accessibilityLabel(label)
                         .accessibilityValue(L("Нет запланированных целей"))
@@ -233,7 +236,7 @@ struct RoutineChart<Controls: View>: View {
                 }
             }
         }
-        .frame(height: typeSize.isAccessibilitySize ? 210 : 160)
+        .frame(height: typeSize.isAccessibilitySize ? max(210, ExpTextStyle.caption2.size(at: typeSize) * 8) : 160)
         .accessibilityLabel(L("График выполнения"))
         .accessibilityIdentifier("routine.progress.chart")
     }
@@ -259,7 +262,9 @@ struct RoutineChart<Controls: View>: View {
 
     private func dateAxis(_ axis: AxisValue, format: Date.FormatStyle) -> some AxisMark {
         AxisValueLabel(collisionResolution: .greedy) {
-            if let date = axis.as(Date.self) { Text(date.formatted(format.locale(locale))).expFont(.caption2) }
+            if let date = axis.as(Date.self) {
+                Text(date.formatted(format.locale(locale))).expFont(.caption2).fixedSize()
+            }
         }
     }
 

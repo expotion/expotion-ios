@@ -96,11 +96,14 @@ struct JournalView<Header: View>: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 Text(L("Приёмы пищи")).expFont(.title3, weight: .semibold)
+                    .accessibilityAddTraits(.isHeader)
                 if model.loadedDay == key && (model.issue != nil || goalsError != nil) {
                     Button(L("Показаны сохранённые данные · Обновить")) {
                         retryGoals()
                         Task { await load() }
                     }.expFont(.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else if let issue = model.issue {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(L("Не удалось загрузить дневник")).expFont(.headline)

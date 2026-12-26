@@ -14,11 +14,15 @@ struct GuestDiaryTip: Tip {
 struct GuestDiaryPrompt: View {
     let tip: GuestDiaryTip
     let login: () -> Void
+    @Environment(\.expUsesLargeLayout) private var large
 
     var body: some View {
+        let layout = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         ZStack(alignment: .topTrailing) {
             Button(action: login) {
-                HStack(alignment: .top, spacing: 12) {
+                layout {
                     tip.image
                         .font(.system(size: 28))
                         .foregroundStyle(ExpCalcStyle.green)
@@ -26,7 +30,7 @@ struct GuestDiaryPrompt: View {
                     VStack(alignment: .leading, spacing: 4) {
                         tip.title
                             .font(.headline)
-                            .padding(.trailing, 28)
+                            .padding(.trailing, large ? 0 : 32)
                         tip.message
                             .font(.subheadline)
                             .foregroundStyle(.secondary)

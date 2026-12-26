@@ -24,11 +24,19 @@ struct BarcodeCameraOverlay: View {
     var resolving = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var readout: PackageReadout? {
+        guard !resolving, scan.nutrition.hasValues || (onName != nil && !scan.names.isEmpty) else { return nil }
+        return PackageReadout(scan: scan, apply: onNutrition, selectName: onName)
+    }
 
     var body: some View {
         GeometryReader { geometry in
             let width = max(0, min(620, geometry.size.width - 24))
-            let height = min(geometry.size.height * 0.62, width * 4 / 3)
+            let height = typeSize.isAccessibilitySize
+                ? max(0, geometry.size.height - 16)
+                : min(geometry.size.height * 0.62, width * 4 / 3)
             ZStack(alignment: .bottom) {
                 Color.black.opacity(0.22)
                     .ignoresSafeArea()
@@ -41,16 +49,9 @@ struct BarcodeCameraOverlay: View {
                     resolving: resolving, onLines: { lines in
                         guard !resolving else { return }
                         scan.receive(lines)
-                    }, ignoredCode: ignoredCode
+                    }, ignoredCode: ignoredCode, readout: readout
                 )
                     .frame(width: width, height: height)
-                    .overlay(alignment: .bottom) {
-                        if !resolving, scan.nutrition.hasValues || (onName != nil && !scan.names.isEmpty) {
-                            PackageReadout(scan: scan, apply: onNutrition, selectName: onName)
-                                .padding(.horizontal, 12)
-                                .padding(.bottom, height > 270 ? 68 : 8)
-                        }
-                    }
                     #if DEBUG && targetEnvironment(simulator)
                     .onAppear {
                         if ProcessInfo.processInfo.arguments.contains("-labelFixture") {
@@ -63,6 +64,7 @@ struct BarcodeCameraOverlay: View {
                     .clipShape(.rect(cornerRadius: 28))
                     .shadow(color: .black.opacity(0.24), radius: 22, y: 7)
                     .padding(.bottom, 8)
+                    .accessibilityElement(children: .contain)
                     .accessibilityAddTraits(.isModal)
                     .accessibilityAction(.escape, onBack)
             }

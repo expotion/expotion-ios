@@ -74,7 +74,10 @@ struct TrackerProfile<Header: View>: View {
             Section {
                 if let onLogin {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(L("Войдите, чтобы сохранить данные")).expFont(.headline)
+                        Text(L("Войдите, чтобы сохранить данные"))
+                            .expFont(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
                         ExpPrimaryButton(title: L("Войти")) {
                             Task {
                                 await deletionUndo.finishBeforeLogin()
@@ -161,8 +164,13 @@ private struct ProfileIdentityRow: View {
     let email: String
     @Environment(AccountSettings.self) private var account
 
+    @Environment(\.expUsesLargeLayout) private var large
+
     var body: some View {
-        HStack(spacing: 12) {
+        let layout = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             icon.resizable().scaledToFit().frame(width: 48, height: 48)
                 .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
@@ -171,8 +179,11 @@ private struct ProfileIdentityRow: View {
                     Text(email).expFont(.subheadline).foregroundStyle(.secondary)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
+        .multilineTextAlignment(.leading)
         .padding(.vertical, 7)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -183,6 +194,7 @@ private struct ProfileAccountView: View {
     let surfaces: NutritionSurfaces
     @Environment(AccountSettings.self) private var account
     @Environment(\.deleteCurrentAccount) private var deleteCurrentAccount
+    @Environment(\.expUsesLargeLayout) private var large
     @State private var confirmingDeletion = false
     private var deleting: Bool { account.deleting }
     @State private var failure: String?
@@ -191,8 +203,26 @@ private struct ProfileAccountView: View {
 
     private var name: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    @ViewBuilder private var deleteAction: some View {
+        if deleting {
+            ProgressView(L("Удаляем аккаунт…")).padding()
+        } else {
+            Button(role: .destructive) { confirmingDeletion = true } label: {
+                Text(L("Удалить аккаунт"))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .tint(.red)
+            .padding(.bottom, 12)
+            .accessibilityIdentifier("profile.deleteAccount")
+        }
+    }
+
     var body: some View {
-        List {
+        SettingsList(title: L("Аккаунт")) {
             Section {
                 ProfileIdentityRow(icon: icon, email: email)
                 Button {
@@ -218,24 +248,17 @@ private struct ProfileAccountView: View {
                     .accessibilityIdentifier("account.logout")
                 }
             }
+            if large {
+                Section {
+                    deleteAction
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                }
+            }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle(L("Аккаунт"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(deleting)
         .safeAreaInset(edge: .bottom) {
-            if deleting {
-                ProgressView(L("Удаляем аккаунт…")).padding()
-            } else {
-                Button(L("Удалить аккаунт"), role: .destructive) { confirmingDeletion = true }
-                    .buttonStyle(.borderless)
-                    .tint(.red)
-                    .frame(minHeight: 44)
-                    .padding(.bottom, 12)
-                    .accessibilityIdentifier("profile.deleteAccount")
-            }
+            if !large { deleteAction }
         }
         .disabled(deleting || account.saving)
         .alert(L("Никнейм"), isPresented: $editing) {
@@ -285,7 +308,7 @@ private struct ConsentSettings: View {
     }
 
     var body: some View {
-        List {
+        SettingsList(title: L("Документы и согласия")) {
             Section {
                 document(.terms, title: L("Пользовательское соглашение"), icon: "doc.text.fill", color: .blue)
                 document(.privacy, title: L("Политика конфиденциальности"), icon: "lock.fill", color: .indigo)
@@ -307,7 +330,7 @@ private struct ConsentSettings: View {
                     .font(.footnote)
             }
             Section {
-                Toggle(L("Обработка с помощью ИИ"), isOn: Binding(
+                SettingsToggle(title: L("Обработка с помощью ИИ"), isOn: Binding(
                     get: { account.aiSharingAllowed }, set: { account.setAISharing($0) }
                 ))
                 .accessibilityIdentifier("consent.ai")
@@ -315,7 +338,7 @@ private struct ConsentSettings: View {
                 Text(AccountSettings.aiDisclosure).font(.footnote)
             }
             Section {
-                Toggle(L("Дообучение ИИ"), isOn: Binding(
+                SettingsToggle(title: L("Дообучение ИИ"), isOn: Binding(
                     get: { account.trainingAllowed },
                     set: { enabled in Task { _ = await account.setTraining(enabled) } }
                 ))
@@ -331,7 +354,7 @@ private struct ConsentSettings: View {
             .task { _ = await account.checkTraining() }
             if showsAnalytics, account.info?.personalDataAccepted == true || account.analyticsEnabled {
                 Section {
-                    Toggle(L("Аналитика приложения"), isOn: Binding(
+                    SettingsToggle(title: L("Аналитика приложения"), isOn: Binding(
                         get: { account.analyticsEnabled }, set: { account.setAnalytics($0) }
                     ))
                 } footer: {
@@ -340,13 +363,8 @@ private struct ConsentSettings: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
         .listSectionSpacing(16)
         .tint(ExpCalcStyle.green)
-        .navigationTitle(L("Документы и согласия"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
         .alert(L("Отозвать согласие?"), isPresented: Binding(
             get: { revoking != nil }, set: { if !$0 { revoking = nil } }
         ), presenting: revoking) { change in
@@ -364,12 +382,10 @@ private struct ConsentSettings: View {
     }
 
     private func consent(_ title: String, _ id: String, _ accepted: Bool, _ change: AccountChange) -> some View {
-        Toggle(isOn: Binding(get: { accepted }, set: { value in
+        SettingsToggle(title: title, isOn: Binding(get: { accepted }, set: { value in
             if value { Task { await account.save(change) } }
             else { revoking = change }
-        })) {
-            Text(title).fixedSize(horizontal: false, vertical: true)
-        }
+        }))
         .accessibilityIdentifier("consent." + id)
         .disabled(account.saving)
     }
@@ -383,28 +399,70 @@ struct ProfileSettingRow: View {
     var external = false
     var status: String? = nil
 
+    @Environment(\.expUsesLargeLayout) private var large
+
     var body: some View {
-        HStack(spacing: 13) {
-            SettingIcon(symbol: icon, color: color)
-            Text(title)
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            if let status { Text(status).foregroundStyle(.secondary) }
-            if external {
-                ExpSymbol("arrow.up.right", size: 14, weight: .semibold)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            } else if showsChevron {
-                ExpSymbol("chevron.right", size: 13, weight: .semibold)
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
+        Group {
+            if large {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        SettingIcon(symbol: icon, color: color)
+                        Spacer()
+                        indicator
+                    }
+                    name
+                    if let status {
+                        Text(status).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            } else {
+                HStack(spacing: 13) {
+                    SettingIcon(symbol: icon, color: color)
+                    if let status {
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                name.fixedSize()
+                                Spacer(minLength: 8)
+                                Text(status).foregroundStyle(.secondary).fixedSize()
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                name
+                                Text(status).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } else {
+                        name
+                        Spacer(minLength: 0)
+                    }
+                    indicator
+                }
             }
         }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(minHeight: 33)
         .contentShape(Rectangle())
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 43 }
+        .alignmentGuide(.listRowSeparatorLeading) { [large] in $0[.leading] + (large ? 0 : 43) }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var name: some View {
+        Text(title)
+            .foregroundStyle(.primary)
+    }
+
+    @ViewBuilder private var indicator: some View {
+        if external {
+            ExpSymbol("arrow.up.right", size: 14, weight: .semibold)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        } else if showsChevron {
+            ExpSymbol("chevron.right", size: 13, weight: .semibold)
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
     }
 }
 

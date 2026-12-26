@@ -2,6 +2,7 @@ import ExpotionDesign
 import SwiftUI
 
 struct PortionNutritionPreview: View {
+    @Environment(\.expUsesLargeLayout) private var large
     let additions: [(product: Product, grams: Double)]
     let visibleEntries: [Entry]
     let pendingItems: [MealBasket.Item]
@@ -26,14 +27,16 @@ struct PortionNutritionPreview: View {
             if let goals = dayGoals, goals.cal.isFinite, goals.cal > 0,
                let current = energy.current, let added = energy.added {
                 let progress = NutritionProgress(value: current + added, goal: goals.cal, mode: goals.goalMode)
-                HStack(spacing: 10) {
+                let progressLayout = large
+                    ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 6))
+                    : AnyLayout(HStackLayout(spacing: 10))
+                progressLayout {
                     NutritionProgressBar(
                         progress: progress, color: ExpCalcStyle.greenGradient,
                         track: Color.primary.opacity(0.06), height: 6.8
                     )
                     Text(diaryPercent(progress.ratio))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .fixedSize(horizontal: false, vertical: true)
                         .fontWeight(.semibold)
                         .foregroundStyle(.secondary)
                 }
@@ -42,39 +45,14 @@ struct PortionNutritionPreview: View {
                 .accessibilityLabel(L("Дневная цель по калориям с этой порцией"))
                 .accessibilityValue(diaryPercent(progress.ratio))
             }
-            HStack(spacing: 6) {
-                Color.clear.frame(width: 18, height: 1).accessibilityHidden(true)
-                previewColumn(L("сейчас")).foregroundStyle(.secondary)
-                previewColumn("+").fontWeight(.semibold).accessibilityLabel(L("В порции"))
-                previewColumn(L("осталось")).foregroundStyle(.secondary)
-            }
-            .padding(.bottom, 6)
-            Divider()
-            ForEach(rows, id: \.kind) { row in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(row.kind.abbreviation)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(row.kind.color)
-                        .frame(width: 18, alignment: .leading)
-                    previewColumn(row.formatted(row.current)).foregroundStyle(.secondary)
-                    previewColumn(row.added.map { "+\(row.formatted($0))" } ?? "—")
-                        .fontWeight(.semibold)
-                    previewColumn(row.formatted(row.remaining))
-                        .foregroundStyle(.secondary)
+            if large {
+                stackedRows(rows)
+            } else {
+                // Very large values can outgrow even the standard-size table.
+                ViewThatFits(in: .horizontal) {
+                    table(rows)
+                    stackedRows(rows)
                 }
-                .padding(.vertical, 6)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(row.kind.title)
-                .accessibilityValue(L("Сейчас %@, в порции %@, осталось %@", row.formatted(row.current), row.formatted(row.added), row.formatted(row.remaining)))
-                if row.kind != .energy, let goals = dayGoals,
-                   let current = row.current, let added = row.added, goals[keyPath: row.kind.goal] > 0 {
-                    NutritionProgressBar(
-                        progress: NutritionProgress(value: current + added, goal: goals[keyPath: row.kind.goal], mode: goals.goalMode),
-                        color: row.kind.color, track: Color.primary.opacity(0.06), height: 4
-                    )
-                    .padding(.bottom, 6)
-                }
-                if row.kind != .carbs { Divider() }
             }
         }
         .expFont(.caption).monospacedDigit()
@@ -83,11 +61,71 @@ struct PortionNutritionPreview: View {
         .background(FoodSurface.field, in: .rect(cornerRadius: ExpCalcStyle.smallCardRadius))
     }
 
+    private func table(_ rows: [PortionPreviewRow]) -> some View {
+        Grid(alignment: .trailing, horizontalSpacing: 6, verticalSpacing: 6) {
+            GridRow {
+                Color.clear.frame(width: 18, height: 1).accessibilityHidden(true)
+                    .gridColumnAlignment(.leading)
+                previewColumn(L("сейчас")).foregroundStyle(.secondary)
+                previewColumn("+").fontWeight(.semibold).accessibilityLabel(L("В порции"))
+                previewColumn(L("осталось")).foregroundStyle(.secondary)
+            }
+            Divider().gridCellUnsizedAxes(.horizontal)
+            ForEach(rows, id: \.kind) { row in
+                GridRow(alignment: .firstTextBaseline) {
+                    Text(row.kind.abbreviation)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(row.kind.color)
+                    previewColumn(row.formatted(row.current)).foregroundStyle(.secondary)
+                    previewColumn(row.addedText).fontWeight(.semibold)
+                    previewColumn(row.formatted(row.remaining)).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(row.kind.title)
+                .accessibilityValue(row.summary)
+                bar(for: row).gridCellUnsizedAxes(.horizontal)
+                if row.kind != .carbs { Divider().gridCellUnsizedAxes(.horizontal) }
+            }
+        }
+    }
+
     private func previewColumn(_ value: String) -> some View {
         Text(value)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
+            .fixedSize()
             .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private func stackedRows(_ rows: [PortionPreviewRow]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(rows, id: \.kind) { row in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Circle().fill(row.kind.color).frame(width: 9, height: 9)
+                        Text(row.kind.title).expFont(.footnote, weight: .semibold)
+                    }
+                    FoodValueLine(title: L("сейчас"), value: row.formatted(row.current))
+                    FoodValueLine(title: L("В порции"), value: row.addedText)
+                        .fontWeight(.semibold)
+                    FoodValueLine(title: L("осталось"), value: row.formatted(row.remaining))
+                    bar(for: row)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(row.kind.title)
+                .accessibilityValue(row.summary)
+                if row.kind != .carbs { Divider() }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func bar(for row: PortionPreviewRow) -> some View {
+        if row.kind != .energy, let goals = dayGoals, let current = row.current, let added = row.added,
+           goals[keyPath: row.kind.goal] > 0 {
+            NutritionProgressBar(
+                progress: NutritionProgress(value: current + added, goal: goals[keyPath: row.kind.goal], mode: goals.goalMode),
+                color: row.kind.color, track: Color.primary.opacity(0.06), height: 4
+            )
+        }
     }
 
     private func preview(_ kind: NutritionInput) -> PortionPreviewRow {
@@ -115,6 +153,12 @@ private struct PortionPreviewRow {
     let current: Double?
     let added: Double?
     let remaining: Double?
+
+    var addedText: String { added.map { "+\(formatted($0))" } ?? "—" }
+
+    var summary: String {
+        L("Сейчас %@, в порции %@, осталось %@", formatted(current), formatted(added), formatted(remaining))
+    }
 
     func formatted(_ value: Double?) -> String {
         value.map { diaryNumber($0, digits: 0...(kind == .energy ? 0 : 1)) } ?? "—"

@@ -77,6 +77,7 @@ private struct SupportPage: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = SupportChatView.store(accountID: accountID)
+        configuration.ignoresViewportScaleLimits = true
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.load(URLRequest(url: URL(string: appUsesEnglish ? "https://expotion.tech/en/app_support" : "https://expotion.tech/app_support")!, timeoutInterval: 25))
